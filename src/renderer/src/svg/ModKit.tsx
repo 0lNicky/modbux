@@ -26,7 +26,15 @@ const ModKit = meme(({ sx }: StyledSvgProps): JSX.Element => {
       version="1.1"
       xmlns="http://www.w3.org/2000/svg"
     >
-      <rect className="mk-primary" x="14" y="14" width="152" height="152" rx="34" strokeWidth="14" />
+      <rect
+        className="mk-primary"
+        x="14"
+        y="14"
+        width="152"
+        height="152"
+        rx="34"
+        strokeWidth="14"
+      />
       <path className="mk-primary" strokeWidth="18" d="M 46 132 V 48 L 80 94 L 102 64" />
       <path className="mk-primary" strokeWidth="18" d="M 102 48 V 132" />
       <path className="mk-accent" strokeWidth="18" d="M 140 52 L 106 90 L 142 132" />
