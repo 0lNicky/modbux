@@ -48,6 +48,7 @@
 - 錯誤與提示訊息全面改為 `ModKit`
 - 截圖檔更名：`resources/modbux-client.png` → `resources/modkit-client.png`
 - Home 畫面左下角 Logo：將 `Ploxc.tsx` 替換為 `ModKit.tsx`（MK Monogram 圓角方框雙色向量標誌），連結指向 `https://github.com/0lNicky/modkit`
+- 應用程式主圖示與背景浮水印：以深色圓角底塊版 MK Monogram 生成並替換全部 16 個圖示檔（`resources/icon.{png,icns,ico}`、`build/icon.{png,icns,ico}`、`build/icons/{mac,win,png}/*`），同步更新 Home 背景浮水印、Splash 啟動畫面、README Logo 與各平台打包圖示
 
 ### MCP 伺服器與 Stdio Shim
 - MCP Server 名稱與標題：`modbux` / `Modbux` → `modkit` / `ModKit`
