@@ -9,7 +9,7 @@ import { SxProps } from '@mui/material/styles'
 import { meme } from '@renderer/components/shared/inputs/meme'
 import { useLayoutZustand } from '@renderer/context/layout.zustand'
 import { useCallback } from 'react'
-import modbuxImage from '../../../../resources/icon.png'
+import modkitImage from '../../../../resources/icon.png'
 import ClientIcon from '@renderer/svg/Client'
 import ServerIcon from '@renderer/svg/Server'
 import { useDataZustand } from '@renderer/context/data.zustand'
@@ -157,9 +157,9 @@ const Version = meme((): JSX.Element => {
   return (
     <Box
       data-testid="home-version-link"
-      aria-label="Modbux GitHub"
+      aria-label="ModKit GitHub"
       component={'a'}
-      href="https://github.com/0lNicky/modbux"
+      href="https://github.com/0lNicky/modkit"
       target="_blank"
       sx={{ right: 16, ...bottomElementsCommonSx }}
     >
@@ -195,7 +195,7 @@ const Home = meme(() => {
             bottom: 0,
             right: 0,
             left: 0,
-            backgroundImage: `url(${modbuxImage})`,
+            backgroundImage: `url(${modkitImage})`,
             backgroundRepeat: 'no-repeat',
             backgroundPosition: 'center',
             opacity: 0.1

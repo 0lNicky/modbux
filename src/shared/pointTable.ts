@@ -41,7 +41,7 @@ import { nextRampTick, rampTickValue } from './ramp'
 // `docs/design/json-config-and-mcp.md`, MCP 介面草案: the tool does the
 // deterministic conversions, an address notation to a PDU address and an
 // engineering value to a raw one, and answers every point accepted or rejected
-// with the reason. 已知限制 lists what a table can ask for that one Modbux
+// with the reason. 已知限制 lists what a table can ask for that one ModKit
 // configuration cannot hold; each of those is a rejected point here.
 
 /**
@@ -86,7 +86,7 @@ export type PointInterpolation = z.infer<typeof PointInterpolationSchema>
 /**
  * One row of a point table.
  *
- * `dataType` is a string rather than `DataTypeSchema`, so a type Modbux does
+ * `dataType` is a string rather than `DataTypeSchema`, so a type ModKit does
  * not know rejects that point and not the whole call.
  */
 export const PointSchema = z.object({
@@ -527,7 +527,7 @@ type PointCheck = { ok: true; resolved: ResolvedPoint } | { ok: false; reason: s
 
 const reject = (reason: string): { ok: false; reason: string } => ({ ok: false, reason })
 
-/** The data type a point names, or why it names none Modbux has. */
+/** The data type a point names, or why it names none ModKit has. */
 const pointDataType = (
   point: Point,
   registerType: RegisterType

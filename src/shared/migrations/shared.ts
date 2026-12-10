@@ -76,12 +76,17 @@ export function parseConfigFile(raw: string): {
 } {
   const parsed: unknown = JSON.parse(raw)
   if (!isRecord(parsed) || Array.isArray(parsed)) {
-    throw new Error('This file does not hold a Modbux configuration')
+    throw new Error('This file does not hold a ModKit configuration')
   }
 
   const version = parsed.version
   if (version !== undefined && (typeof version !== 'number' || !Number.isInteger(version))) {
     throw new Error(`This file claims version ${JSON.stringify(version)}, which is not a version`)
+  }
+
+  if (parsed.modkitVersion === undefined && typeof parsed.modbuxVersion === 'string') {
+    parsed.modkitVersion = parsed.modbuxVersion
+    delete parsed.modbuxVersion
   }
 
   return { parsed, detectedVersion: version ?? 1 }
@@ -261,7 +266,7 @@ const isServable = (registerType: RegisterType, address: string, entry: unknown)
  * for a key holding nothing and leaves a key holding something else alone,
  * which is the one shape still able to fail the field.
  *
- * Walking the four also leaves a fifth register type from a newer Modbux
+ * Walking the four also leaves a fifth register type from a newer ModKit
  * untouched, and that key costs nothing: a `z.object` strips what it does not
  * declare.
  *
@@ -286,7 +291,7 @@ const dropUnservableEntries = (registersByType: unknown): void => {
 }
 
 /**
- * Drop the registers a config file from a newer Modbux carries that this one
+ * Drop the registers a config file from a newer ModKit carries that this one
  * cannot serve, so the ones it can survive.
  *
  * `repairPersisted` reads a field whole, and `serverRegistersPerUnit` is the
@@ -359,7 +364,7 @@ export function dropRefusedPersistedRamps(server: unknown): boolean {
 }
 
 /**
- * Drop the mapping entries a client config from a newer Modbux carries that
+ * Drop the mapping entries a client config from a newer ModKit carries that
  * this one cannot read.
  *
  * `registerMapping` is one field too, and it is the one thing in the client

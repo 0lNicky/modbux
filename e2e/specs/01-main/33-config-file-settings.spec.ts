@@ -18,9 +18,9 @@ const CONFIG_DIR = resolve(__dirname, '../../fixtures/config-files')
 const CLIENT_V2 = resolve(CONFIG_DIR, 'client-basic.json')
 const SERVER_V2 = resolve(CONFIG_DIR, 'server-basic.json')
 
-const clientFile = resolve(tmpdir(), `modbux-client-settings-${Date.now()}.json`)
-const clientByteSwapFile = resolve(tmpdir(), `modbux-client-byteswap-${Date.now()}.json`)
-const serverFile = resolve(tmpdir(), `modbux-server-port-${Date.now()}.json`)
+const clientFile = resolve(tmpdir(), `modkit-client-settings-${Date.now()}.json`)
+const clientByteSwapFile = resolve(tmpdir(), `modkit-client-byteswap-${Date.now()}.json`)
+const serverFile = resolve(tmpdir(), `modkit-server-port-${Date.now()}.json`)
 
 /** Clicks a save button and answers the JSON the download wrote to `path`. */
 const saveTo = async (

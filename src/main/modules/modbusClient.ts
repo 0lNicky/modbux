@@ -65,7 +65,7 @@ type WriteAttempt =
  *
  * A write refused before it goes out answers `written: false`: `not_connected`
  * is a port that is shut, `busy` another owner holding the client, and
- * `refused` a request Modbux cannot put on the wire. A write that went out
+ * `refused` a request ModKit cannot put on the wire. A write that went out
  * answers `written: true`, with the device's error where it answered one. Each
  * refusal has already put its message in the window.
  */
@@ -152,7 +152,7 @@ export type ScanUnitIdsOutcome =
  *
  * The library adds "(retry request again later)" to exception 11. The spec
  * (V1.1b3, section 7) says no response came from the target and the device is
- * usually not present, which is also what Modbux's own server means by it: a
+ * usually not present, which is also what ModKit's own server means by it: a
  * unit it does not host. Retrying is the advice for exception 6, where the
  * library's text stays. Filed as yaacov/node-modbus-serial#631.
  */
@@ -639,7 +639,7 @@ export class ModbusClient {
           abandoned.destroy(() => {
             const message =
               protocol === 'ModbusRtu'
-                ? 'Disconnect timeout, the port may stay open until Modbux closes'
+                ? 'Disconnect timeout, the port may stay open until ModKit closes'
                 : 'Disconnect timeout, the connection was dropped'
             this._emitMessage({ message, variant: 'warning', error: null })
             resolve()
@@ -1130,7 +1130,7 @@ export class ModbusClient {
     // `createRegisters` for one wrote a single register of zero over it.
     if (dataType === 'utf8' || dataType === 'none') {
       this._emitMessage({
-        message: `Modbux cannot write a value as ${dataType === 'utf8' ? 'UTF-8' : 'NONE'}`,
+        message: `ModKit cannot write a value as ${dataType === 'utf8' ? 'UTF-8' : 'NONE'}`,
         variant: 'warning',
         error: undefined
       })

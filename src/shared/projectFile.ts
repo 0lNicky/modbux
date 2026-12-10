@@ -22,7 +22,7 @@ const messageOf = (error: unknown): string =>
 
 /** What the stores hold that a project file carries. */
 export interface ProjectSource {
-  modbuxVersion: string
+  modkitVersion: string
   client: ClientConfigSource
   /** The main server first. */
   servers: ServerConfigSource[]
@@ -36,7 +36,7 @@ export const serializeProject = (source: ProjectSource): string => {
   const project: Project = {
     kind: PROJECT_KIND,
     version: CURRENT_PROJECT_VERSION,
-    modbuxVersion: source.modbuxVersion,
+    modkitVersion: source.modkitVersion,
     client: buildClientConfig(source.client),
     servers: source.servers.map(buildServerConfig),
     selectedServer: source.selectedServer,
@@ -54,7 +54,7 @@ const notAProject = (parsed: Record<string, unknown>): string => {
   if ('registerMapping' in parsed || 'version' in parsed) {
     return 'This is a client configuration, not a project file. It opens in the client.'
   }
-  return 'This file is not a Modbux project file.'
+  return 'This file is not a ModKit project file.'
 }
 
 const readProject = (json: string): ConfigFileResult<Project> => {
@@ -65,7 +65,7 @@ const readProject = (json: string): ConfigFileResult<Project> => {
   if (typeof version === 'number' && version > CURRENT_PROJECT_VERSION) {
     return {
       ok: false,
-      error: `This project was saved by a newer version of Modbux (project file v${version}).`
+      error: `This project was saved by a newer version of ModKit (project file v${version}).`
     }
   }
 

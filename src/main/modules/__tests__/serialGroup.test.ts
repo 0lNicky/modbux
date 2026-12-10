@@ -237,7 +237,7 @@ describe('getSerialGroupStatus', () => {
   })
 
   it('reports a sandbox rather than offering a dead button', async () => {
-    process.env.FLATPAK_ID = 'com.ploxc.modbux'
+    process.env.FLATPAK_ID = 'com.ploxc.modkit'
     const status = await getSerialGroupStatus()
     expect(status.sandbox).toBe('flatpak')
     expect(status.canElevate).toBe(false)
@@ -303,7 +303,7 @@ describe('applySerialGroupFix', () => {
   })
 
   it('refuses inside a sandbox without running anything', async () => {
-    process.env.SNAP = '/snap/modbux'
+    process.env.SNAP = '/snap/modkit'
     const result = await applySerialGroupFix()
     expect(result.reason).toBe('unavailable')
     expect(execFileCalls).toHaveLength(0)

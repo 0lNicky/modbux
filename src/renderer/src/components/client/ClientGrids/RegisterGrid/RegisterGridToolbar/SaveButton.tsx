@@ -11,7 +11,7 @@ const SaveButton = meme(() => {
   const saveRegisterConfig = useCallback(() => {
     const { name, connectionConfig } = useClientZustand.getState()
     downloadJson(
-      `modbux_client_${snakeCase(name)}_id${connectionConfig.unitId}.json`,
+      `modkit_client_${snakeCase(name)}_id${connectionConfig.unitId}.json`,
       exportClientConfig()
     )
   }, [])

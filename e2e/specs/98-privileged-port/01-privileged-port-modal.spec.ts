@@ -44,13 +44,13 @@ async function launchApp(clearStorage = true): Promise<void> {
   for (let attempt = 0; attempt < 10 && !found; attempt++) {
     const ready = await evaluateMain(() =>
       app.evaluate(({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows().some((w) => w.getTitle() === 'Modbux')
+        BrowserWindow.getAllWindows().some((w) => w.getTitle() === 'ModKit')
       )
     )
     if (ready && app.windows().length === 1) found = app.windows()[0]
     else await new Promise((r) => setTimeout(r, 1000))
   }
-  if (!found) throw new Error('Modbux main window not found!')
+  if (!found) throw new Error('ModKit main window not found!')
 
   page = found
   await page.waitForLoadState('domcontentloaded')

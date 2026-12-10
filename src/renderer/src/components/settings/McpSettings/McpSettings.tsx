@@ -177,7 +177,7 @@ const StdioCommands = meme((): JSX.Element | null => {
         testId="mcp-stdio-claude-command"
       />
       <Field
-        label="Any client that starts a stdio server: this command. It reads the token from mcp.json, or from MODBUX_MCP_TOKEN."
+        label="Any client that starts a stdio server: this command. It reads the token from mcp.json, or from MODKIT_MCP_TOKEN."
         value={command}
         testId="mcp-stdio-command"
       />
@@ -197,7 +197,7 @@ const Connection = meme((): JSX.Element => {
         <RegenerateTokenButton />
       </Box>
       <Field
-        label="Claude Code: run this once to add Modbux"
+        label="Claude Code: run this once to add ModKit"
         value={claudeCodeMcpCommand(token)}
         testId="mcp-claude-command"
       />
@@ -230,7 +230,7 @@ const McpSettings = meme((): JSX.Element => {
     >
       <Typography variant="h6">MCP server</Typography>
       <Typography variant="body2" color="text.secondary">
-        Lets an AI agent on this computer use the Modbux client through the Model Context Protocol.
+        Lets an AI agent on this computer use the ModKit client through the Model Context Protocol.
         The server listens on 127.0.0.1 only and refuses every request without the token.
       </Typography>
       <EnableSwitch />

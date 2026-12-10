@@ -128,7 +128,7 @@ test.describe.serial('Bitmap settings — color, invert & config persistence', (
   })
 
   test('save config — bitMap settings round-trip', async ({ electronApp, mainPage }) => {
-    const savePath = resolve(tmpdir(), `modbux-bitmap-test-${Date.now()}.json`)
+    const savePath = resolve(tmpdir(), `modkit-bitmap-test-${Date.now()}.json`)
 
     await evaluateMain(() =>
       electronApp.evaluate(({ session }, path) => {

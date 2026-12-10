@@ -351,7 +351,7 @@ test.describe.serial('Huawei Smart Logger — JSON server + manual client config
   // ─── Save manually created config ──────────────────────────────
 
   test('save manual config and verify JSON output', async ({ electronApp, mainPage }) => {
-    const savePath = resolve(tmpdir(), `modbux-huawei-manual-${Date.now()}.json`)
+    const savePath = resolve(tmpdir(), `modkit-huawei-manual-${Date.now()}.json`)
 
     await evaluateMain(() =>
       electronApp.evaluate(({ session }, path) => {

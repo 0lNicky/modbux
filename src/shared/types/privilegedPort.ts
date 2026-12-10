@@ -66,7 +66,7 @@ export const privilegedPortCommandArgs = (mode: PrivilegedPortFixMode): string[]
 
 /**
  * The same command rendered for display. Shown verbatim in the modal so the
- * user can read — or copy and run by hand — exactly what Modbux would do.
+ * user can read — or copy and run by hand — exactly what ModKit would do.
  */
 export const privilegedPortCommandDisplay = (mode: PrivilegedPortFixMode): string =>
   [

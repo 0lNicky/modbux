@@ -1,5 +1,5 @@
-appId: com.ploxc.modbux
-productName: Modbux
+appId: com.nickyfeng.modkit
+productName: ModKit
 directories:
   buildResources: build
 files:
@@ -113,7 +113,7 @@ files:
 asarUnpack:
   - resources/**
 win:
-  executableName: Modbux
+  executableName: ModKit
 nsis:
   artifactName: ${name}-${version}-${arch}-setup.${ext}
   shortcutName: ${productName}
@@ -144,7 +144,7 @@ linux:
     - snap
     - deb
   icon: build/icons/png
-  maintainer: deketelaerejens@gmail.com
+  maintainer: fengchyunbih@gmail.com
   category: Utility
 appImage:
   artifactName: ${name}-${version}-${arch}.${ext}

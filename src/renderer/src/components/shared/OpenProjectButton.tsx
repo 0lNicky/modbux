@@ -75,8 +75,8 @@ const OpenProjectButton = meme((): JSX.Element => {
             variant: 'warning',
             message:
               futureVersion.fields.length > 0
-                ? `The project was saved by a newer version of Modbux, and ${futureVersion.fields.join(', ')} did not come across.`
-                : 'The project was saved by a newer version of Modbux and was read in full.',
+                ? `The project was saved by a newer version of ModKit, and ${futureVersion.fields.join(', ')} did not come across.`
+                : 'The project was saved by a newer version of ModKit and was read in full.',
             persist: futureVersion.fields.length > 0,
             autoHideDuration: 8000
           })

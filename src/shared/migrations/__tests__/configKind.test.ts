@@ -10,7 +10,7 @@ import { migrateClientConfig, migrateServerConfig } from '@shared'
 const fixture = (name: string): string =>
   readFileSync(resolve(__dirname, '../../../../e2e/fixtures/config-files', name), 'utf8')
 
-/** A client config as Modbux wrote it before files carried a version. */
+/** A client config as ModKit wrote it before files carried a version. */
 const clientV1 = JSON.stringify({
   Coils: {},
   DiscreteInputs: {},
@@ -19,7 +19,7 @@ const clientV1 = JSON.stringify({
 })
 
 /**
- * A server config as Modbux wrote it before a server had units, before
+ * A server config as ModKit wrote it before a server had units, before
  * `14893ff`: one set of registers, which is unit 0, with the byte order on each
  * register and a bool as a bare boolean.
  */

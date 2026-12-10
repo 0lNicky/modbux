@@ -140,7 +140,7 @@ describe('client_export_config and client_import_config', () => {
     const { client } = await stores()
     const v2 = JSON.stringify({
       version: 2,
-      modbuxVersion: '1.0.0',
+      modkitVersion: '1.0.0',
       name: 'old',
       littleEndian: false,
       registerMapping: client.getState().registerMapping
@@ -229,7 +229,7 @@ describe('server_create, server_list and server_delete', () => {
 
     const result = await call(mcp, 'server_create')
 
-    expect(result).toEqual({ isError: true, text: 'Modbux holds at most 10 servers' })
+    expect(result).toEqual({ isError: true, text: 'ModKit holds at most 10 servers' })
   })
 
   it('deletes a server, and refuses the main server and an unknown uuid', async () => {
@@ -354,17 +354,17 @@ describe('the resources', () => {
 
     expect(resources.map((resource) => resource.uri)).toEqual(
       expect.arrayContaining([
-        'modbux://schema/client-config',
-        'modbux://schema/server-config',
-        'modbux://schema/project',
-        'modbux://server/list',
-        `modbux://server/${MAIN_SERVER_UUID}/config`,
-        `modbux://server/${uuid}/config`
+        'modkit://schema/client-config',
+        'modkit://schema/server-config',
+        'modkit://schema/project',
+        'modkit://server/list',
+        `modkit://server/${MAIN_SERVER_UUID}/config`,
+        `modkit://server/${uuid}/config`
       ])
     )
     const { resourceTemplates } = await mcp.listResourceTemplates()
     expect(resourceTemplates.map((template) => template.uriTemplate)).toContain(
-      'modbux://server/{uuid}/config'
+      'modkit://server/{uuid}/config'
     )
   })
 
@@ -373,8 +373,8 @@ describe('the resources', () => {
     await stores()
     const { uuid } = JSON.parse(await ok(mcp, 'server_create', { name: 'sim', port: 5020 }))
 
-    const config = await mcp.readResource({ uri: `modbux://server/${uuid}/config` })
-    const list = await mcp.readResource({ uri: 'modbux://server/list' })
+    const config = await mcp.readResource({ uri: `modkit://server/${uuid}/config` })
+    const list = await mcp.readResource({ uri: 'modkit://server/list' })
 
     expect(JSON.parse(String(config.contents[0]?.text))).toMatchObject({ name: 'sim', port: 5020 })
     expect(JSON.parse(String(list.contents[0]?.text)).selectedUuid).toBe(uuid)
@@ -384,7 +384,7 @@ describe('the resources', () => {
     const mcp = await connect()
     await stores()
 
-    await expect(mcp.readResource({ uri: 'modbux://server/nope/config' })).rejects.toThrow(
+    await expect(mcp.readResource({ uri: 'modkit://server/nope/config' })).rejects.toThrow(
       'No server has uuid nope'
     )
   })
@@ -402,12 +402,12 @@ describe('the resources', () => {
         JSON.parse(String((await mcp.readResource({ uri })).contents[0]?.text))
 
       const files = [
-        ['modbux://schema/client-config', await ok(mcp, 'client_export_config')],
+        ['modkit://schema/client-config', await ok(mcp, 'client_export_config')],
         [
-          'modbux://schema/server-config',
+          'modkit://schema/server-config',
           await ok(mcp, 'server_export_config', { uuid: MAIN_SERVER_UUID })
         ],
-        ['modbux://schema/project', await ok(mcp, 'project_export')]
+        ['modkit://schema/project', await ok(mcp, 'project_export')]
       ] as const
       for (const [uri, file] of files) {
         const validate = validator(await read(uri))

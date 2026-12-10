@@ -15,7 +15,7 @@ interface SerialGroupZustand {
   setDone: (done: boolean) => void
   /**
    * A no, for this run of the app only. Switching transports back and forth
-   * should not ask again; starting Modbux tomorrow should. The store lives
+   * should not ask again; starting ModKit tomorrow should. The store lives
    * exactly as long as the window, which is the same thing.
    */
   declined: boolean

@@ -25,7 +25,7 @@ export function assertBindable(floor: number | undefined): void {
       `Permanently:\n` +
       `  echo 'net.ipv4.ip_unprivileged_port_start=${MODBUS_PORT}' | sudo tee /etc/sysctl.d/50-unprivileged-ports.conf\n` +
       `  sudo sysctl --system\n\n` +
-      `Modbux itself offers to do this from the server view on Linux.\n`
+      `ModKit itself offers to do this from the server view on Linux.\n`
   )
 }
 

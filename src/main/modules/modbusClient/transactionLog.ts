@@ -37,11 +37,11 @@ interface ModbusRTUInternals extends ModbusRTU {
  * `writeFC6`, and `writeFC1` delegates to `writeFC2` while `writeFC3`
  * delegates to `writeFC4`. So FC3, FC4 and FC6 carry one and FC1, FC2, FC5,
  * FC15 and FC16 do not, and the Addr column was blank for every coil read,
- * every discrete input read and every write Modbux sends.
+ * every discrete input read and every write ModKit sends.
  *
  * Every `writeFCx` builds its frame as unit id, function code, then the data
  * address at offset 2 as a big-endian word: measured over FC2, FC4, FC5, FC6,
- * FC15 and FC16, which is every code Modbux sends. `request` is stashed by
+ * FC15 and FC16, which is every code ModKit sends. `request` is stashed by
  * `_writeBufferToPort` while debug mode is on, and `connect` sets
  * `isDebugEnabled` on every client it opens, including the replacement the
  * disconnect timeout builds, so a frame that went out over a connection this

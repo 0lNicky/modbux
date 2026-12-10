@@ -15,7 +15,7 @@ const clientExportConfig = defineTool({
   name: 'client_export_config',
   title: 'Export the client config file',
   description:
-    'The client configuration as the JSON text the Save button writes: name, connection, register config, byte order and the register mapping. The answer is the file itself, ready to save or to pass to client_import_config. Its JSON Schema is the resource modbux://schema/client-config.',
+    'The client configuration as the JSON text the Save button writes: name, connection, register config, byte order and the register mapping. The answer is the file itself, ready to save or to pass to client_import_config. Its JSON Schema is the resource modkit://schema/client-config.',
   inputSchema: {},
   annotations: { readOnlyHint: true, openWorldHint: false },
   run: async (_input, context) => {
@@ -32,7 +32,7 @@ const clientImportConfig = defineTool({
   name: 'client_import_config',
   title: 'Import a client config file',
   description:
-    'Replace the client configuration with a client config file given as JSON text, the way the Open button does, as one undo step in Modbux. A file from an older Modbux is migrated and the answer says so. A file with connection settings that differ from the current ones is refused while the client is connected; call client_disconnect first. A file that does not validate changes nothing and the error says why.',
+    'Replace the client configuration with a client config file given as JSON text, the way the Open button does, as one undo step in ModKit. A file from an older ModKit is migrated and the answer says so. A file with connection settings that differ from the current ones is refused while the client is connected; call client_disconnect first. A file that does not validate changes nothing and the error says why.',
   inputSchema: { json: z.string().describe('The client config file, as JSON text.') },
   annotations: {
     readOnlyHint: false,

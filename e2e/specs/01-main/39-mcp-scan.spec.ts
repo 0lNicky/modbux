@@ -176,7 +176,7 @@ test.describe.serial('MCP scan tools', () => {
   test('the stdio shim forwards a scan to the running app', async ({ mainPage }) => {
     const { token } = await mainPage.evaluate(() => window.api.getMcpStatus())
     const shim = spawn('node', [SHIM], {
-      env: { ...process.env, MODBUX_MCP_TOKEN: token },
+      env: { ...process.env, MODKIT_MCP_TOKEN: token },
       stdio: ['pipe', 'pipe', 'inherit']
     })
     interface Reply {

@@ -40,7 +40,7 @@ const LoadButton = meme((): JSX.Element => {
           })
         }
 
-        // A config from a newer Modbux is parsed against the current schema
+        // A config from a newer ModKit is parsed against the current schema
         // and keeps what matches, so the warning says which fields did not come
         // across rather than that some feature may not work.
         const { futureVersion } = outcome
@@ -90,7 +90,7 @@ const LoadButton = meme((): JSX.Element => {
           disabled={opening}
           color="primary"
           component="span"
-          title="load a modbux client configuration file"
+          title="load a modkit client configuration file"
         >
           <FileOpen fontSize="small" />
         </IconButton>

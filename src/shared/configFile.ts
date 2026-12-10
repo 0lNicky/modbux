@@ -49,7 +49,7 @@ export const parseServerConfig = (json: string): ConfigFileResult<ServerConfig> 
 
 /** What the client store holds that a client config file carries. */
 export interface ClientConfigSource {
-  modbuxVersion: string
+  modkitVersion: string
   name: string
   connectionConfig: ConnectionConfig
   registerConfig: RegisterConfig
@@ -79,7 +79,7 @@ export const buildClientConfig = (source: ClientConfigSource): RegisterMapConfig
   const { littleEndian, byteSwap, ...readSettings } = source.registerConfig
   return {
     version: CURRENT_CLIENT_CONFIG_VERSION,
-    modbuxVersion: source.modbuxVersion,
+    modkitVersion: source.modkitVersion,
     name: source.name,
     littleEndian,
     byteSwap,
@@ -91,7 +91,7 @@ export const buildClientConfig = (source: ClientConfigSource): RegisterMapConfig
 
 /** What one server in the store holds that a server config file carries. */
 export interface ServerConfigSource {
-  modbuxVersion: string
+  modkitVersion: string
   name: string
   littleEndian: boolean
   byteSwap: boolean
@@ -116,7 +116,7 @@ export const buildServerConfig = (source: ServerConfigSource): ServerConfig => {
 
   return {
     version: CURRENT_SERVER_CONFIG_VERSION,
-    modbuxVersion: source.modbuxVersion,
+    modkitVersion: source.modkitVersion,
     name: source.name,
     littleEndian: source.littleEndian,
     byteSwap: source.byteSwap,

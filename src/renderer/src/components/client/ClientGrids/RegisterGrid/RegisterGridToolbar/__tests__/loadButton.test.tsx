@@ -26,7 +26,7 @@ import LoadButton from '../LoadButton'
 
 const CONFIG = JSON.stringify({
   version: 3,
-  modbuxVersion: '2.0.0',
+  modkitVersion: '2.0.0',
   name: 'Test Client',
   littleEndian: false,
   registerMapping: {

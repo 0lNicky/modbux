@@ -76,7 +76,7 @@ export const TransactionSchema = z.object({
    * read.
    *
    * `requestedAddress` takes it off bytes 2 and 3 of the request frame, which
-   * every function code Modbux sends puts it at, and falls back on
+   * every function code ModKit sends puts it at, and falls back on
    * `nextDataAddress`, which modbus-serial files for three of them. Both are
    * gone only for a frame that never went out, and `columns.tsx` binds
    * `field: 'address'` with no formatter, so the cell is blank there.
@@ -116,7 +116,7 @@ export const PROTOCOL_LABELS: Record<Protocol, string> = {
 }
 
 /**
- * The part of modbus-serial's `TcpPortOptions` Modbux sets.
+ * The part of modbus-serial's `TcpPortOptions` ModKit sets.
  *
  * Its `timeout` is not here, because `connectTCP` and `connectTelnet` both
  * overwrite `options.timeout` with the client's own before they construct the
@@ -302,7 +302,7 @@ export type ClientConfigReadSettings = z.infer<typeof ClientConfigReadSettingsSc
  */
 export const RegisterMapConfigSchema = z.object({
   version: z.number(),
-  modbuxVersion: z.string(),
+  modkitVersion: z.string(),
   name: z.string().optional(),
   littleEndian: z.boolean(),
   byteSwap: ConfigByteSwapSchema,
@@ -356,7 +356,7 @@ export interface RawTransaction {
    * delegates to `writeFC2` and `writeFC3` to `writeFC4`, so FC3, FC4 and FC6
    * carry one and FC1, FC2, FC5, FC15 and FC16 do not. This said `number` and
    * the transaction log read it, so the Addr cell was blank for every coil read,
-   * every discrete input read and every write Modbux sends.
+   * every discrete input read and every write ModKit sends.
    */
   nextDataAddress?: number
   nextCode: number

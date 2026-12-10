@@ -157,7 +157,7 @@ test.describe.serial('File I/O — open, save, clear server and client configs',
     electronApp,
     mainPage
   }) => {
-    const savePath = resolve(tmpdir(), `modbux-test-save-${Date.now()}.json`)
+    const savePath = resolve(tmpdir(), `modkit-test-save-${Date.now()}.json`)
 
     await evaluateMain(() =>
       electronApp.evaluate(({ session }, path) => {
@@ -209,7 +209,7 @@ test.describe.serial('File I/O — open, save, clear server and client configs',
     await addBool(mainPage, 'coils', 1)
     await expect(mainPage.getByTestId('section-coils')).toContainText('(2)')
 
-    const savePath = resolve(tmpdir(), `modbux-test-coils-off-${Date.now()}.json`)
+    const savePath = resolve(tmpdir(), `modkit-test-coils-off-${Date.now()}.json`)
     await evaluateMain(() =>
       electronApp.evaluate(({ session }, path) => {
         session.defaultSession.on('will-download', (_event, item) => {

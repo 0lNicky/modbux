@@ -32,7 +32,7 @@ export async function resetApp(app: ElectronApplication, page: Page): Promise<vo
   await evaluateMain(() =>
     app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()
-        .filter((w) => w.getTitle() !== 'Modbux')
+        .filter((w) => w.getTitle() !== 'ModKit')
         .forEach((w) => w.close())
     })
   )
@@ -122,7 +122,7 @@ export const test = base.extend<ElectronTestFixtures, ElectronFixtures>({
         // Check BrowserWindow title (HTML <title> was removed to not override it)
         const found = await evaluateMain(() =>
           electronApp.evaluate(({ BrowserWindow }) =>
-            BrowserWindow.getAllWindows().some((w) => w.getTitle() === 'Modbux')
+            BrowserWindow.getAllWindows().some((w) => w.getTitle() === 'ModKit')
           )
         )
 
@@ -134,7 +134,7 @@ export const test = base.extend<ElectronTestFixtures, ElectronFixtures>({
         await new Promise((r) => setTimeout(r, 1000))
       }
 
-      if (!page) throw new Error('Modbux main window not found!')
+      if (!page) throw new Error('ModKit main window not found!')
 
       await page.waitForLoadState('domcontentloaded')
       await page.waitForTimeout(500)

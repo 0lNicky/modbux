@@ -72,7 +72,7 @@ export function repairPersisted<Shape extends z.ZodRawShape>(
  */
 const FIELD_LABELS: Record<string, string> = {
   serverRegistersPerUnit: 'the registers',
-  modbuxVersion: 'the version it was saved by',
+  modkitVersion: 'the version it was saved by',
   connectionConfig: 'the connection settings',
   registerConfig: 'the register settings',
   registerMapping: 'the register mapping',
@@ -112,10 +112,10 @@ export function resetMessage(store: 'Client' | 'Server', reset: ConfigReset): st
   }
 
   if (reset.fields.length === 0) {
-    return `${store} configuration was saved by a newer version of Modbux and was read in full.`
+    return `${store} configuration was saved by a newer version of ModKit and was read in full.`
   }
 
-  return `${store} configuration was saved by a newer version of Modbux, and ${listFields(
+  return `${store} configuration was saved by a newer version of ModKit, and ${listFields(
     reset.fields
   )} did not come across. ${kept}`
 }

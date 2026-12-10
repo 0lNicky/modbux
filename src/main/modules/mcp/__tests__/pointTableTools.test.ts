@@ -168,7 +168,7 @@ describe('client_set_connection', () => {
       'refused-connected',
       'The client is connected, and these settings change the connection. Call client_disconnect first.'
     ],
-    ['refused', 'Modbux refused a setting, so the configuration before it is kept.']
+    ['refused', 'ModKit refused a setting, so the configuration before it is kept.']
   ] as const)('answers %s as an error', async (outcome, message) => {
     const context = fakeContext({
       client_set_connection: async () => ({
@@ -294,7 +294,7 @@ describe('client_apply_point_table', () => {
     })
 
     expect(result.isError).toBe(true)
-    expect(textOf(result)).toBe('Modbux refused a setting, so the configuration before it is kept.')
+    expect(textOf(result)).toBe('ModKit refused a setting, so the configuration before it is kept.')
   })
 })
 
@@ -460,7 +460,7 @@ describe('client_write', () => {
     ],
     [
       { address: 0, registerType: 'holding_registers', value: 1, dataType: 'utf8' },
-      "Modbux writes no utf8 value; write the string's words instead"
+      "ModKit writes no utf8 value; write the string's words instead"
     ],
     [
       {
@@ -498,7 +498,7 @@ describe('client_write', () => {
 
   it.each([
     ['busy', 'The client is busy with another request. Try again once it has finished.'],
-    ['refused', 'Modbux refused the write before it went out; the window says why.'],
+    ['refused', 'ModKit refused the write before it went out; the window says why.'],
     ['not_connected', 'The client is not connected. Call client_connect first.']
   ] as const)('answers a write that did not go out (%s) as an error', async (reason, message) => {
     const context = writable()
@@ -1193,7 +1193,7 @@ describe('server_set_values', () => {
     const answer = jsonOf(result) as { accepted: number; values: { reason?: string }[] }
     expect(answer.values.map((value) => value.reason)).toEqual([
       'A generator drives this register now',
-      'Modbux did not answer for this value'
+      'ModKit did not answer for this value'
     ])
     expect(answer.accepted).toBe(0)
   })

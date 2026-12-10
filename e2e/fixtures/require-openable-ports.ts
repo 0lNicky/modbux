@@ -33,7 +33,7 @@ export function assertOpenable(unreadable: string[]): void {
       `Joining the group fixes it for good, but not for this run: a session keeps\n` +
       `the groups it got at login, so it takes a logout, and that ends the run too.\n` +
       `  sudo gpasswd -a $USER ${SERIAL_GROUP}\n\n` +
-      `Modbux itself offers to do this from the client view on Linux.\n`
+      `ModKit itself offers to do this from the client view on Linux.\n`
   )
 }
 

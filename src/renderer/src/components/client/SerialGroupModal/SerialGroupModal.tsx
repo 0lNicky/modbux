@@ -27,7 +27,7 @@ import { useSerialGroupZustand } from './serialGroupModal.zustand'
  * its place there, while RTU cannot work without the group and the question
  * belongs with it. Closing is allowed, or there is no way back to TCP either,
  * and a no is kept for as long as the app is open. Switching transports back
- * and forth should not ask again; starting Modbux tomorrow should.
+ * and forth should not ask again; starting ModKit tomorrow should.
  *
  * And the command is not the end: group membership arrives at the next login,
  * so the modal offers to log out once it has run.
@@ -79,7 +79,7 @@ const PendingLogin = meme((): JSX.Element => {
       })}
     >
       You are in {group} now. A session keeps the groups it was given at login, so log out and back
-      in before Modbux can open a port.
+      in before ModKit can open a port.
     </Alert>
   )
 })
@@ -106,7 +106,7 @@ const Explanation = meme((): JSX.Element => {
         </Alert>
       ) : (
         <Typography variant="body2" sx={{ mb: 1 }}>
-          Modbux can do it for you. You will be asked for your password, and this is what will run:
+          ModKit can do it for you. You will be asked for your password, and this is what will run:
         </Typography>
       )}
 

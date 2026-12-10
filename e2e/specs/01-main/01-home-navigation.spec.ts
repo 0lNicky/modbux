@@ -10,11 +10,11 @@ test.describe.serial('Home screen and navigation', () => {
     const title = await evaluateMain(() =>
       electronApp.evaluate(({ BrowserWindow }) =>
         BrowserWindow.getAllWindows()
-          .find((w) => w.getTitle() === 'Modbux')
+          .find((w) => w.getTitle() === 'ModKit')
           ?.getTitle()
       )
     )
-    expect(title).toBe('Modbux')
+    expect(title).toBe('ModKit')
   })
 
   test('shows Client, Server, and Split buttons', async ({ mainPage }) => {
@@ -28,9 +28,9 @@ test.describe.serial('Home screen and navigation', () => {
     await expect(mainPage.getByTestId('home-ploxc-link')).toBeVisible()
   })
 
-  test('version link points to modbux github and shows version number', async ({ mainPage }) => {
+  test('version link points to modkit github and shows version number', async ({ mainPage }) => {
     const versionLink = mainPage.getByTestId('home-version-link')
-    await expect(versionLink).toHaveAttribute('href', 'https://github.com/0lNicky/modbux')
+    await expect(versionLink).toHaveAttribute('href', 'https://github.com/0lNicky/modkit')
     await expect(versionLink).toHaveAttribute('target', '_blank')
     const text = await versionLink.textContent()
     expect(text).toMatch(/\d+\.\d+\.\d+/)

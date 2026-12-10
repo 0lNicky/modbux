@@ -27,7 +27,7 @@ type ServerRegisters = {
 
 type ServerConfig = {
   version: number
-  modbuxVersion: string
+  modkitVersion: string
   name: string
   littleEndian: boolean
   serverRegistersPerUnit: Record<string, ServerRegisters>
@@ -88,7 +88,7 @@ function generateConfig(): ServerConfig {
 
   return {
     version: 2,
-    modbuxVersion: '2.0.0',
+    modkitVersion: '2.0.0',
     name: 'Large Performance Test',
     littleEndian: false,
     serverRegistersPerUnit

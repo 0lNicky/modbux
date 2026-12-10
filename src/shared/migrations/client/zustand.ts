@@ -33,7 +33,7 @@ export function migrateClientState(
   //
   // Any version but this one, rather than the ones below it, which is the
   // reason `migrateServerState` gives for the same shape: persist calls this
-  // for a version above the current one too, and a blob from a newer Modbux is
+  // for a version above the current one too, and a blob from a newer ModKit is
   // where a parity this enum does not name comes from. Without it one such
   // value costs `repairPersisted` the whole field, and `registerMapping` is
   // the one thing in this store built by hand.

@@ -92,10 +92,10 @@ export const toolError = (message: string): CallToolResult => ({
 })
 
 export const MAIN_WINDOW_CLOSED =
-  'The Modbux main window is not open. MCP works only while it is; open Modbux and try again.'
+  'The ModKit main window is not open. MCP works only while it is; open ModKit and try again.'
 
 export const WRITES_NOT_ALLOWED =
-  'Writing to devices is switched off. The user can allow it in Modbux under Settings, "Allow writes to devices".'
+  'Writing to devices is switched off. The user can allow it in ModKit under Settings, "Allow writes to devices".'
 
 /**
  * One tool, ready for `registerTools`.

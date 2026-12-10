@@ -3,7 +3,7 @@ import { zodToJsonSchema } from 'zod-to-json-schema'
 import type { ZodTypeAny } from 'zod'
 
 /**
- * The JSON Schema of each file Modbux saves, generated from the Zod schema the
+ * The JSON Schema of each file ModKit saves, generated from the Zod schema the
  * Open button validates it with, so the two cannot drift.
  *
  * `$refStrategy: 'none'` inlines every definition: a resource is read as one
@@ -18,7 +18,7 @@ const toJsonSchema = (schema: ZodTypeAny, title: string): object => ({
 
 export const CLIENT_CONFIG_SCHEMA = toJsonSchema(
   RegisterMapConfigSchema,
-  'Modbux client config file'
+  'ModKit client config file'
 )
-export const SERVER_CONFIG_SCHEMA = toJsonSchema(ServerConfigSchema, 'Modbux server config file')
-export const PROJECT_SCHEMA = toJsonSchema(ProjectFileSchema, 'Modbux project file')
+export const SERVER_CONFIG_SCHEMA = toJsonSchema(ServerConfigSchema, 'ModKit server config file')
+export const PROJECT_SCHEMA = toJsonSchema(ProjectFileSchema, 'ModKit project file')

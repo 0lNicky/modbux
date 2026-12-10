@@ -1,20 +1,26 @@
 {
-  "name": "modbux",
+  "name": "modkit",
   "version": "2.3.0-icp.4",
   "description": "A Modbus Client/Server tool",
   "main": "./out/main/index.js",
   "author": {
-    "name": "Jens De Ketelaere",
-    "email": "deketelaerejens@gmail.com"
+    "name": "Nicky Feng",
+    "email": "fengchyunbih@gmail.com"
   },
+  "contributors": [
+    {
+      "name": "Jens De Ketelaere",
+      "email": "deketelaerejens@gmail.com"
+    }
+  ],
   "license": "MIT",
-  "homepage": "https://github.com/ploxc/modbux",
+  "homepage": "https://github.com/0lNicky/modkit",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ploxc/modbux.git"
+    "url": "https://github.com/0lNicky/modkit.git"
   },
   "bugs": {
-    "url": "https://github.com/ploxc/modbux/issues"
+    "url": "https://github.com/0lNicky/modkit/issues"
   },
   "scripts": {
     "format": "prettier --write .",

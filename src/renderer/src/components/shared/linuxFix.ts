@@ -17,7 +17,7 @@ interface ElevationStatus {
 }
 
 /**
- * Why Modbux cannot run the command itself, or null when it can.
+ * Why ModKit cannot run the command itself, or null when it can.
  *
  * `whatItChanges` completes "so it cannot change ... itself", which is the only
  * word the two modals differ in.
@@ -29,10 +29,10 @@ export const blockedReason = (
   if (!status) return null
   if (status.sandbox) {
     const name = status.sandbox === 'flatpak' ? 'Flatpak' : 'Snap'
-    return `Modbux is running inside ${name}, so it cannot change ${whatItChanges} itself.`
+    return `ModKit is running inside ${name}, so it cannot change ${whatItChanges} itself.`
   }
   if (!status.canElevate) {
-    return 'pkexec is not installed, so Modbux cannot ask for permission itself.'
+    return 'pkexec is not installed, so ModKit cannot ask for permission itself.'
   }
   return null
 }

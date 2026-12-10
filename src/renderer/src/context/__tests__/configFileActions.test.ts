@@ -329,7 +329,7 @@ describe('a client config file from v2', () => {
     await client().setAddress('40')
     const v2 = JSON.stringify({
       version: 2,
-      modbuxVersion: '2.2.0',
+      modkitVersion: '2.2.0',
       name: 'old',
       littleEndian: true,
       registerMapping: {

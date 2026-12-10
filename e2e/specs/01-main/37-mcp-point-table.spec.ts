@@ -81,7 +81,7 @@ test.beforeAll(async ({ electronApp, mainPage }) => {
   await switchOff(mainPage)
 })
 
-// The dev profile is the one a developer's own Modbux uses, so the switches
+// The dev profile is the one a developer's own ModKit uses, so the switches
 // are left off whichever test failed.
 test.afterAll(async ({ mainPage }) => {
   await mcp?.callTool({ name: 'client_disconnect', arguments: {} }).catch(() => undefined)

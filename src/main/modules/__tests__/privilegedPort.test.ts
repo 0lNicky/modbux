@@ -108,12 +108,12 @@ describe('readUnprivilegedPortStart', () => {
 
 describe('detectSandbox', () => {
   it('detects Flatpak', () => {
-    process.env.FLATPAK_ID = 'com.example.Modbux'
+    process.env.FLATPAK_ID = 'com.example.ModKit'
     expect(detectSandbox()).toBe('flatpak')
   })
 
   it('detects Snap', () => {
-    process.env.SNAP = '/snap/modbux/current'
+    process.env.SNAP = '/snap/modkit/current'
     expect(detectSandbox()).toBe('snap')
   })
 
@@ -179,7 +179,7 @@ describe('getPrivilegedPortStatus', () => {
   })
 
   it('cannot elevate inside a sandbox even with pkexec present', async () => {
-    process.env.FLATPAK_ID = 'com.example.Modbux'
+    process.env.FLATPAK_ID = 'com.example.ModKit'
     const status = await getPrivilegedPortStatus(502)
     expect(status.needsElevation).toBe(true)
     expect(status.canElevate).toBe(false)
@@ -295,7 +295,7 @@ describe('applyPrivilegedPortFix', () => {
   })
 
   it('refuses inside a sandbox without running anything', async () => {
-    process.env.SNAP = '/snap/modbux/current'
+    process.env.SNAP = '/snap/modkit/current'
     const result = await applyPrivilegedPortFix('session')
     expect(result).toMatchObject({ ok: false, reason: 'unavailable' })
     expect(result.message).toContain('Snap')

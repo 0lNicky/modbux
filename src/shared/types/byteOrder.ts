@@ -34,6 +34,6 @@ export const byteOrderFlags = (order: ByteOrder): ByteOrderFlags => ({
 
 /**
  * The byte swap a config file carries. Absent is `false`, which is what every
- * file written before Modbux could swap bytes means.
+ * file written before ModKit could swap bytes means.
  */
 export const ConfigByteSwapSchema = z.boolean().optional()

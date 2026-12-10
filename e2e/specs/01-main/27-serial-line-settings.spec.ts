@@ -35,7 +35,7 @@ const CFLAGS = [
  * The line settings the port at `path` is currently open with.
  *
  * `tcsetattr` writes them onto the pty, so `stty` reads back what the binding
- * applied rather than what Modbux believes it sent. On macOS, opening one end of
+ * applied rather than what ModKit believes it sent. On macOS, opening one end of
  * a socat pair at 19200 7E2 gives `speed 19200` and `cs7 parenb cstopb`, while
  * the other end stays at the 9600 cs8 socat left it.
  *

@@ -54,7 +54,7 @@ test.beforeAll(async ({ electronApp, mainPage }) => {
   )
 })
 
-// The dev profile is the one a developer's own Modbux uses, so the switch is
+// The dev profile is the one a developer's own ModKit uses, so the switch is
 // left off whichever test failed.
 test.afterAll(async ({ mainPage }) => {
   await mcp?.close()
@@ -177,7 +177,7 @@ test.describe.serial('MCP config tools', () => {
   })
 
   test('the schema resources are served', async () => {
-    const { contents } = await mcp.readResource({ uri: 'modbux://schema/project' })
+    const { contents } = await mcp.readResource({ uri: 'modkit://schema/project' })
     const [content] = contents
     const text = content && 'text' in content ? content.text : ''
     expect(JSON.parse(text)).toMatchObject({ type: 'object' })

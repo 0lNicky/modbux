@@ -13,12 +13,12 @@ import { McpSettingsSchema } from '@shared'
 
 /**
  * The stdio shim: an MCP server on stdin and stdout that forwards every
- * message to Modbux's HTTP endpoint, for an MCP client that speaks only stdio.
+ * message to ModKit's HTTP endpoint, for an MCP client that speaks only stdio.
  *
  * It is a message pump, not an MCP server of its own. It declares no tool,
  * resource or prompt, so whatever the HTTP server lists is what the client
  * sees. It imports nothing from `electron`, because it runs under plain node
- * (`node out/main/mcpStdio.js`) and under the Modbux binary with
+ * (`node out/main/mcpStdio.js`) and under the ModKit binary with
  * `ELECTRON_RUN_AS_NODE=1`, and in neither is there an app object.
  */
 
@@ -64,7 +64,7 @@ export const startStdioShim = async ({
     stdio.send(message).catch((error: unknown) => log(`stdout write failed: ${String(error)}`))
   }
   http.onerror = (error): void => {
-    if (!closing) log(`Modbux endpoint: ${error.message}`)
+    if (!closing) log(`ModKit endpoint: ${error.message}`)
   }
 
   stdio.onmessage = (message: JSONRPCMessage): void => {
@@ -79,7 +79,7 @@ export const startStdioShim = async ({
         .send({
           jsonrpc: '2.0',
           id: message.id,
-          error: { code: SERVER_ERROR_CODE, message: `Modbux endpoint: ${reason}` }
+          error: { code: SERVER_ERROR_CODE, message: `ModKit endpoint: ${reason}` }
         })
         .catch((sendError: unknown) => log(`stdout write failed: ${String(sendError)}`))
     })
@@ -115,11 +115,11 @@ export const userDataDirectory = (
 }
 
 /**
- * The names the app's `userData` directory goes by: `Modbux` for an installed
- * app and `modbux` when it runs from the repository, where Electron takes the
+ * The names the app's `userData` directory goes by: `ModKit` for an installed
+ * app and `modkit` when it runs from the repository, where Electron takes the
  * name from package.json.
  */
-export const APP_DIRECTORY_NAMES = ['Modbux', 'modbux'] as const
+export const APP_DIRECTORY_NAMES = ['ModKit', 'modkit'] as const
 
 export const MCP_SETTINGS_FILE_NAME = 'mcp.json'
 
@@ -134,8 +134,8 @@ export interface TokenSources {
 export type TokenResult = { token: string; source: string } | { error: string }
 
 /**
- * The Bearer token: `MODBUX_MCP_TOKEN` if set, else the token in `mcp.json` in
- * the user data directory. `MODBUX_USER_DATA` names that directory when the app
+ * The Bearer token: `MODKIT_MCP_TOKEN` if set, else the token in `mcp.json` in
+ * the user data directory. `MODKIT_USER_DATA` names that directory when the app
  * runs with `--user-data-dir`.
  */
 export const findToken = ({
@@ -144,11 +144,11 @@ export const findToken = ({
   home = homedir(),
   readFile = (path): string => readFileSync(path, 'utf-8')
 }: TokenSources = {}): TokenResult => {
-  const fromEnv = env.MODBUX_MCP_TOKEN?.trim()
-  if (fromEnv) return { token: fromEnv, source: 'MODBUX_MCP_TOKEN' }
+  const fromEnv = env.MODKIT_MCP_TOKEN?.trim()
+  if (fromEnv) return { token: fromEnv, source: 'MODKIT_MCP_TOKEN' }
 
-  const directories = env.MODBUX_USER_DATA
-    ? [env.MODBUX_USER_DATA]
+  const directories = env.MODKIT_USER_DATA
+    ? [env.MODKIT_USER_DATA]
     : APP_DIRECTORY_NAMES.map((name) => userDataDirectory(name, platform, env, home))
   const tried: string[] = []
   for (const directory of directories) {
@@ -162,6 +162,6 @@ export const findToken = ({
     }
   }
   return {
-    error: `No MCP token. Set MODBUX_MCP_TOKEN, or switch MCP on in Modbux (Settings) so that it writes one to: ${tried.join(' or ')}`
+    error: `No MCP token. Set MODKIT_MCP_TOKEN, or switch MCP on in ModKit (Settings) so that it writes one to: ${tried.join(' or ')}`
   }
 }

@@ -166,7 +166,7 @@ describe('configMigration', () => {
         const result = migrateServerConfig(
           JSON.stringify({
             version: CURRENT_SERVER_CONFIG_VERSION,
-            modbuxVersion: '3.0.0',
+            modkitVersion: '3.0.0',
             name: 'hand edited',
             littleEndian: false,
             serverRegistersPerUnit: {
@@ -207,7 +207,7 @@ describe('configMigration', () => {
         const result = migrateServerConfig(
           JSON.stringify({
             version: 2,
-            modbuxVersion: '2.3.0',
+            modkitVersion: '2.3.0',
             name: 'v2',
             littleEndian: false,
             serverRegistersPerUnit: {
@@ -234,7 +234,7 @@ describe('configMigration', () => {
       it('handles a future version with warning', () => {
         const futureConfig = JSON.stringify({
           version: 9,
-          modbuxVersion: '9.0.0',
+          modkitVersion: '9.0.0',
           name: 'Future',
           littleEndian: false,
           newField: 'something',
@@ -257,7 +257,7 @@ describe('configMigration', () => {
         const result = migrateServerConfig(
           JSON.stringify({
             version: 9,
-            modbuxVersion: '9.0.0',
+            modkitVersion: '9.0.0',
             name: 'Future',
             littleEndian: true,
             serverRegistersPerUnit: 'not a unit'
@@ -291,7 +291,7 @@ describe('configMigration', () => {
         const result = migrateServerConfig(
           JSON.stringify({
             version: 9,
-            modbuxVersion: '9.0.0',
+            modkitVersion: '9.0.0',
             name: 'Future',
             littleEndian: false,
             serverRegistersPerUnit: {
@@ -322,7 +322,7 @@ describe('configMigration', () => {
         const result = migrateServerConfig(
           JSON.stringify({
             version: 9,
-            modbuxVersion: '9.0.0',
+            modkitVersion: '9.0.0',
             name: 'Future',
             littleEndian: false,
             serverRegistersPerUnit: {
@@ -358,7 +358,7 @@ describe('configMigration', () => {
         const result = migrateServerConfig(
           JSON.stringify({
             version: 9,
-            modbuxVersion: '9.0.0',
+            modkitVersion: '9.0.0',
             name: 'Future',
             littleEndian: false,
             serverRegistersPerUnit: 'not a unit'
@@ -368,7 +368,7 @@ describe('configMigration', () => {
         if (!reset) throw new Error('a future config always answers a reset')
 
         expect(resetMessage('Server', reset)).toBe(
-          'Server configuration was saved by a newer version of Modbux, and the registers did not come across. Everything else was kept.'
+          'Server configuration was saved by a newer version of ModKit, and the registers did not come across. Everything else was kept.'
         )
       })
     })
@@ -410,10 +410,10 @@ describe('configMigration', () => {
     describe('A file that is not a configuration', () => {
       it.each(['5', '[]', '"hello"', 'true', 'null'])('refuses %s', (raw) => {
         expect(() => migrateServerConfig(raw)).toThrow(
-          'This file does not hold a Modbux configuration'
+          'This file does not hold a ModKit configuration'
         )
         expect(() => migrateClientConfig(raw)).toThrow(
-          'This file does not hold a Modbux configuration'
+          'This file does not hold a ModKit configuration'
         )
       })
 
@@ -450,7 +450,7 @@ describe('configMigration', () => {
       const v2Config = (registersPerUnit: unknown): string =>
         JSON.stringify({
           version: 2,
-          modbuxVersion: '2.0.0',
+          modkitVersion: '2.0.0',
           name: 'probe',
           littleEndian: false,
           serverRegistersPerUnit: registersPerUnit
@@ -578,7 +578,7 @@ describe('configMigration', () => {
       const configFile = (version: number, atAddress0: unknown): string =>
         JSON.stringify({
           version,
-          modbuxVersion: '3.0.0',
+          modkitVersion: '3.0.0',
           name: 'hand edited',
           littleEndian: false,
           serverRegistersPerUnit: {
@@ -683,7 +683,7 @@ describe('configMigration', () => {
       it('handles future version with warning', () => {
         const futureConfig = JSON.stringify({
           version: 9,
-          modbuxVersion: '2.0.0',
+          modkitVersion: '2.0.0',
           name: 'Future',
           registerMapping: {}
         })
@@ -703,7 +703,7 @@ describe('configMigration', () => {
         const result = migrateClientConfig(
           JSON.stringify({
             version: 9,
-            modbuxVersion: '9.0.0',
+            modkitVersion: '9.0.0',
             littleEndian: false,
             registerMapping: {
               coils: {},
@@ -726,7 +726,7 @@ describe('configMigration', () => {
         const result = migrateClientConfig(
           JSON.stringify({
             version: 9,
-            modbuxVersion: '9.0.0',
+            modkitVersion: '9.0.0',
             name: 'Future',
             littleEndian: true,
             registerMapping: 'nope'
@@ -948,7 +948,7 @@ describe('configMigration', () => {
     it('v2 config with old boolean shape is auto-migrated on load', () => {
       const v2Config = JSON.stringify({
         version: 2,
-        modbuxVersion: '1.5.0',
+        modkitVersion: '1.5.0',
         name: 'Old Bool Shape',
         littleEndian: false,
         serverRegistersPerUnit: {

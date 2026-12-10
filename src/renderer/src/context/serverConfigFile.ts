@@ -31,7 +31,7 @@ export const exportServerConfig = (
   if (!server) return undefined
   return serializeServerConfig({
     // The layout store reads the version once at startup.
-    modbuxVersion: useLayoutZustand.getState().version,
+    modkitVersion: useLayoutZustand.getState().version,
     name: server.name ?? '',
     littleEndian: server.littleEndian,
     byteSwap: server.byteSwap,

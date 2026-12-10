@@ -1,4 +1,4 @@
-# Modbux 使用手冊
+# ModKit 使用手冊
 
 版本：`2.3.0-icp.2` | [回到中文 README](../../README.md) | [English README](../../README.en.md)
 
@@ -42,10 +42,10 @@
 
 | 作業系統 | 安裝套件 | 最低需求與啟動方式 |
 | --- | --- | --- |
-| **Windows** | `modbux-<version>-x64-setup.exe` | Windows 10/11 (x64)。執行安裝程式；若出現 Windows SmartScreen 提示，點擊 **More info → Run anyway**（其他資訊 → 仍要執行）。 |
-| **macOS** | `modbux-<version>-arm64.dmg` / `modbux-<version>-x64.dmg` | macOS 12+（Apple Silicon 選 `arm64`，Intel 選 `x64`）。將 `Modbux.app` 拖曳至 `/Applications`，首次開啟前，於終端機執行 `xattr -dr com.apple.quarantine /Applications/Modbux.app`。 |
-| **Linux (`.deb`)** | `modbux_<version>_amd64.deb` / `modbux_<version>_arm64.deb` | 執行 `sudo apt install ./modbux_<version>_amd64.deb`，再執行 `modbux`。 |
-| **Linux (`.AppImage`)** | `modbux-<version>-<arch>.AppImage` | 執行 `chmod +x modbux-<version>-<arch>.AppImage && ./modbux-<version>-<arch>.AppImage`。 |
+| **Windows** | `modkit-<version>-x64-setup.exe` | Windows 10/11 (x64)。執行安裝程式；若出現 Windows SmartScreen 提示，點擊 **More info → Run anyway**（其他資訊 → 仍要執行）。 |
+| **macOS** | `modkit-<version>-arm64.dmg` / `modkit-<version>-x64.dmg` | macOS 12+（Apple Silicon 選 `arm64`，Intel 選 `x64`）。將 `ModKit.app` 拖曳至 `/Applications`，首次開啟前，於終端機執行 `xattr -dr com.apple.quarantine /Applications/ModKit.app`。 |
+| **Linux (`.deb`)** | `modkit_<version>_amd64.deb` / `modkit_<version>_arm64.deb` | 執行 `sudo apt install ./modkit_<version>_amd64.deb`，再執行 `modkit`。 |
+| **Linux (`.AppImage`)** | `modkit-<version>-<arch>.AppImage` | 執行 `chmod +x modkit-<version>-<arch>.AppImage && ./modkit-<version>-<arch>.AppImage`。 |
 
 ### 從原始碼啟動
 
@@ -55,9 +55,9 @@
 
 ### 單一實例鎖定（Single Instance Lock）
 
-Modbux 啟動時會向作業系統請求單一實例鎖定：
+ModKit 啟動時會向作業系統請求單一實例鎖定：
 
-- 若已有 Modbux 執行中，第二次啟動會將焦點切回既有的主視窗並結束新行程。
+- 若已有 ModKit 執行中，第二次啟動會將焦點切回既有的主視窗並結束新行程。
 - 在 macOS 上，關閉所有視窗後程式仍駐留於 Dock；點擊 Dock 圖示或再次啟動時會重新建立主視窗。
 
 ---
@@ -77,7 +77,7 @@ Modbux 啟動時會向作業系統請求單一實例鎖定：
 | **Server** | 進入主視窗內的 Server 模式。 |
 | **Client** | 進入主視窗內的 Client 模式。 |
 | **獨立視窗按鈕**（`Server` 與 `Client` 之間的分叉圖示） | 開啟獨立的 `Server` 視窗（預設 `1400 × 920`），並將主視窗自動切換至 Client 模式。 |
-| **Save project** | 將目前 Client 設定與所有 Server 設定匯出為單一 `modbux_project.json` 檔案。獨立 `Server` 視窗開啟期間無法使用。 |
+| **Save project** | 將目前 Client 設定與所有 Server 設定匯出為單一 `modkit_project.json` 檔案。獨立 `Server` 視窗開啟期間無法使用。 |
 | **Open project** | 載入專案檔（`.json`），取代目前 Client 與所有 Server 設定。Client 連線中若連線參數變更、或獨立 `Server` 視窗開啟期間會拒絕載入。 |
 | **Settings**（右上角齒輪圖示） | 進入系統設定頁面（MCP server 設定）。 |
 
@@ -314,9 +314,9 @@ Client 頂部第二列左側為讀取與輪詢設定列：
 
 ![寫入 Holding Register 對話框](./images/client-write-register.png)
 
-- 開啟寫入對話框時，若工具列的 **RAW** 處於關閉狀態，Modbux 會自動將其開啟，使表格顯示未縮放的原始值。關閉對話框後不會自動還原，需手動點擊工具列的 **RAW** 切回。
+- 開啟寫入對話框時，若工具列的 **RAW** 處於關閉狀態，ModKit 會自動將其開啟，使表格顯示未縮放的原始值。關閉對話框後不會自動還原，需手動點擊工具列的 **RAW** 切回。
 - **數值欄位（`Address <N> value`）輸入的是原始值。** 對話框不套用 `Scale`，也不會反向換算線性內插：位址設定 `Scale = 0.1` 時，要寫入工程值 `12.3`，需輸入 `123`。MCP 工具 `client_write` 可帶入 `scalingFactor` 與內插參數，由工程值換算原始值後寫入，見[第 6.3 節](#63-mcp-toolsresources-與-prompts-一覽)。
-- 對話框依目前位元組順序將數值編碼為 1、2 或 4 個 words。`UTF-8` 不能寫入：選擇 `UTF-8` 送出時，Modbux 會顯示 `Modbux cannot write a value as UTF-8` 且不送出請求。
+- 對話框依目前位元組順序將數值編碼為 1、2 或 4 個 words。`UTF-8` 不能寫入：選擇 `UTF-8` 送出時，ModKit 會顯示 `ModKit cannot write a value as UTF-8` 且不送出請求。
 - 輸入數值後，點擊對話框右側的功能碼按鈕即立即送出，沒有另外的送出按鈕：
   - **6**（FC6: Write single register）：僅在 `Data Type` 為 `INT16` 或 `UINT16` 時可用。
   - **16**（FC16: Write multiple registers）：適用於所有可寫入的型別。
@@ -627,7 +627,7 @@ Server 頂部工具列左側提供三個檔案管理按鈕：
 | **Status** | `Stopped` | 顯示目前 MCP 伺服器狀態：`Stopped`、`Running` 或 `Error: <原因>`（例如連接埠 `15502` 被其他程式佔用）。 |
 | **URL** | `http://127.0.0.1:15502/mcp` | Streamable HTTP 端點位址，右側提供複製按鈕。 |
 | **Bearer token** 與 **Regenerate token** | 初次啟動隨機產生 43 字元 base64url 字串 | HTTP `Authorization: Bearer <token>` 驗證金鑰。點擊 **Regenerate token** 會立即產生新金鑰並使舊金鑰失效。 |
-| **Claude Code（HTTP 指令）** | — | 顯示包含目前 Token 的 `claude mcp add --transport http modbux ...` 完整指令，可一鍵複製。 |
+| **Claude Code（HTTP 指令）** | — | 顯示包含目前 Token 的 `claude mcp add --transport http modkit ...` 完整指令，可一鍵複製。 |
 | **Claude Code over stdio** / **Any client that starts a stdio server** | — | 顯示透過 `out/main/mcpStdio.js` 轉接至本機 HTTP 端點的 `claude mcp add` 指令與通用執行指令。 |
 
 ---
@@ -636,28 +636,28 @@ Server 頂部工具列左側提供三個檔案管理按鈕：
 
 ### 6.1 JSON 設定檔與專案檔結構
 
-Modbux 的設定檔與專案檔皆為 UTF-8 JSON 格式（通訊紀錄的匯出檔為 CSV，見第 3.9 節），且載入時皆經過 Zod Schema 驗證與舊版自動遷移（同時支援透過 MCP Resource `modbux://schema/*` 取得 Draft-07 JSON Schema）。
+ModKit 的設定檔與專案檔皆為 UTF-8 JSON 格式（通訊紀錄的匯出檔為 CSV，見第 3.9 節），且載入時皆經過 Zod Schema 驗證與舊版自動遷移（同時支援透過 MCP Resource `modkit://schema/*` 取得 Draft-07 JSON Schema）。
 
 | 檔案類型 | 最新 `version` | 關鍵頂層欄位 | 版本相容與遷移行為 |
 | --- | --- | --- | --- |
-| **Client 設定檔** | `3` | `version`, `modbuxVersion`, `name`, `littleEndian`, `byteSwap`, `connectionConfig`, `registerConfig`（讀取設定，不含位元組順序）, `registerMapping` | 自動相容無 `version`（v0）、`version: 1`、`version: 2` 舊檔；若檔案由更新版本的 Modbux 儲存（`version > 3`），仍會提取相容欄位並提示通知。 |
-| **Server 設定檔** | `4` | `version`, `modbuxVersion`, `name`, `port`, `littleEndian`, `byteSwap`, `serverRegistersPerUnit`（依 Unit ID `'0'`–`'255'` 分層，只含有設定的 Unit ID） | 自動相容 v0–v3 舊檔（例如將舊版布林陣列轉為 `{ value, comment }` 對應結構、補齊 `byteSwap` 與 `port`）。 |
-| **Project 專案檔** (`modbux_project.json`) | `1` | `kind: "project"`, `version: 1`, `modbuxVersion`, `client`, `servers`（陣列，1–10 台）, `selectedServer`, `serverMode`, `serialConfig` | 載入時第 1 台 Server 放入主伺服器，其餘依序建立新 Server；若某連接埠無法綁定會於結果中回報並繼續載入其餘設定。 |
+| **Client 設定檔** | `3` | `version`, `modkitVersion`, `name`, `littleEndian`, `byteSwap`, `connectionConfig`, `registerConfig`（讀取設定，不含位元組順序）, `registerMapping` | 自動相容無 `version`（v0）、`version: 1`、`version: 2` 舊檔；若檔案由更新版本的 ModKit 儲存（`version > 3`），仍會提取相容欄位並提示通知。 |
+| **Server 設定檔** | `4` | `version`, `modkitVersion`, `name`, `port`, `littleEndian`, `byteSwap`, `serverRegistersPerUnit`（依 Unit ID `'0'`–`'255'` 分層，只含有設定的 Unit ID） | 自動相容 v0–v3 舊檔（例如將舊版布林陣列轉為 `{ value, comment }` 對應結構、補齊 `byteSwap` 與 `port`）。 |
+| **Project 專案檔** (`modkit_project.json`) | `1` | `kind: "project"`, `version: 1`, `modkitVersion`, `client`, `servers`（陣列，1–10 台）, `selectedServer`, `serverMode`, `serialConfig` | 載入時第 1 台 Server 放入主伺服器，其餘依序建立新 Server；若某連接埠無法綁定會於結果中回報並繼續載入其餘設定。 |
 
 ---
 
 ### 6.2 MCP 伺服器連線設定（Streamable HTTP 與 stdio）
 
-1. 開啟 Modbux，於首頁點擊右上角 **Settings**，開啟 **Enable MCP**（確認 **Status** 顯示 `Running`）。
+1. 開啟 ModKit，於首頁點擊右上角 **Settings**，開啟 **Enable MCP**（確認 **Status** 顯示 `Running`）。
 2. **方式 A — Streamable HTTP（直接連線）**：
    複製畫面上的 Claude Code HTTP 指令並在終端機執行：
    ```bash
-   claude mcp add --transport http modbux http://127.0.0.1:15502/mcp --header "Authorization: Bearer <token>"
+   claude mcp add --transport http modkit http://127.0.0.1:15502/mcp --header "Authorization: Bearer <token>"
    ```
 3. **方式 B — Stdio 轉接程式（適用於僅支援啟動子行程的 MCP Client）**：
-   `out/main/mcpStdio.js` 會自動讀取與 Modbux 相同的 `<userData>/mcp.json` 設定檔並將 JSON-RPC 訊息轉發至 `http://127.0.0.1:15502/mcp`。可複製 Settings 畫面底部的 Stdio 指令，或在 MCP Client 設定中填入該執行檔與參數。
+   `out/main/mcpStdio.js` 會自動讀取與 ModKit 相同的 `<userData>/mcp.json` 設定檔並將 JSON-RPC 訊息轉發至 `http://127.0.0.1:15502/mcp`。可複製 Settings 畫面底部的 Stdio 指令，或在 MCP Client 設定中填入該執行檔與參數。
 
-> **注意**：所有仰賴前端 Store 運作的 MCP 工具皆需保持 Modbux 主視窗開啟；而操作 Server 與專案的工具（`server_list`、`server_create`、`server_delete`、`server_apply_point_table`、`server_set_values`、`server_get_values`、`server_export_config`、`server_import_config`、`project_export`、`project_import`）在 Server 視窗處於獨立並排模式（Split Mode）時會拒絕執行，請先關閉獨立 Server 視窗回到單一主視窗。`server_get_requests` 與 `server_*_faults` / `server_drop_connections` 則直接讀寫主行程記憶體，不受並排視窗影響。
+> **注意**：所有仰賴前端 Store 運作的 MCP 工具皆需保持 ModKit 主視窗開啟；而操作 Server 與專案的工具（`server_list`、`server_create`、`server_delete`、`server_apply_point_table`、`server_set_values`、`server_get_values`、`server_export_config`、`server_import_config`、`project_export`、`project_import`）在 Server 視窗處於獨立並排模式（Split Mode）時會拒絕執行，請先關閉獨立 Server 視窗回到單一主視窗。`server_get_requests` 與 `server_*_faults` / `server_drop_connections` 則直接讀寫主行程記憶體，不受並排視窗影響。
 
 ---
 
@@ -703,20 +703,20 @@ Modbux 的設定檔與專案檔皆為 UTF-8 JSON 格式（通訊紀錄的匯出�
 
 | Resource URI | MIME Type | 內容說明 |
 | --- | --- | --- |
-| `modbux://encoding` | `text/markdown` | Modbux 位址表示法（0-based、1-based、Modicon）、資料型別寬度、四種位元組順序（`ABCD`/`CDAB`/`BADC`/`DCBA`）與縮放內插規則說明。 |
-| `modbux://client/config` | `application/json` | 目前 Client 的即時設定（同 `client_get_config`）。 |
-| `modbux://server/list` | `application/json` | 目前所有 Server 清單（同 `server_list`）。 |
-| `modbux://server/{uuid}/config` | `application/json` | 指定 `uuid` 之 Server 的完整設定檔 JSON（Resource Template）。 |
-| `modbux://schema/client-config` | `application/schema+json` | Client 設定檔（v3）的 JSON Schema (draft-07)。 |
-| `modbux://schema/server-config` | `application/schema+json` | Server 設定檔（v4）的 JSON Schema (draft-07)。 |
-| `modbux://schema/project` | `application/schema+json` | Project 專案檔（v1）的 JSON Schema (draft-07)。 |
+| `modkit://encoding` | `text/markdown` | ModKit 位址表示法（0-based、1-based、Modicon）、資料型別寬度、四種位元組順序（`ABCD`/`CDAB`/`BADC`/`DCBA`）與縮放內插規則說明。 |
+| `modkit://client/config` | `application/json` | 目前 Client 的即時設定（同 `client_get_config`）。 |
+| `modkit://server/list` | `application/json` | 目前所有 Server 清單（同 `server_list`）。 |
+| `modkit://server/{uuid}/config` | `application/json` | 指定 `uuid` 之 Server 的完整設定檔 JSON（Resource Template）。 |
+| `modkit://schema/client-config` | `application/schema+json` | Client 設定檔（v3）的 JSON Schema (draft-07)。 |
+| `modkit://schema/server-config` | `application/schema+json` | Server 設定檔（v4）的 JSON Schema (draft-07)。 |
+| `modkit://schema/project` | `application/schema+json` | Project 專案檔（v1）的 JSON Schema (draft-07)。 |
 
 #### MCP Prompts（共 4 組）
 
 | Prompt 名稱 | 參數 | 工作流程說明 |
 | --- | --- | --- |
 | `point_table_to_client` | `pointTable` | 將貼入的點位表文字透過 `dryRun` 驗證後載入 Client、連線讀取，並檢查多暫存器數值合理性以自動確認位元組順序與縮放係數。 |
-| `point_table_to_simulator` | `pointTable` | 依點位表建立新的 Modbux TCP Server 模擬器，自動設定固定值與合理的動態產生器範圍。 |
+| `point_table_to_simulator` | `pointTable` | 依點位表建立新的 ModKit TCP Server 模擬器，自動設定固定值與合理的動態產生器範圍。 |
 | `closed_loop_test` | `pointTable` | 建立 Server 模擬器並將 Client 指向該 Server，執行閉迴路讀取比對所有點位。 |
 | `simulate_device_fault` | `situation` | 根據描述的異常情境（離線、忙碌、延遲、斷線、數值凍結或溢位）設定 `server_set_faults` 或 `server_set_values`，並透過 `server_get_requests` 驗證故障是否觸發。 |
 
@@ -726,7 +726,7 @@ Modbux 的設定檔與專案檔皆為 UTF-8 JSON 格式（通訊紀錄的匯出�
 
 ### 自動保存項目
 
-Modbux 關閉重開後會自動保留以下設定：
+ModKit 關閉重開後會自動保留以下設定：
 
 | 儲存位置 | Key / 檔名 | 儲存內容 |
 | --- | --- | --- |
@@ -735,7 +735,7 @@ Modbux 關閉重開後會自動保留以下設定：
 | `localStorage` | `privilegedPortPromptDismissed` | Linux 特權連接埠 502 提示對話框的「不再詢問」勾選狀態。 |
 | `<userData>/mcp.json` | `mcp.json`（v1，權限 `0600`） | MCP 伺服器的 `enabled`、`allowWrites` 與 `token`。 |
 
-> **損毀自動修復與備份**：若 `localStorage` 中的設定因結構損毀或版本不相容而無法通過局部欄位驗證，Modbux 只會將損毀的欄位重設為預設值並保留其餘有效欄位，同時將原始內容備份於 `client.zustand.corrupt` 或 `server.zustand.corrupt`，並於畫面顯示提示訊息。
+> **損毀自動修復與備份**：若 `localStorage` 中的設定因結構損毀或版本不相容而無法通過局部欄位驗證，ModKit 只會將損毀的欄位重設為預設值並保留其餘有效欄位，同時將原始內容備份於 `client.zustand.corrupt` 或 `server.zustand.corrupt`，並於畫面顯示提示訊息。
 
 ### 不會保存的執行期狀態
 
@@ -765,7 +765,7 @@ Modbux 關閉重開後會自動保留以下設定：
 
 ### 8.1 Linux 無法綁定連接埠 502（Port 502 needs a system setting）
 
-- **原因**：Linux 核心預設將 `1024` 以下的連接埠保留給 `root`（`net.ipv4.ip_unprivileged_port_start = 1024`）。當 Modbux 無法綁定 `502` 時，Server 會自動改綁定至可用的非特權連接埠（例如 `1024`），並彈出 **Port 502 needs a system setting** 對話框。
+- **原因**：Linux 核心預設將 `1024` 以下的連接埠保留給 `root`（`net.ipv4.ip_unprivileged_port_start = 1024`）。當 ModKit 無法綁定 `502` 時，Server 會自動改綁定至可用的非特權連接埠（例如 `1024`），並彈出 **Port 502 needs a system setting** 對話框。
 - **解決方式**：
   1. 在對話框中選擇 **Permanently**（寫入 `/etc/sysctl.d/50-unprivileged-ports.conf` 並執行 `sysctl --system`）或 **Until reboot**（僅執行 `sysctl net.ipv4.ip_unprivileged_port_start=502`）。
   2. 點擊 **Run command** 並透過 `pkexec` 輸入系統密碼授權，授權完成後 Server 會自動切回連接埠 `502`。
@@ -778,20 +778,20 @@ Modbux 關閉重開後會自動保留以下設定：
 
 - **原因**：目前登入的 Linux 使用者未加入序列埠設備所屬的系統群組（Ubuntu/Debian 為 `dialout`，Arch Linux 為 `uucp`）。
 - **解決方式**：
-  1. 切換至 RTU 或開啟序列埠權限不足時，Modbux 會彈出 **Serial ports need the `<group>` group** 對話框。
+  1. 切換至 RTU 或開啟序列埠權限不足時，ModKit 會彈出 **Serial ports need the `<group>` group** 對話框。
   2. 點擊 **Run command** 並透過 `pkexec` 授權執行 `usermod -aG <group> <user>`（亦可於終端機手動執行 `sudo usermod -aG dialout "$USER"`）。
   3. 點擊 **Log out now** 或手動**登出桌面工作階段並重新登入**（Linux 群組權限僅在重新登入後才會生效）。
 
-### 8.3 macOS 顯示「"Modbux" 已損毀，無法打開」或遭 Gatekeeper 阻擋
+### 8.3 macOS 顯示「"ModKit" 已損毀，無法打開」或遭 Gatekeeper 阻擋
 
 - **原因**：預先建置的 `.dmg` 未包含 Apple Developer ID 簽章與公證，macOS 下載後會附加 `com.apple.quarantine` 延伸屬性。
 - **解決方式**：開啟終端機執行：
   ```bash
-  xattr -dr com.apple.quarantine /Applications/Modbux.app
+  xattr -dr com.apple.quarantine /Applications/ModKit.app
   ```
 
 ### 8.4 MCP 伺服器顯示 `Error` 或無法連線
 
-- **連接埠衝突（`EADDRINUSE`）**：MCP 伺服器固定綁定 `127.0.0.1:15502`。若 **Status** 顯示 `Error: listen EADDRINUSE: address already in use 127.0.0.1:15502`，請檢查是否有另一個 Modbux 實例或其他程式佔用連接埠 `15502`。
+- **連接埠衝突（`EADDRINUSE`）**：MCP 伺服器固定綁定 `127.0.0.1:15502`。若 **Status** 顯示 `Error: listen EADDRINUSE: address already in use 127.0.0.1:15502`，請檢查是否有另一個 ModKit 實例或其他程式佔用連接埠 `15502`。
 - **HTTP 401 Unauthorized**：確認 MCP Client 帶入的 `Authorization: Bearer <token>` 與 Settings 畫面顯示的 **Bearer token** 完全一致（若曾點擊 **Regenerate token**，需重新執行 `claude mcp add` 等設定步驟以更新 Token）。
-- **工具回報 `Modbux's server view is in its own window`**：關閉獨立的 `Server` 視窗，使 Modbux 回到單一主視窗後再呼叫 Server 或 Project 相關 MCP 工具。
+- **工具回報 `ModKit's server view is in its own window`**：關閉獨立的 `Server` 視窗，使 ModKit 回到單一主視窗後再呼叫 Server 或 Project 相關 MCP 工具。

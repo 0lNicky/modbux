@@ -62,7 +62,7 @@ test.describe.serial('Split View — Server in separate window', () => {
   /**
    * The second window runs the store module again, so `init` calls
    * `createServer` for every uuid. When that rebound the listener,
-   * `ServerTCP.close` destroyed every open socket and a master outside Modbux
+   * `ServerTCP.close` destroyed every open socket and a master outside ModKit
    * got a FIN. Only the e2e suite can see this: it takes two windows.
    */
   test('the master keeps its connection through the window opening', async () => {

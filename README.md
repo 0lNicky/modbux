@@ -1,4 +1,4 @@
-# Modbux
+# ModKit
 
 [English](./README.en.md) | 正體中文
 
@@ -9,30 +9,30 @@
 將以下內容貼入 Claude Code、Codex、Antigravity 或任何可執行 shell 指令的代理程式：
 
 ````text
-Install Modbux from its latest release at https://github.com/0lNicky/modbux/releases
+Install ModKit from its latest release at https://github.com/0lNicky/modkit/releases
 and connect it to yourself as an MCP server. Do these in order, and stop at step 2.
 Do not build from source.
 
 1. Download the installer for my OS and CPU from the latest release, and install it:
    macOS .dmg (arm64 for Apple silicon, x64 for Intel), Windows x64-setup.exe, Linux
-   .deb or .AppImage. For example: gh release download -R 0lNicky/modbux --pattern "*arm64.dmg"
-   On macOS, run xattr -dr com.apple.quarantine /Applications/Modbux.app before starting it.
-   Then start Modbux.
-2. Ask me to open the Modbux window, press the settings button on the Home screen,
+   .deb or .AppImage. For example: gh release download -R 0lNicky/modkit --pattern "*arm64.dmg"
+   On macOS, run xattr -dr com.apple.quarantine /Applications/ModKit.app before starting it.
+   Then start ModKit.
+2. Ask me to open the ModKit window, press the settings button on the Home screen,
    open the MCP page and switch "Enable MCP" on. It is off by default and only I can
    switch it. Leave "Allow writes to devices" off unless I say otherwise. Wait for me.
-3. Read the token from mcp.json in Modbux's user data directory:
-   macOS ~/Library/Application Support/Modbux, Windows %APPDATA%\Modbux,
-   Linux ~/.config/Modbux.
+3. Read the token from mcp.json in ModKit's user data directory:
+   macOS ~/Library/Application Support/ModKit, Windows %APPDATA%\ModKit,
+   Linux ~/.config/ModKit.
 4. Register the MCP server in the client you are running in.
    - Claude Code:
-     claude mcp add --transport http modbux http://127.0.0.1:15502/mcp --header "Authorization: Bearer <token>"
+     claude mcp add --transport http modkit http://127.0.0.1:15502/mcp --header "Authorization: Bearer <token>"
    - A client without HTTP headers (Codex and others): ask me to copy the stdio command
      shown on the same MCP page ("Any client that starts a stdio server") and register
      it. It reads the token from mcp.json by itself.
-5. Check it: call the tool server_list. An error that starts with "Modbux endpoint:"
-   means the stdio bridge could not use Modbux's HTTP endpoint; the text after it is
-   the reason. A refused connection means Modbux is not running or MCP is not enabled;
+5. Check it: call the tool server_list. An error that starts with "ModKit endpoint:"
+   means the stdio bridge could not use ModKit's HTTP endpoint; the text after it is
+   the reason. A refused connection means ModKit is not running or MCP is not enabled;
    401 means the token is wrong.
 6. Tell me what I can ask you now. The MCP prompts take a pasted point table:
    point_table_to_client reads the device, point_table_to_simulator builds a simulated
@@ -45,18 +45,18 @@ Do not build from source.
 
 <img src="./resources/icon.png" alt="Logo" width="60" />
 
-[![Release](https://img.shields.io/github/v/release/0lNicky/modbux?color=5b9279)](https://github.com/0lNicky/modbux/releases)
-[![Downloads](https://img.shields.io/github/downloads/0lNicky/modbux/total?color=5b9279&label=downloads)](https://github.com/0lNicky/modbux/releases)
-[![License](https://img.shields.io/github/license/0lNicky/modbux?color=5b9279)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/0lNicky/modkit?color=5b9279)](https://github.com/0lNicky/modkit/releases)
+[![Downloads](https://img.shields.io/github/downloads/0lNicky/modkit/total?color=5b9279&label=downloads)](https://github.com/0lNicky/modkit/releases)
+[![License](https://img.shields.io/github/license/0lNicky/modkit?color=5b9279)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-5b9279)
 
 ## 適用於 Windows、macOS 與 Linux 的開源 Modbus Client 與 Server 模擬工具
 
-Modbux 在單一應用程式中支援 Modbus TCP、RTU 與 RTU over TCP，可為暫存器指定資料型別、掃描位址與資料、模擬測試用伺服器，並讓你真正看懂所讀到的數值。
+ModKit 在單一應用程式中支援 Modbus TCP、RTU 與 RTU over TCP，可為暫存器指定資料型別、掃描位址與資料、模擬測試用伺服器，並讓你真正看懂所讀到的數值。
 
 ## 下載
 
-**[下載最新版本](https://github.com/0lNicky/modbux/releases/latest)**
+**[下載最新版本](https://github.com/0lNicky/modkit/releases/latest)**
 
 提供 Windows 安裝檔、macOS（Apple Silicon 與 Intel）安裝映像檔，以及 Linux 的 `.deb` 與 `.AppImage`（x64 與 arm64）。
 
@@ -114,46 +114,46 @@ Modbux 在單一應用程式中支援 Modbus TCP、RTU 與 RTU over TCP，可為
 
 ## 介面預覽
 
-![Modbux Client UI](./resources/modbux-client.png)
+![ModKit Client UI](./resources/modkit-client.png)
 
 ## 實用技巧：讓 AI 處理繁瑣設定
 
-儲存的設定檔皆為 JSON 格式。給 Claude 或 ChatGPT 看幾個暫存器範例、貼上設備說明書的點位表，請它補齊完整對應表，再載入 Modbux 即可完成。歡迎來到 2026 年。
+儲存的設定檔皆為 JSON 格式。給 Claude 或 ChatGPT 看幾個暫存器範例、貼上設備說明書的點位表，請它補齊完整對應表，再載入 ModKit 即可完成。歡迎來到 2026 年。
 
 ## 安裝說明
 
 ### Windows
 
-從 [releases](https://github.com/0lNicky/modbux/releases) 下載 `.exe` 安裝檔。
+從 [releases](https://github.com/0lNicky/modkit/releases) 下載 `.exe` 安裝檔。
 
 ⚠️ **SmartScreen 警告**：點擊「其他資訊」（More info）→「仍要執行」（Run anyway）
 
 ### macOS
 
-從 [releases](https://github.com/0lNicky/modbux/releases) 下載 `.dmg` 檔案。Apple Silicon 請選擇 `arm64`，Intel 請選擇 `x64`。
+從 [releases](https://github.com/0lNicky/modkit/releases) 下載 `.dmg` 檔案。Apple Silicon 請選擇 `arm64`，Intel 請選擇 `x64`。
 
 **需 macOS 12 以上版本。** Modbux 2.3 升級至 Electron 41，不再支援 Catalina 或 Big Sur。Modbux 2.2.1 仍支援舊版系統，並保留於[上游 releases 頁面](https://github.com/ploxc/modbux/releases)。
 
-⚠️ **首次開啟前**：Modbux 沒有 Apple 的開發者簽章，macOS 會擋下下載來的 App。將 Modbux 拖入「應用程式」後，在終端機執行：
+⚠️ **首次開啟前**：ModKit 沒有 Apple 的開發者簽章，macOS 會擋下下載來的 App。將 ModKit 拖入「應用程式」後，在終端機執行：
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/Modbux.app
+xattr -dr com.apple.quarantine /Applications/ModKit.app
 ```
 
 ### Linux
 
-從 [releases](https://github.com/0lNicky/modbux/releases) 下載 `.deb` 或 `.AppImage`（支援 x64 與 arm64）。亦可從原始碼建置，請參閱[自行建置](#自行建置)。
+從 [releases](https://github.com/0lNicky/modkit/releases) 下載 `.deb` 或 `.AppImage`（支援 x64 與 arm64）。亦可從原始碼建置，請參閱[自行建置](#自行建置)。
 
-在 Linux 上有兩項功能需要應用程式無法自行取得的系統權限，Modbux 會主動彈出提示詢問，而非默默失敗：
+在 Linux 上有兩項功能需要應用程式無法自行取得的系統權限，ModKit 會主動彈出提示詢問，而非默默失敗：
 
 - **連接埠 502** 預設保留給 root 使用，因此伺服器會改在其他連接埠啟動。開啟 Server 畫面時會詢問是否調降特權連接埠門檻（可選擇生效至下次重開機或永久生效）。
 - **序列埠**屬於特定系統群組（通常為 `dialout`），不在群組內的使用者無法開啟序列埠。由於序列埠仍會出現在清單中，在連線被拒前看起來一切正常。切換至 RTU 時會詢問是否將你的帳號加入群組，並在完成後提供登出選項（因為登入工作階段會維持登入當下的群組權限）。
 
-兩項功能在執行前都會顯示完整指令，並透過 PolicyKit 詢問密碼，Modbux 本身不會經手你的密碼。若在 Flatpak 或 Snap 沙盒中執行，則會改為顯示指令供你自行貼上執行。若想手動執行，指令亦列於下方[自行建置](#自行建置)章節。
+兩項功能在執行前都會顯示完整指令，並透過 PolicyKit 詢問密碼，ModKit 本身不會經手你的密碼。若在 Flatpak 或 Snap 沙盒中執行，則會改為顯示指令供你自行貼上執行。若想手動執行，指令亦列於下方[自行建置](#自行建置)章節。
 
 ## 自行建置
 
-Modbux 是使用 React、TypeScript 與 Material-UI 建構的 Electron 應用程式。
+ModKit 是使用 React、TypeScript 與 Material-UI 建構的 Electron 應用程式。
 
 ### 環境需求
 
@@ -165,8 +165,8 @@ Modbux 是使用 React、TypeScript 與 Material-UI 建構的 Electron 應用程
 **複製儲存庫並安裝相依套件：**
 
 ```bash
-git clone https://github.com/0lNicky/modbux.git
-cd modbux
+git clone https://github.com/0lNicky/modkit.git
+cd modkit
 yarn
 ```
 
@@ -216,7 +216,7 @@ yarn test:e2e:packaged
 
 此指令會先建置並以 `electron-builder --dir` 打包，再針對 `dist/` 中的執行檔（而非 `out/` 開發輸出）執行同一套測試規格。這是唯一能捕捉「僅在打包後才出現的問題」的方式——尤其是誤放進 `devDependencies` 的執行期相依套件，因為只有 `dependencies` 會被打包進 `app.asar`，而一般開發模式會直接從儲存庫的 `node_modules` 解析所有套件。
 
-打包測試會使用獨立的暫存 user-data 目錄，不會影響系統中已安裝的 Modbux 設定。
+打包測試會使用獨立的暫存 user-data 目錄，不會影響系統中已安裝的 ModKit 設定。
 
 在 macOS 與 Linux 上會一併執行 socat 虛擬序列埠測試；Windows 因無 socat 而會自動略過。
 
@@ -245,7 +245,7 @@ yarn build:linux
 
 > **Linux 注意事項：**
 >
-> 預設的 Modbus 連接埠（502）需要較高權限。Modbux 啟動時會自動偵測並提供修正選項——顯示完整指令並透過 PolicyKit 詢問密碼。若要手動設定：
+> 預設的 Modbus 連接埠（502）需要較高權限。ModKit 啟動時會自動偵測並提供修正選項——顯示完整指令並透過 PolicyKit 詢問密碼。若要手動設定：
 >
 > ```bash
 > sudo sysctl net.ipv4.ip_unprivileged_port_start=502
@@ -258,7 +258,7 @@ yarn build:linux
 > sudo sysctl --system
 > ```
 >
-> 序列埠屬於特定系統群組（通常為 `dialout`）。切換至 RTU 時 Modbux 也會自動從裝置讀取實際群組名稱並提供加入群組的選項。若要手動設定：
+> 序列埠屬於特定系統群組（通常為 `dialout`）。切換至 RTU 時 ModKit 也會自動從裝置讀取實際群組名稱並提供加入群組的選項。若要手動設定：
 >
 > ```bash
 > sudo usermod -aG dialout $USER
@@ -268,7 +268,7 @@ yarn build:linux
 
 ## 參與貢獻
 
-回報錯誤或提出功能需求，請至 [0lNicky/modbux](https://github.com/0lNicky/modbux/issues) 開 Issue。要貢獻程式碼，請針對 `develop` 分支提出 Pull Request，相關規範請參閱 [CONTRIBUTING.md](CONTRIBUTING.md)。
+回報錯誤或提出功能需求，請至 [0lNicky/modkit](https://github.com/0lNicky/modkit/issues) 開 Issue。要貢獻程式碼，請針對 `develop` 分支提出 Pull Request，相關規範請參閱 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 授權條款
 

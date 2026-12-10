@@ -22,7 +22,7 @@ const UpdateBanner = meme((): JSX.Element | null => {
       try {
         // The split out window loads the same bundle, so it asked GitHub for
         // the same release and drew a second copy of the same banner. One
-        // notice per launch, in the window Modbux opened with.
+        // notice per launch, in the window ModKit opened with.
         if (window.api.isServerWindow) return
 
         // Check if banner was dismissed in this session
@@ -31,7 +31,7 @@ const UpdateBanner = meme((): JSX.Element | null => {
 
         // Fetch latest release from GitHub API
         const response = await fetch(
-          'https://api.github.com/repos/0lNicky/modbux/releases/latest',
+          'https://api.github.com/repos/0lNicky/modkit/releases/latest',
           {
             headers: {
               Accept: 'application/vnd.github.v3+json'

@@ -26,14 +26,14 @@ const userMessage = (text: string): GetPromptResult => ({
 
 const tableBlock = (pointTable: string): string => `Point table:\n\n\`\`\`\n${pointTable}\n\`\`\``
 
-const ENCODING_STEP = `Read the resource ${ENCODING_RESOURCE_URI} first: it gives the data type widths, the four byte orders and how a table's address notation (0-based, 1-based, Modicon) maps to the PDU address that every Modbux tool takes.`
+const ENCODING_STEP = `Read the resource ${ENCODING_RESOURCE_URI} first: it gives the data type widths, the four byte orders and how a table's address notation (0-based, 1-based, Modicon) maps to the PDU address that every ModKit tool takes.`
 
 /** How a point table becomes the \`points\` argument of the two apply tools. */
 const POINTS_ARGUMENT = `The apply tools take the table as \`points\`, one object per point: \`name\`, \`address\`, \`registerType\` (coils, discrete_inputs, input_registers, holding_registers; implied by a modicon address), \`dataType\` (omitted for coils and discrete inputs), and where the table gives them \`scalingFactor\`, \`interpolate\`, \`unit\`, \`comment\` and \`byteOrder\`. Pass the table's address notation once as \`notation\` (pdu0, one_based or modicon) and its byte order once as \`byteOrder\`; one configuration holds one byte order.`
 
 /** Load the point table into the client and check it against the device. */
 export const pointTableToClientPrompt = (pointTable: string): GetPromptResult =>
-  userMessage(`Load this point table into the Modbux client and check it reads correctly from the device.
+  userMessage(`Load this point table into the ModKit client and check it reads correctly from the device.
 
 ${ENCODING_STEP}
 
@@ -54,7 +54,7 @@ Reads are always allowed. Do not call client_write unless the user asks for a wr
 
 /** Build a simulator from the point table. */
 export const pointTableToSimulatorPrompt = (pointTable: string): GetPromptResult =>
-  userMessage(`Build a Modbus simulator in Modbux from this point table, so the user can test a client against it.
+  userMessage(`Build a Modbus simulator in ModKit from this point table, so the user can test a client against it.
 
 ${ENCODING_STEP}
 
@@ -72,7 +72,7 @@ If the table gives no unit id or port, say which you chose. server_set_values ch
 
 /** Build the simulator, point the client at it, and compare every point. */
 export const closedLoopTestPrompt = (pointTable: string): GetPromptResult =>
-  userMessage(`Run a closed-loop test of this point table: build a simulator from it, read it back through the Modbux client, and compare. A mismatch means the table is read differently by the two sides: the data type, the byte order, the scaling or the address notation.
+  userMessage(`Run a closed-loop test of this point table: build a simulator from it, read it back through the ModKit client, and compare. A mismatch means the table is read differently by the two sides: the data type, the byte order, the scaling or the address notation.
 
 ${ENCODING_STEP}
 
@@ -100,9 +100,9 @@ const SITUATION_ARGUMENT = {
     )
 }
 
-/** Make a Modbux server misbehave the way a faulty device would. */
+/** Make a ModKit server misbehave the way a faulty device would. */
 export const simulateDeviceFaultPrompt = (situation: string): GetPromptResult =>
-  userMessage(`Make a Modbux server behave like a device with this fault, so the user can see what their master (SCADA, PLC, gateway) does about it.
+  userMessage(`Make a ModKit server behave like a device with this fault, so the user can see what their master (SCADA, PLC, gateway) does about it.
 
 Situation: ${situation}
 
@@ -138,7 +138,7 @@ export const registerPrompts = (server: McpServer): void => {
     {
       title: 'Point table to client',
       description:
-        'Load a point table into the Modbux client, connect, read the points, and check word order and scaling by plausibility.',
+        'Load a point table into the ModKit client, connect, read the points, and check word order and scaling by plausibility.',
       argsSchema: POINT_TABLE_ARGUMENT
     },
     ({ pointTable }) => pointTableToClientPrompt(pointTable)
@@ -148,7 +148,7 @@ export const registerPrompts = (server: McpServer): void => {
     {
       title: 'Point table to simulator',
       description:
-        'Create a Modbux server from a point table, with fixed values or generator ranges, so a client can be tested against it.',
+        'Create a ModKit server from a point table, with fixed values or generator ranges, so a client can be tested against it.',
       argsSchema: POINT_TABLE_ARGUMENT
     },
     ({ pointTable }) => pointTableToSimulatorPrompt(pointTable)
@@ -158,7 +158,7 @@ export const registerPrompts = (server: McpServer): void => {
     {
       title: 'Closed-loop test',
       description:
-        'Build a simulator from a point table, point the Modbux client at it, read every point and compare with what the server holds.',
+        'Build a simulator from a point table, point the ModKit client at it, read every point and compare with what the server holds.',
       argsSchema: POINT_TABLE_ARGUMENT
     },
     ({ pointTable }) => closedLoopTestPrompt(pointTable)
@@ -168,7 +168,7 @@ export const registerPrompts = (server: McpServer): void => {
     {
       title: 'Simulate a device fault',
       description:
-        'Make a Modbux server act like a faulty device: offline, busy, slow, dropping connections, or answering frozen or invalid values, and check from its request log that the fault fired.',
+        'Make a ModKit server act like a faulty device: offline, busy, slow, dropping connections, or answering frozen or invalid values, and check from its request log that the fault fired.',
       argsSchema: SITUATION_ARGUMENT
     },
     ({ situation }) => simulateDeviceFaultPrompt(situation)

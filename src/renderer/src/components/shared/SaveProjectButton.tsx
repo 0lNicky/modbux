@@ -18,7 +18,7 @@ const SaveProjectButton = meme((): JSX.Element => {
       })
       return
     }
-    downloadJson('modbux_project.json', exportProject())
+    downloadJson('modkit_project.json', exportProject())
   }, [enqueueSnackbar])
 
   return (

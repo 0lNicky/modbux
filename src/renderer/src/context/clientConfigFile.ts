@@ -22,7 +22,7 @@ export const exportClientConfig = (): string => {
   const { name, connectionConfig, registerConfig, registerMapping } = useClientZustand.getState()
   return serializeClientConfig({
     // The layout store reads the version once at startup.
-    modbuxVersion: useLayoutZustand.getState().version,
+    modkitVersion: useLayoutZustand.getState().version,
     name,
     connectionConfig,
     registerConfig,
