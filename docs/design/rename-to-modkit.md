@@ -47,6 +47,7 @@
 - 自動更新檢查（`src/renderer/src/components/UpdateBanner.tsx`）
 - 錯誤與提示訊息全面改為 `ModKit`
 - 截圖檔更名：`resources/modbux-client.png` → `resources/modkit-client.png`
+- Home 畫面左下角 Logo：將 `Ploxc.tsx` 替換為 `ModKit.tsx`（MK Monogram 圓角方框雙色向量標誌），連結指向 `https://github.com/0lNicky/modkit`
 
 ### MCP 伺服器與 Stdio Shim
 - MCP Server 名稱與標題：`modbux` / `Modbux` → `modkit` / `ModKit`
@@ -68,7 +69,6 @@
 
 - `README.md`、`README.en.md`、`CONTRIBUTING.md`、`CLAUDE.md` 中指向上游 `ploxc/modbux`、`ploxc.com/modbux` 與歷史版本（`Modbux 2.2.1` / `Modbux 2.3`）的說明。
 - `CHANGELOG.md` 的過往版本歷史紀錄。
-- `src/renderer/src/containers/Home.tsx` 左下角的 Ploxc Logo（可視後續品牌設計需求再決定是否調整）。
 
 ## 5. 驗證紀錄
 

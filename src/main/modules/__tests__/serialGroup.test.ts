@@ -237,7 +237,7 @@ describe('getSerialGroupStatus', () => {
   })
 
   it('reports a sandbox rather than offering a dead button', async () => {
-    process.env.FLATPAK_ID = 'com.ploxc.modkit'
+    process.env.FLATPAK_ID = 'com.nickyfeng.modkit'
     const status = await getSerialGroupStatus()
     expect(status.sandbox).toBe('flatpak')
     expect(status.canElevate).toBe(false)

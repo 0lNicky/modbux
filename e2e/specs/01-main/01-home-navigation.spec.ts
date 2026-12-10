@@ -23,9 +23,9 @@ test.describe.serial('Home screen and navigation', () => {
     await expect(mainPage.getByTestId('home-split-btn')).toBeVisible()
   })
 
-  test('shows version and ploxc links', async ({ mainPage }) => {
+  test('shows version and ModKit links', async ({ mainPage }) => {
     await expect(mainPage.getByTestId('home-version-link')).toBeVisible()
-    await expect(mainPage.getByTestId('home-ploxc-link')).toBeVisible()
+    await expect(mainPage.getByTestId('home-modkit-link')).toBeVisible()
   })
 
   test('version link points to modkit github and shows version number', async ({ mainPage }) => {
@@ -36,10 +36,10 @@ test.describe.serial('Home screen and navigation', () => {
     expect(text).toMatch(/\d+\.\d+\.\d+/)
   })
 
-  test('ploxc link points to ploxc website', async ({ mainPage }) => {
-    const ploxcLink = mainPage.getByTestId('home-ploxc-link')
-    await expect(ploxcLink).toHaveAttribute('href', 'https://ploxc.com')
-    await expect(ploxcLink).toHaveAttribute('target', '_blank')
+  test('ModKit link points to ModKit repository', async ({ mainPage }) => {
+    const modkitLink = mainPage.getByTestId('home-modkit-link')
+    await expect(modkitLink).toHaveAttribute('href', 'https://github.com/0lNicky/modkit')
+    await expect(modkitLink).toHaveAttribute('target', '_blank')
   })
 
   test('navigate to Server view and back', async ({ mainPage }) => {

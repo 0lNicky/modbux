@@ -14,7 +14,7 @@ import ClientIcon from '@renderer/svg/Client'
 import ServerIcon from '@renderer/svg/Server'
 import { useDataZustand } from '@renderer/context/data.zustand'
 import { sendEvent } from '@renderer/events'
-import Ploxc from '@renderer/svg/Ploxc'
+import ModKit from '@renderer/svg/ModKit'
 import GithubCat from '@renderer/svg/GithubCat'
 import OpenProjectButton from '@renderer/components/shared/OpenProjectButton'
 import SaveProjectButton from '@renderer/components/shared/SaveProjectButton'
@@ -132,20 +132,20 @@ const bottomElementsCommonSx: SxProps = {
   '&:hover': { opacity: 1 }
 }
 
-const PloxcLogo = meme((): JSX.Element => {
+const ModKitLogo = meme((): JSX.Element => {
   return (
     <Box
-      data-testid="home-ploxc-link"
-      aria-label="Ploxc"
+      data-testid="home-modkit-link"
+      aria-label="ModKit"
       component={'a'}
-      href="https://ploxc.com"
+      href="https://github.com/0lNicky/modkit"
       target="_blank"
       rel="noreferrer"
       sx={{ left: 16, ...bottomElementsCommonSx }}
     >
-      <Ploxc sx={{ height: 18 }} />
+      <ModKit sx={{ height: 18 }} />
       <Typography sx={(theme) => ({ fontWeight: 800, color: theme.palette.info.main })}>
-        Ploxc
+        ModKit
       </Typography>
     </Box>
   )
@@ -225,7 +225,7 @@ const Home = meme(() => {
           </Box>
         </Box>
         <SettingsButton />
-        <PloxcLogo />
+        <ModKitLogo />
         <Version />
       </Box>
     </Fade>
