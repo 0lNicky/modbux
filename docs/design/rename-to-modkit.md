@@ -60,7 +60,7 @@
 - **Electron `userData` 目錄**：隨 `productName` 切換為全新的 `ModKit` 目錄（不自動搬移舊 `Modbux` 設定）。
 - **JSON 設定檔 / 專案檔**：
   - 新寫出的 client config、server config 與 project file 改用 `modkitVersion` 欄位。
-  - 在 `src/shared/migrations/shared.ts` 的 `parseConfigFile()` 加入向下相容：讀取檔案時若僅存在舊版 `modbuxVersion`，會自動對應為 `modkitVersion`，確保既有的點位表與專案檔皆可正常開啟（並於 `src/shared/__tests__/configFile.test.ts` 新增對應單元測試）。
+  - 不讀舊欄位：只帶 `modbuxVersion` 的檔案（Modbux 存的）會被 schema 拒絕，因為 `modkitVersion` 是必填。
 
 ### 文件與測試
 - 更新 `README.md`、`README.en.md`、`docs/mcp.md`、`docs/manual/README.md`、`CONTRIBUTING.md`、`CLAUDE.md`。

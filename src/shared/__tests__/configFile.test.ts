@@ -138,20 +138,6 @@ describe('a client config file', () => {
       error: 'This is not a client configuration. A server configuration opens on the server.'
     })
   })
-
-  it('reads a legacy file carrying modbuxVersion', () => {
-    const raw = serializeClientConfig({
-      modkitVersion: '2.3.0',
-      name: 'legacy',
-      connectionConfig: defaultConnectionConfig,
-      registerConfig: defaultRegisterConfig,
-      registerMapping: emptyRegisterMapping()
-    }).replace('"modkitVersion"', '"modbuxVersion"')
-
-    const parsed = parseClientConfig(raw)
-    if (!parsed.ok) throw new Error(parsed.error)
-    expect(parsed.config.modkitVersion).toBe('2.3.0')
-  })
 })
 
 describe('a server config file', () => {

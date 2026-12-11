@@ -84,11 +84,6 @@ export function parseConfigFile(raw: string): {
     throw new Error(`This file claims version ${JSON.stringify(version)}, which is not a version`)
   }
 
-  if (parsed.modkitVersion === undefined && typeof parsed.modbuxVersion === 'string') {
-    parsed.modkitVersion = parsed.modbuxVersion
-    delete parsed.modbuxVersion
-  }
-
   return { parsed, detectedVersion: version ?? 1 }
 }
 
