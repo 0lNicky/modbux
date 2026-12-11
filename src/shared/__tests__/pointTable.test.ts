@@ -1280,10 +1280,10 @@ describe('validatePointTable, server values', () => {
 
   it('stores a utf8 string as its raw value', () => {
     const report = validatePointTable(
-      [serverPoint({ address: 0, dataType: 'utf8', length: 3, value: 'Modbux' })],
+      [serverPoint({ address: 0, dataType: 'utf8', length: 3, value: 'ModKit' })],
       { target: 'server' }
     )
-    expect(report.points[0]?.resolved).toMatchObject({ raw: 'Modbux', width: 3 })
+    expect(report.points[0]?.resolved).toMatchObject({ raw: 'ModKit', width: 3 })
   })
 
   it('ignores a value on a client table, which the client schema does not carry', () => {

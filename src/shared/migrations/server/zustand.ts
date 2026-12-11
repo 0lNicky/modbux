@@ -220,7 +220,7 @@ export function migrateServerState(
   //
   // Any version but this one, rather than the ones below it. persist calls
   // this for every version that is not the current one, and `repairPersisted`
-  // then reads a blob from a newer Modbux field by field with
+  // then reads a blob from a newer ModKit field by field with
   // `savedByNewerVersion` set, so a newer blob is exactly where a parity this
   // enum does not name and a register this schema refuses come from, and
   // without these steps one of either costs every register on every server.

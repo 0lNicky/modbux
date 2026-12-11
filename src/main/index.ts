@@ -47,7 +47,7 @@ const mcp = new McpService({
     mainWindowOpen: (): boolean => windows.main !== null && !windows.main.isDestroyed()
   },
   version: app.getVersion(),
-  // Packaged, the shim runs under the Modbux binary acting as node; from the
+  // Packaged, the shim runs under the ModKit binary acting as node; from the
   // repository it runs under node.
   stdioLaunch: {
     executable: app.isPackaged ? process.execPath : 'node',
@@ -78,7 +78,7 @@ if (!gotTheLock) {
   app.quit()
 } else {
   /**
-   * Someone launched Modbux again. Show them the app they already have.
+   * Someone launched ModKit again. Show them the app they already have.
    *
    * On macos `window-all-closed` does not quit, so the app can be sitting in
    * the dock with no window at all, and then there is nothing to focus and one
@@ -110,7 +110,7 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false,
       contextIsolation: true
     },
-    title: 'Modbux',
+    title: 'ModKit',
     icon: join(__dirname, 'assets', 'icon.png'),
     backgroundColor: '#181818'
   })
@@ -183,7 +183,7 @@ onIpcEvent('open_server_window', () => {
   serverWindow.once('ready-to-show', () => presentWindow(serverWindow))
 
   // The handler the main window has. Nothing in the server view opens a link
-  // today, and a window without one answers `window.open` with a Modbux window
+  // today, and a window without one answers `window.open` with a ModKit window
   // on whatever the link points at.
   windows.server.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)

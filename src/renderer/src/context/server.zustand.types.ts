@@ -53,7 +53,7 @@ export const PersistedServerZustandSchema = z.object({
    * The servers, keyed by uuid, in the order they were made.
    *
    * `SelectServer` draws its toggle group off `Object.keys`, which walks a key
-   * that is not an array index in insertion order. Modbux writes `v4()` and
+   * that is not an array index in insertion order. ModKit writes `v4()` and
    * `MAIN_SERVER_UUID`, and both carry dashes. A hand-edited key of `'0'` would
    * be drawn first whatever it was written after, and that is the whole cost.
    */

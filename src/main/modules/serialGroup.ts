@@ -50,7 +50,7 @@ const PKEXEC_NOT_AUTHORIZED = 127
 
 /**
  * The desktop sessions that can log a user out, each of which asks the user
- * first. Ordered by what Modbux is most likely to meet.
+ * first. Ordered by what ModKit is most likely to meet.
  */
 const LOGOUT_COMMANDS: Array<[string, string[]]> = [
   ['cinnamon-session-quit', ['--logout']],
@@ -164,7 +164,7 @@ export const blockedPortGroup = async (): Promise<(GroupEntry & { name: string }
 }
 
 /**
- * Reports whether this user can open a serial port, and whether Modbux is in a
+ * Reports whether this user can open a serial port, and whether ModKit is in a
  * position to do anything about it.
  */
 export const getSerialGroupStatus = async (): Promise<SerialGroupStatus> => {
@@ -235,7 +235,7 @@ export const applySerialGroupFix = async (): Promise<SerialGroupFixResult> => {
     return {
       ok: false,
       reason: 'unavailable',
-      message: `Modbux runs inside ${sandbox === 'flatpak' ? 'Flatpak' : 'Snap'}, which blocks it from changing system settings. Run the command in a terminal instead.`
+      message: `ModKit runs inside ${sandbox === 'flatpak' ? 'Flatpak' : 'Snap'}, which blocks it from changing system settings. Run the command in a terminal instead.`
     }
   }
 

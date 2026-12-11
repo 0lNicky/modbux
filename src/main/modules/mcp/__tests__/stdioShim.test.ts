@@ -81,7 +81,7 @@ describe('the stdio shim', () => {
 
     shim.send(initialize)
     const init = await shim.next()
-    expect(init).toMatchObject({ id: 1, result: { serverInfo: { name: 'modbux' } } })
+    expect(init).toMatchObject({ id: 1, result: { serverInfo: { name: 'modkit' } } })
     shim.send({ jsonrpc: '2.0', method: 'notifications/initialized' })
 
     const asked = [
@@ -128,7 +128,7 @@ describe('the stdio shim', () => {
 
     expect(reply.id).toBe(1)
     expect(reply.error.code).toBe(-32000)
-    expect(reply.error.message).toContain('Modbux endpoint')
+    expect(reply.error.message).toContain('ModKit endpoint')
   })
 
   it('answers a request with an error when nothing listens', async () => {
@@ -138,7 +138,7 @@ describe('the stdio shim', () => {
     const reply = (await shim.next()) as { id: number; error: { message: string } }
 
     expect(reply.id).toBe(5)
-    expect(reply.error.message).toContain('Modbux endpoint')
+    expect(reply.error.message).toContain('ModKit endpoint')
   })
 })
 
@@ -146,16 +146,16 @@ describe('findToken', () => {
   const settingsJson = (token: string) =>
     JSON.stringify({ version: 1, enabled: true, allowWrites: false, token })
 
-  it('prefers MODBUX_MCP_TOKEN over the settings file', () => {
+  it('prefers MODKIT_MCP_TOKEN over the settings file', () => {
     const result = findToken({
-      env: { MODBUX_MCP_TOKEN: ' from-env ' },
+      env: { MODKIT_MCP_TOKEN: ' from-env ' },
       readFile: () => settingsJson('from-file')
     })
 
-    expect(result).toEqual({ token: 'from-env', source: 'MODBUX_MCP_TOKEN' })
+    expect(result).toEqual({ token: 'from-env', source: 'MODKIT_MCP_TOKEN' })
   })
 
-  it('reads mcp.json from the userData directory, Modbux before modbux', () => {
+  it('reads mcp.json from the userData directory, ModKit before modkit', () => {
     const read: string[] = []
     const result = findToken({
       env: {},
@@ -163,18 +163,18 @@ describe('findToken', () => {
       home: '/home/me',
       readFile: (path) => {
         read.push(path)
-        if (path.includes('/modbux/')) return settingsJson('lowercase')
+        if (path.includes('/modkit/')) return settingsJson('lowercase')
         throw new Error('ENOENT')
       }
     })
 
-    expect(read).toEqual(['/home/me/.config/Modbux/mcp.json', '/home/me/.config/modbux/mcp.json'])
-    expect(result).toEqual({ token: 'lowercase', source: '/home/me/.config/modbux/mcp.json' })
+    expect(read).toEqual(['/home/me/.config/ModKit/mcp.json', '/home/me/.config/modkit/mcp.json'])
+    expect(result).toEqual({ token: 'lowercase', source: '/home/me/.config/modkit/mcp.json' })
   })
 
-  it('takes MODBUX_USER_DATA as the directory', () => {
+  it('takes MODKIT_USER_DATA as the directory', () => {
     const result = findToken({
-      env: { MODBUX_USER_DATA: '/profile' },
+      env: { MODKIT_USER_DATA: '/profile' },
       readFile: (path) => {
         expect(path).toBe(join('/profile', 'mcp.json'))
         return settingsJson('t')
@@ -194,7 +194,7 @@ describe('findToken', () => {
       }
     })
 
-    expect(result).toMatchObject({ error: expect.stringContaining('/h/.config/Modbux/mcp.json') })
+    expect(result).toMatchObject({ error: expect.stringContaining('/h/.config/ModKit/mcp.json') })
   })
 
   it('refuses a settings file with no token', () => {
@@ -206,13 +206,13 @@ describe('findToken', () => {
 
 describe('userDataDirectory', () => {
   it('follows Electron per platform', () => {
-    expect(userDataDirectory('Modbux', 'linux', {}, '/h')).toBe('/h/.config/Modbux')
-    expect(userDataDirectory('Modbux', 'linux', { XDG_CONFIG_HOME: '/x' }, '/h')).toBe('/x/Modbux')
-    expect(userDataDirectory('Modbux', 'darwin', {}, '/Users/me')).toBe(
-      '/Users/me/Library/Application Support/Modbux'
+    expect(userDataDirectory('ModKit', 'linux', {}, '/h')).toBe('/h/.config/ModKit')
+    expect(userDataDirectory('ModKit', 'linux', { XDG_CONFIG_HOME: '/x' }, '/h')).toBe('/x/ModKit')
+    expect(userDataDirectory('ModKit', 'darwin', {}, '/Users/me')).toBe(
+      '/Users/me/Library/Application Support/ModKit'
     )
-    expect(userDataDirectory('Modbux', 'win32', { APPDATA: 'C:\\A' }, 'C:\\U')).toBe(
-      join('C:\\A', 'Modbux')
+    expect(userDataDirectory('ModKit', 'win32', { APPDATA: 'C:\\A' }, 'C:\\U')).toBe(
+      join('C:\\A', 'ModKit')
     )
   })
 })

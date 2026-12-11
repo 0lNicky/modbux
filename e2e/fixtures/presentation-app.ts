@@ -41,7 +41,7 @@ export const test = base.extend<{}, PresentationFixtures>({
 
         const found = await evaluateMain(() =>
           electronApp.evaluate(({ BrowserWindow }) =>
-            BrowserWindow.getAllWindows().some((w) => w.getTitle() === 'Modbux')
+            BrowserWindow.getAllWindows().some((w) => w.getTitle() === 'ModKit')
           )
         )
 
@@ -53,7 +53,7 @@ export const test = base.extend<{}, PresentationFixtures>({
         await new Promise((r) => setTimeout(r, 1000))
       }
 
-      if (!page) throw new Error('Modbux main window not found!')
+      if (!page) throw new Error('ModKit main window not found!')
 
       await page.waitForLoadState('domcontentloaded')
       await page.waitForTimeout(500)

@@ -33,14 +33,14 @@ const CLIENT_CONFIG_MIGRATIONS: Record<number, Migration<RegisterMapConfig>> = {
 /**
  * Migrate client config from v1 to v2.
  * - Renames the camelCase register type keys
- * - Adds version and modbuxVersion fields
+ * - Adds version and modkitVersion fields
  */
 function migrateClientV1toV2(v1Config: unknown): RegisterMapConfig {
   renameLegacyRegisterTypeKeys(v1Config)
   const config = v1Config as V1ClientConfig
   return {
     version: 2,
-    modbuxVersion: '2.0.0',
+    modkitVersion: '2.0.0',
     name: config.name,
     littleEndian: false,
     registerMapping: config.registerMapping ?? (v1Config as RegisterMapping)
@@ -60,7 +60,7 @@ function migrateClientV2toV3(v2Config: unknown): RegisterMapConfig {
   const config = v2Config as RegisterMapConfig
   return {
     version: 3,
-    modbuxVersion: config.modbuxVersion,
+    modkitVersion: config.modkitVersion,
     name: config.name,
     littleEndian: config.littleEndian,
     registerMapping: config.registerMapping
@@ -89,7 +89,7 @@ export function migrateClientConfig(raw: string): MigrationResult<RegisterMapCon
     }
   }
 
-  // A config from a newer Modbux keeps the fields it still shares with this
+  // A config from a newer ModKit keeps the fields it still shares with this
   // one. It is repaired rather than cast: `LoadButton` calls
   // `replaceRegisterMapping(config.registerMapping)` with no gate at all, so
   // `{ version: 9, registerMapping: 'nope' }` would reach the persisted store
@@ -106,7 +106,7 @@ export function migrateClientConfig(raw: string): MigrationResult<RegisterMapCon
       parsed,
       {
         version: detectedVersion,
-        modbuxVersion: '',
+        modkitVersion: '',
         name: undefined,
         littleEndian: false,
         registerMapping: emptyRegisterMapping()

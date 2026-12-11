@@ -74,7 +74,7 @@ const useOpen: UseOpenHook = () => {
           })
         }
 
-        // A config from a newer Modbux is parsed against the current schema and
+        // A config from a newer ModKit is parsed against the current schema and
         // keeps what matches, so the warning says which fields did not come
         // across rather than that some feature may not work.
         if (futureVersion) {
@@ -120,7 +120,7 @@ const useSave: UseSaveHook = () => {
     if (json === undefined) return
     const { servers, selectedUuid } = useServerZustand.getState()
     const name = servers[selectedUuid]?.name ?? ''
-    downloadJson(`modbux_server_${snakeCase(name)}.json`, json)
+    downloadJson(`modkit_server_${snakeCase(name)}.json`, json)
   }, [])
 
   return { save }

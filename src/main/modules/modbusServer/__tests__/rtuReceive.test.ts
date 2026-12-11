@@ -16,7 +16,7 @@ const require = createRequire(import.meta.url)
 require('modbus-serial/utils/buffer_bit')()
 
 const uuid = 'rtu-under-test'
-const PORT_PATH = '/dev/modbux-mock'
+const PORT_PATH = '/dev/modkit-mock'
 
 /** The slice of `SerialPortStream` this file reads: the binding's port. */
 interface MockedPort {

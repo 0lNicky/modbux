@@ -51,7 +51,7 @@ test.beforeAll(async ({ electronApp, mainPage }) => {
   await switchOff(mainPage)
 })
 
-// The dev profile is the one a developer's own Modbux uses, so the switch is
+// The dev profile is the one a developer's own ModKit uses, so the switch is
 // left off whichever test failed.
 test.afterAll(async ({ mainPage }) => {
   await switchOff(mainPage)
@@ -82,13 +82,13 @@ test.describe.serial('MCP settings', () => {
     const token = await shownToken(mainPage)
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/)
     await expect(mainPage.getByTestId('mcp-claude-command')).toHaveText(
-      `claude mcp add --transport http modbux ${MCP_URL} --header "Authorization: Bearer ${token}"`
+      `claude mcp add --transport http modkit ${MCP_URL} --header "Authorization: Bearer ${token}"`
     )
   })
 
   test('the settings page shows the stdio shim commands', async ({ mainPage }) => {
     await expect(mainPage.getByTestId('mcp-stdio-claude-command')).toContainText(
-      'claude mcp add modbux'
+      'claude mcp add modkit'
     )
     await expect(mainPage.getByTestId('mcp-stdio-claude-command')).toContainText('mcpStdio.js')
     await expect(mainPage.getByTestId('mcp-stdio-command')).toContainText('mcpStdio.js')

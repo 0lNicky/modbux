@@ -4,7 +4,7 @@ import { RegisterTypeSchema } from './register'
 import { ServerUuidSchema } from './server'
 
 /**
- * The longest a `delay` rule holds a reply back: six times the Modbux client's
+ * The longest a `delay` rule holds a reply back: six times the ModKit client's
  * default timeout of 5000 ms (`shared/default.ts`), so a delay can outlast any
  * timeout a master is likely to set.
  */

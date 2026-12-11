@@ -47,7 +47,7 @@ describe('the annotations', () => {
       expect(by[name], name).toMatchObject({ readOnlyHint: false, destructiveHint: true })
     }
     expect(by.server_create).toMatchObject({ readOnlyHint: false, destructiveHint: false })
-    // They change what Modbux holds, never what a device holds.
+    // They change what ModKit holds, never what a device holds.
     for (const name of TOOLS) expect(by[name]?.openWorldHint, name).toBe(false)
   })
 
@@ -141,7 +141,7 @@ describe('the imports', () => {
       notes: [
         'The file was version 2 and was migrated.',
         'The file had mixed byte order settings. Verify the byte order.',
-        'The file was saved by a newer version of Modbux.',
+        'The file was saved by a newer version of ModKit.',
         'These fields could not be read and were reset: registerConfig.'
       ]
     })
@@ -262,7 +262,7 @@ describe('the server tools', () => {
 
   it('server_create and server_delete answer a refusal as an error', async () => {
     const context = fakeContext({
-      server_create: async () => ({ ok: false, error: 'Modbux holds at most 10 servers' }),
+      server_create: async () => ({ ok: false, error: 'ModKit holds at most 10 servers' }),
       server_delete: async () => ({ ok: false, error: 'The main server cannot be deleted' })
     })
     const client = await connectInMemory(context)
@@ -270,7 +270,7 @@ describe('the server tools', () => {
     const created = await client.callTool({ name: 'server_create', arguments: {} })
     const deleted = await client.callTool({ name: 'server_delete', arguments: { uuid: 'x' } })
 
-    expect([created.isError, textOf(created)]).toEqual([true, 'Modbux holds at most 10 servers'])
+    expect([created.isError, textOf(created)]).toEqual([true, 'ModKit holds at most 10 servers'])
     expect([deleted.isError, textOf(deleted)]).toEqual([true, 'The main server cannot be deleted'])
   })
 })

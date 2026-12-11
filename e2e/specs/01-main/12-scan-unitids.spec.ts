@@ -263,7 +263,7 @@ test.describe.serial('Scan Unit IDs', () => {
   }) => {
     const modal = mainPage.locator('.MuiModal-root')
 
-    // Modbux answers for every unit ID it is asked about, and refuses the ones
+    // ModKit answers for every unit ID it is asked about, and refuses the ones
     // it holds no data for, so the rows past the configured units carry a
     // refusal rather than silence.
     const refused = modal.locator('.scan-refused')
@@ -404,7 +404,7 @@ test.describe.serial('Scan Unit IDs', () => {
 
   // ─── Fields disabled during scanning + stop mid-scan ─────────────
 
-  // Modbux's own server refuses a unit it does not host at once, so a scan of
+  // ModKit's own server refuses a unit it does not host at once, so a scan of
   // all 256 against it could end before the five fields were read: it did in
   // 3 of 7 runs of yarn test:e2e on Linux, 23 Sep 2026. A device that never
   // answers makes every read wait out the 500ms timeout, so the scan is still

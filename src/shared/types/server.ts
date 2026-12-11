@@ -356,7 +356,7 @@ export type ServerRegistersPerUnit = z.infer<typeof ServerRegistersPerUnitSchema
  */
 export const ServerConfigSchema = z.object({
   version: z.number(),
-  modbuxVersion: z.string(),
+  modkitVersion: z.string(),
   name: z.string(),
   littleEndian: z.boolean(),
   byteSwap: ConfigByteSwapSchema,

@@ -85,7 +85,7 @@ test.describe.serial('Client config I/O — view, save, clear, load', () => {
   })
 
   test('save client config — verify download content', async ({ electronApp, mainPage }) => {
-    const savePath = resolve(tmpdir(), `modbux-client-test-save-${Date.now()}.json`)
+    const savePath = resolve(tmpdir(), `modkit-client-test-save-${Date.now()}.json`)
 
     await evaluateMain(() =>
       electronApp.evaluate(({ session }, path) => {

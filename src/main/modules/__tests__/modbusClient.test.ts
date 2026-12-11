@@ -701,7 +701,7 @@ describe('ModbusClient', () => {
       const messages = getWindowCalls('backend_message')
       expect(
         messages.some(
-          (m) => m[1].message === 'Disconnect timeout, the port may stay open until Modbux closes'
+          (m) => m[1].message === 'Disconnect timeout, the port may stay open until ModKit closes'
         )
       ).toBe(true)
     })
@@ -796,7 +796,7 @@ describe('ModbusClient', () => {
   })
 
   // `modbus-serial` adds "(retry request again later)" to exception 11, and the
-  // spec says the target is usually not there, which is also what Modbux's own
+  // spec says the target is usually not there, which is also what ModKit's own
   // server means by it: a unit it does not host. Filed upstream as
   // yaacov/node-modbus-serial#631.
   describe('the text of exception 11', () => {
@@ -2670,7 +2670,7 @@ describe('ModbusClient', () => {
         })
 
         const messages = getWindowCalls('backend_message')
-        expect(messages.some((m) => m[1].message === 'Modbux cannot write a value as UTF-8')).toBe(
+        expect(messages.some((m) => m[1].message === 'ModKit cannot write a value as UTF-8')).toBe(
           true
         )
         expect(mockModbusRTU.writeFC16).not.toHaveBeenCalled()
@@ -2688,7 +2688,7 @@ describe('ModbusClient', () => {
         })
 
         const messages = getWindowCalls('backend_message')
-        expect(messages.some((m) => m[1].message === 'Modbux cannot write a value as NONE')).toBe(
+        expect(messages.some((m) => m[1].message === 'ModKit cannot write a value as NONE')).toBe(
           true
         )
         expect(mockModbusRTU.writeFC16).not.toHaveBeenCalled()
@@ -2959,7 +2959,7 @@ describe('ModbusClient', () => {
         expect(Object.keys(mockModbusRTU._transactions)).toEqual(['1'])
       })
 
-      it('logs nothing when the data type is one Modbux cannot write', async () => {
+      it('logs nothing when the data type is one ModKit cannot write', async () => {
         await connectClient()
         aReadInFlight()
 
@@ -3340,7 +3340,7 @@ describe('ModbusClient', () => {
 
       expect(mockModbusRTU.readHoldingRegisters).not.toHaveBeenCalled()
       expect(getWindowCalls('backend_message').at(-1)?.[1]).toMatchObject({
-        message: 'Modbux cannot write a value as UTF-8',
+        message: 'ModKit cannot write a value as UTF-8',
         variant: 'warning'
       })
       expect(client.state.writing).toBe(false)

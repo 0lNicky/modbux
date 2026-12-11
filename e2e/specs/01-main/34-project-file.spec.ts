@@ -27,7 +27,7 @@ const CLIENT_FILE = resolve(CONFIG_DIR, 'client-basic.json')
 const SERVER_FILE = resolve(CONFIG_DIR, 'server-basic.json')
 const SERVER_FILE_2 = resolve(CONFIG_DIR, 'server-2.json')
 
-const projectFile = resolve(tmpdir(), `modbux-project-${Date.now()}.json`)
+const projectFile = resolve(tmpdir(), `modkit-project-${Date.now()}.json`)
 
 const SECOND_PORT = '5031'
 

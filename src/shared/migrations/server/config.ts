@@ -40,7 +40,7 @@ const SERVER_CONFIG_MIGRATIONS: Record<number, Migration<ServerConfig>> = {
 /**
  * Migrate server config from v1 to v2.
  * - Renames the camelCase register type keys
- * - Adds version and modbuxVersion fields
+ * - Adds version and modkitVersion fields
  * - Extracts global littleEndian from per-register settings
  * - Removes littleEndian from individual register params
  */
@@ -109,7 +109,7 @@ function migrateServerV1toV2(v1Config: unknown): ServerConfig & { wasMixedEndian
 
   const v2Config: ServerConfig & { wasMixedEndianness?: boolean } = {
     version: 2,
-    modbuxVersion: '2.0.0',
+    modkitVersion: '2.0.0',
     name: config.name ?? '',
     littleEndian: endianness,
     serverRegistersPerUnit: migratedRegisters
@@ -211,7 +211,7 @@ export function migrateServerConfig(raw: string): MigrationResult<ServerConfig> 
     }
   }
 
-  // A config from a newer Modbux keeps the fields it still shares with this
+  // A config from a newer ModKit keeps the fields it still shares with this
   // one. The branch cast the parsed JSON straight to `ServerConfig` and
   // returned it, so `{ version: 9, serverRegistersPerUnit: 'not a unit' }` went
   // into the store with the snackbar reading "Some features may not work
@@ -230,7 +230,7 @@ export function migrateServerConfig(raw: string): MigrationResult<ServerConfig> 
       parsed,
       {
         version: detectedVersion,
-        modbuxVersion: '',
+        modkitVersion: '',
         name: '',
         littleEndian: false,
         serverRegistersPerUnit: {}

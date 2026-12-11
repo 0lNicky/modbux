@@ -76,7 +76,7 @@ jobs:
       #
       # electron-builder publishes as soon as it sees CI=true, and GH_TOKEN is
       # only on the draft-release job. It also writes the latest*.yml update
-      # feed, which Modbux does not use.
+      # feed, which ModKit does not use.
       - name: Build
         shell: bash
         run: |

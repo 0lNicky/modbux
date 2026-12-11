@@ -17,7 +17,7 @@ export const CURRENT_PROJECT_VERSION = 1
 const ProjectObjectSchema = z.object({
   kind: z.literal(PROJECT_KIND),
   version: z.literal(CURRENT_PROJECT_VERSION),
-  modbuxVersion: z.string(),
+  modkitVersion: z.string(),
   client: RegisterMapConfigSchema,
   /** The main server first, then the others in the order they were made. */
   servers: z.array(ServerConfigSchema).min(1),

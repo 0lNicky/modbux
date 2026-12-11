@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "modbuxVersion": "2.0.0",
+  "modkitVersion": "2.0.0",
   "name": "Scan grid performance",
   "littleEndian": false,
   "serverRegistersPerUnit": {

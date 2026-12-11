@@ -56,7 +56,7 @@ interface ConfirmProps {
  *
  * The button sits beside Save and drops the data type, scaling factor, comment,
  * group end and bitmap of every mapped address, which is the work a config file
- * is made of. The two dialogs Modbux already has ask about a system setting;
+ * is made of. The two dialogs ModKit already has ask about a system setting;
  * this is the first that guards what the user made.
  */
 const ConfirmClear = meme(({ mapped, named, onCancel }: ConfirmProps): JSX.Element => {

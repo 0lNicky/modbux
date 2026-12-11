@@ -13,7 +13,7 @@ const projectExport = defineTool({
   name: 'project_export',
   title: 'Export the project file',
   description:
-    'The client configuration and every server (port, byte order, registers), with the server view mode and serial settings, as the JSON text the Save project button writes. The answer is the file itself. Its JSON Schema is the resource modbux://schema/project.',
+    'The client configuration and every server (port, byte order, registers), with the server view mode and serial settings, as the JSON text the Save project button writes. The answer is the file itself. Its JSON Schema is the resource modkit://schema/project.',
   inputSchema: {},
   annotations: { readOnlyHint: true, openWorldHint: false },
   run: async (_input, context) => {
@@ -30,7 +30,7 @@ const projectImport = defineTool({
   name: 'project_import',
   title: 'Import a project file',
   description:
-    'Replace the client configuration and all servers with a project file given as JSON text, the way the Open project button does. The servers are replaced, not merged: the main server takes the first server of the file, the others are deleted and the rest of the file is created new. A port that was not available is skipped and reported in portsRefused; servers Modbux would not create are counted in serversRefused. A file that does not validate, or client connection settings that differ while the client is connected, change nothing.',
+    'Replace the client configuration and all servers with a project file given as JSON text, the way the Open project button does. The servers are replaced, not merged: the main server takes the first server of the file, the others are deleted and the rest of the file is created new. A port that was not available is skipped and reported in portsRefused; servers ModKit would not create are counted in serversRefused. A file that does not validate, or client connection settings that differ while the client is connected, change nothing.',
   inputSchema: { json: z.string().describe('The project file, as JSON text.') },
   annotations: {
     readOnlyHint: false,

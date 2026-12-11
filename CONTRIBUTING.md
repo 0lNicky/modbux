@@ -1,4 +1,4 @@
-# Contributing to Modbux
+# Contributing to ModKit
 
 Everything below is a rule rather than a suggestion. The ones under _The
 conventions this codebase has already settled_ are asserted by
@@ -8,7 +8,7 @@ waiting for a reviewer.
 ## This fork
 
 The rules below came from upstream (`ploxc/modbux`). This fork (`origin`,
-`0lNicky/modbux`) works as follows, and where it differs from the rest of
+`0lNicky/modkit`) works as follows, and where it differs from the rest of
 this file, this section wins.
 
 - **No upstream contributions by default.** The owner says when a change goes
@@ -42,8 +42,8 @@ this file, this section wins.
 ## Getting started
 
 ```bash
-git clone https://github.com/ploxc/modbux.git
-cd modbux
+git clone https://github.com/0lNicky/modkit.git
+cd modkit
 yarn
 yarn dev
 ```
@@ -307,7 +307,7 @@ externalizes whatever sits in `dependencies` and `electron-builder` packs only
 those into `app.asar`, so a runtime dependency
 that drifts into `devDependencies` passes every normal test and breaks only once
 installed. Packaged runs use a throwaway user-data directory and never touch an
-installed Modbux's config.
+installed ModKit's config.
 
 `playwright.config.ts` ignores `99-hardware`, so neither `test:e2e` nor
 `test:e2e:packaged` picks those specs up. They need an Arduino running
@@ -356,9 +356,9 @@ generic driver claims the device. Every `test:all:*` ends with this round, and
 
 ## Reporting bugs
 
-Use the [bug report template](https://github.com/0lNicky/modbux/issues/new?template=bug_report.md). Include:
+Use the [bug report template](https://github.com/0lNicky/modkit/issues/new?template=bug_report.md). Include:
 
-- Modbux version
+- ModKit version
 - OS and version
 - Steps to reproduce (exact, not approximate)
 - Expected vs. actual behavior
@@ -366,7 +366,7 @@ Use the [bug report template](https://github.com/0lNicky/modbux/issues/new?templ
 
 ## Feature requests
 
-Use the [feature request template](https://github.com/0lNicky/modbux/issues/new?template=feature_request.md). Explain the problem you're solving, not just the solution you want.
+Use the [feature request template](https://github.com/0lNicky/modkit/issues/new?template=feature_request.md). Explain the problem you're solving, not just the solution you want.
 
 ## License
 

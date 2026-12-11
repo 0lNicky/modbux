@@ -22,8 +22,8 @@ const ROOT = resolve(__dirname, '../..')
  */
 const isPackaged = process.env.E2E_TARGET === 'packaged'
 
-const MAC_ARM64 = 'dist/mac-arm64/Modbux.app/Contents/MacOS/Modbux'
-const MAC_X64 = 'dist/mac/Modbux.app/Contents/MacOS/Modbux'
+const MAC_ARM64 = 'dist/mac-arm64/ModKit.app/Contents/MacOS/ModKit'
+const MAC_X64 = 'dist/mac/ModKit.app/Contents/MacOS/ModKit'
 
 /**
  * Linux output directory for the host architecture. electron-builder names the
@@ -48,10 +48,10 @@ function linuxUnpackedDir(): string {
  * between the two there.
  */
 function packagedCandidates(): string[] {
-  if (process.platform === 'win32') return ['dist/win-unpacked/Modbux.exe']
+  if (process.platform === 'win32') return ['dist/win-unpacked/ModKit.exe']
   if (process.platform === 'linux') {
     const dir = linuxUnpackedDir()
-    return [`${dir}/modbux`, `${dir}/Modbux`]
+    return [`${dir}/modkit`, `${dir}/ModKit`]
   }
   if (process.platform === 'darwin') {
     return process.arch === 'arm64' ? [MAC_ARM64, MAC_X64] : [MAC_X64]
@@ -80,14 +80,14 @@ function packagedBinary(): string {
  * and need their state to survive that.
  *
  * Without this the packaged app would write to the real userData directory
- * (%APPDATA%/Modbux, ~/Library/Application Support/Modbux), so a test run
- * would clobber the config of an actually installed Modbux — and the fixtures
+ * (%APPDATA%/ModKit, ~/Library/Application Support/ModKit), so a test run
+ * would clobber the config of an actually installed ModKit — and the fixtures
  * call clearStorageData() on startup, which would wipe it.
  */
 let userDataDir: string | undefined
 
 function isolatedUserDataDir(): string {
-  if (!userDataDir) userDataDir = mkdtempSync(join(tmpdir(), 'modbux-e2e-'))
+  if (!userDataDir) userDataDir = mkdtempSync(join(tmpdir(), 'modkit-e2e-'))
   return userDataDir
 }
 
@@ -98,7 +98,7 @@ function isolatedUserDataDir(): string {
  * the worker's app out of the race.
  */
 export function ownProfileDir(): string {
-  return mkdtempSync(join(tmpdir(), 'modbux-e2e-own-'))
+  return mkdtempSync(join(tmpdir(), 'modkit-e2e-own-'))
 }
 
 /**

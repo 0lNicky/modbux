@@ -14,7 +14,7 @@ import z from 'zod'
  * Fixed rather than configurable, because an MCP client is configured with the
  * URL and a server that moved would be one nobody finds. It sits above the
  * 502 to 10502 walk `findAvailablePort` takes for Modbus servers and below
- * every platform's default ephemeral range, so neither Modbux nor an outgoing
+ * every platform's default ephemeral range, so neither ModKit nor an outgoing
  * connection takes it (`docs/design/json-config-and-mcp.md`, 已決定 5).
  */
 export const MCP_PORT = 15502
@@ -31,17 +31,17 @@ export const MCP_PATH = '/mcp'
 /** The URL an MCP client is configured with. */
 export const mcpUrl = (port: number = MCP_PORT): string => `http://${MCP_HOST}:${port}${MCP_PATH}`
 
-/** The command that registers Modbux with Claude Code, token included. */
+/** The command that registers ModKit with Claude Code, token included. */
 export const claudeCodeMcpCommand = (token: string): string =>
-  `claude mcp add --transport http modbux ${mcpUrl()} --header "Authorization: Bearer ${token}"`
+  `claude mcp add --transport http modkit ${mcpUrl()} --header "Authorization: Bearer ${token}"`
 
 /** How the stdio shim is started on this machine. */
 export interface McpStdioLaunch {
-  /** The binary that runs the shim: `node` itself, or the Modbux binary run as node. */
+  /** The binary that runs the shim: `node` itself, or the ModKit binary run as node. */
   executable: string
   /** The shim script, `mcpStdio.js` beside the app's main bundle. */
   script: string
-  /** Whether `executable` is the Modbux binary, which needs `ELECTRON_RUN_AS_NODE=1`. */
+  /** Whether `executable` is the ModKit binary, which needs `ELECTRON_RUN_AS_NODE=1`. */
   electronBinary: boolean
 }
 
@@ -55,7 +55,7 @@ export const claudeCodeStdioCommand = ({
   script,
   electronBinary
 }: McpStdioLaunch): string =>
-  `claude mcp add modbux${electronBinary ? ' --env ELECTRON_RUN_AS_NODE=1' : ''} -- "${executable}" "${script}"`
+  `claude mcp add modkit${electronBinary ? ' --env ELECTRON_RUN_AS_NODE=1' : ''} -- "${executable}" "${script}"`
 
 /**
  * What the MCP server is doing.

@@ -68,7 +68,7 @@ export const detectSandbox = (): PrivilegedPortSandbox | undefined => {
 export const findPkexec = (): string | undefined => PKEXEC_PATHS.find((path) => existsSync(path))
 
 /**
- * Reports whether the given port can be bound, and whether Modbux is in a
+ * Reports whether the given port can be bound, and whether ModKit is in a
  * position to do anything about it.
  */
 export const getPrivilegedPortStatus = async (port: number): Promise<PrivilegedPortStatus> => {
@@ -113,7 +113,7 @@ export const applyPrivilegedPortFix = async (
     return {
       ok: false,
       reason: 'unavailable',
-      message: `Modbux runs inside ${sandbox === 'flatpak' ? 'Flatpak' : 'Snap'}, which blocks it from changing system settings. Run the command in a terminal instead.`
+      message: `ModKit runs inside ${sandbox === 'flatpak' ? 'Flatpak' : 'Snap'}, which blocks it from changing system settings. Run the command in a terminal instead.`
     }
   }
 

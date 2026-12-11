@@ -23,14 +23,14 @@ const SERVER_CONFIG = resolve(CONFIG_DIR, 'server-basic-unit1.json')
 
 // A serial-to-Ethernet gateway in transparent mode passes raw RTU frames (with
 // CRC) between a TCP socket and a serial line. A single socat instance emulates
-// exactly that: one side is a PTY the Modbux RTU server listens on, the other
-// is a TCP listener the Modbux "RTU over TCP" client connects to. socat relays
+// exactly that: one side is a PTY the ModKit RTU server listens on, the other
+// is a TCP listener the ModKit "RTU over TCP" client connects to. socat relays
 // the bytes verbatim, so the RTU framing matches end to end.
 //
-//   Modbux RTU server ──(pty /tmp/ttyVRTU)── socat ──(tcp 15020)── Modbux RTU-over-TCP client
+//   ModKit RTU server ──(pty /tmp/ttyVRTU)── socat ──(tcp 15020)── ModKit RTU-over-TCP client
 //
 // This is the only way to exercise the RTU-over-TCP transport for real: it
-// cannot be validated against Modbux's own ServerTCP, which speaks MBAP.
+// cannot be validated against ModKit's own ServerTCP, which speaks MBAP.
 const PTY = '/tmp/ttyVRTU'
 const TCP_PORT = '15020'
 

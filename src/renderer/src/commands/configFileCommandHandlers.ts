@@ -83,7 +83,7 @@ export const createConfigFileCommandHandlers = ({
       }
       const used = Object.values(serverZustand.servers).map((server) => Number(server.port))
       if (used.length >= MAX_SERVERS) {
-        return { ok: false, error: `Modbux holds at most ${MAX_SERVERS} servers` }
+        return { ok: false, error: `ModKit holds at most ${MAX_SERVERS} servers` }
       }
       if (port === MCP_PORT) return { ok: false, error: MCP_PORT_RESERVED }
       if (port === 0) return { ok: false, error: 'A server needs a port between 1 and 65535' }

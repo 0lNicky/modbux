@@ -10,7 +10,7 @@ const legacyNames = ['Coils', 'DiscreteInputs', 'InputRegisters', 'HoldingRegist
 const serverConfigNamed = (text: string): string =>
   JSON.stringify({
     version: 2,
-    modbuxVersion: '2.2.0',
+    modkitVersion: '2.2.0',
     name: text,
     littleEndian: false,
     serverRegistersPerUnit: {
@@ -38,7 +38,7 @@ const serverConfigNamed = (text: string): string =>
 const clientConfigNamed = (text: string): string =>
   JSON.stringify({
     version: 2,
-    modbuxVersion: '2.2.0',
+    modkitVersion: '2.2.0',
     name: text,
     littleEndian: false,
     registerMapping: {

@@ -55,7 +55,7 @@ const syncAccepts = (address: number): boolean =>
 const configAccepts = (address: number): boolean =>
   ServerConfigSchema.safeParse({
     version: 2,
-    modbuxVersion: '2.3.0',
+    modkitVersion: '2.3.0',
     name: 'bench',
     littleEndian: false,
     serverRegistersPerUnit: {
@@ -145,7 +145,7 @@ describe('the address every server path names', () => {
   it('refuses a register keyed outside the map whose parameters are inside it', () => {
     const config = {
       version: 2,
-      modbuxVersion: '2.3.0',
+      modkitVersion: '2.3.0',
       name: 'bench',
       littleEndian: false,
       serverRegistersPerUnit: {
@@ -165,7 +165,7 @@ describe('the address every server path names', () => {
   it('refuses a coil keyed outside the map', () => {
     const config = {
       version: 2,
-      modbuxVersion: '2.3.0',
+      modkitVersion: '2.3.0',
       name: 'bench',
       littleEndian: false,
       serverRegistersPerUnit: {
@@ -276,7 +276,7 @@ describe('the drop on its own', () => {
   // is a `z.object`, which strips a key it does not declare, so the field
   // survives it either way and the drop has nothing to buy here.
   // Every entry under it, whatever the key says. The walk is over the four
-  // types this version names, so a fifth from a newer Modbux is never read,
+  // types this version names, so a fifth from a newer ModKit is never read,
   // and `ServerRegistersSchema` strips the key it does not declare.
   it('leaves a register type it does not know alone', () => {
     const state: Record<string, unknown> = {
@@ -417,7 +417,7 @@ describe('a register whose key and parameters disagree', () => {
   it('is refused by name in a config file', () => {
     const result = ServerConfigSchema.safeParse({
       version: 2,
-      modbuxVersion: '2.3.0',
+      modkitVersion: '2.3.0',
       name: 'bench',
       littleEndian: false,
       serverRegistersPerUnit: {
@@ -451,7 +451,7 @@ describe('a register whose key and parameters disagree', () => {
   it('is refused by name in a v2 file the migration walks', () => {
     const v2 = JSON.stringify({
       version: 2,
-      modbuxVersion: '2.3.0',
+      modkitVersion: '2.3.0',
       name: 'bench',
       littleEndian: false,
       serverRegistersPerUnit: {
@@ -863,10 +863,10 @@ describe('a persisted mapping entry outside the map', () => {
   })
 
   // persist calls `migrate` for a version above the current one as well, and
-  // a blob from a newer Modbux is where an entry this build's schema refuses
+  // a blob from a newer ModKit is where an entry this build's schema refuses
   // comes from. The step ran for the versions below alone, so one such entry
   // cost `repairPersisted` the whole mapping.
-  it('is dropped by the migration a blob from a newer Modbux runs', () => {
+  it('is dropped by the migration a blob from a newer ModKit runs', () => {
     const state = migrateClientState(
       persistedMapping(['100', '70000']),
       CURRENT_CLIENT_ZUSTAND_VERSION + 5

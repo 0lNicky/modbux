@@ -216,7 +216,7 @@ describe('the SDK client against the endpoint', () => {
     const { url, context } = await startService()
     const client = await sdkClient(url, TOKEN)
 
-    expect(client.getServerVersion()).toMatchObject({ name: 'modbux', version: '0.0.0-test' })
+    expect(client.getServerVersion()).toMatchObject({ name: 'modkit', version: '0.0.0-test' })
     const { tools } = await client.listTools()
     expect(tools.map((tool) => tool.name)).toContain('client_get_config')
 
@@ -365,7 +365,7 @@ describe('a tool call with the main window closed, over HTTP', () => {
     const result = await client.callTool({ name: 'client_get_config', arguments: {} })
 
     expect(result.isError).toBe(true)
-    expect(JSON.stringify(result.content)).toContain('The Modbux main window is not open')
+    expect(JSON.stringify(result.content)).toContain('The ModKit main window is not open')
     await client.close()
   })
 })

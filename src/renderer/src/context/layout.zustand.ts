@@ -53,7 +53,7 @@ export const useLayoutZustand = create<LayoutZustand, [['zustand/mutative', neve
  * refused it.
  *
  * A rejected invoke leaves `version` at its empty default, which is a
- * `modbuxVersion` of `''` in a saved config and a Home screen with no number.
+ * `modkitVersion` of `''` in a saved config and a Home screen with no number.
  * Nothing the user can act on, so this says it happened and nothing more.
  */
 window.api

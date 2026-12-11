@@ -1,6 +1,6 @@
-# Modbux MCP 使用說明
+# ModKit MCP 使用說明
 
-Modbux 內嵌 MCP server，讓本機的 AI agent 操作 Client 與 Server。設計細節見 `docs/design/json-config-and-mcp.md`。
+ModKit 內嵌 MCP server，讓本機的 AI agent 操作 Client 與 Server。設計細節見 `docs/design/json-config-and-mcp.md`。
 
 ## 啟用
 
@@ -14,16 +14,16 @@ Modbux 內嵌 MCP server，讓本機的 AI agent 操作 Client 與 Server。設�
 - URL：`http://127.0.0.1:15502/mcp`（僅綁定 `127.0.0.1`，連接埠固定為 `15502`）。
 - 每個請求皆須帶入 `Authorization: Bearer <token>`。Token 顯示於設定頁，點擊 **Regenerate token** 會立即產生新 Token，舊的隨即失效。
 - Token 儲存於 `<userData>/mcp.json`（權限 `0600`）。`<userData>` 路徑依平台而異：
-  - Linux：`~/.config/Modbux`（從原始碼執行時為 `~/.config/modbux`）
-  - macOS：`~/Library/Application Support/Modbux`
-  - Windows：`%APPDATA%\Modbux`
+  - Linux：`~/.config/ModKit`（從原始碼執行時為 `~/.config/modkit`）
+  - macOS：`~/Library/Application Support/ModKit`
+  - Windows：`%APPDATA%\ModKit`
 
 ## Claude Code（HTTP）
 
 設定頁的「Claude Code」欄位已帶入目前 Token，可直接複製完整指令：
 
 ```sh
-claude mcp add --transport http modbux http://127.0.0.1:15502/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http modkit http://127.0.0.1:15502/mcp --header "Authorization: Bearer <token>"
 ```
 
 ## stdio shim
@@ -32,17 +32,17 @@ claude mcp add --transport http modbux http://127.0.0.1:15502/mcp --header "Auth
 
 - 建置輸出：`out/main/mcpStdio.js`（由 `electron-vite build` 產生）。
 - 從原始碼執行：`node out/main/mcpStdio.js`。
-- 打包後的應用程式：`ELECTRON_RUN_AS_NODE=1 <Modbux 執行檔> <resources>/app.asar/out/main/mcpStdio.js`。
-- 設定頁會顯示本機實際路徑與完整的 `claude mcp add modbux ... -- ...` 指令。
-- Token 取得順序：優先讀取環境變數 `MODBUX_MCP_TOKEN`，若未設定則讀取 `<userData>/mcp.json`。若以 `--user-data-dir` 啟動 Modbux，請透過 `MODBUX_USER_DATA` 指定該目錄。
-- 端點網址預設為 `http://127.0.0.1:15502/mcp`，可透過 `MODBUX_MCP_URL` 覆寫。
-- Modbux 未開啟或 MCP 未啟用時，shim 會對每個請求回傳 JSON-RPC 錯誤 `-32000`，訊息以 `Modbux endpoint:` 開頭。
+- 打包後的應用程式：`ELECTRON_RUN_AS_NODE=1 <ModKit 執行檔> <resources>/app.asar/out/main/mcpStdio.js`。
+- 設定頁會顯示本機實際路徑與完整的 `claude mcp add modkit ... -- ...` 指令。
+- Token 取得順序：優先讀取環境變數 `MODKIT_MCP_TOKEN`，若未設定則讀取 `<userData>/mcp.json`。若以 `--user-data-dir` 啟動 ModKit，請透過 `MODKIT_USER_DATA` 指定該目錄。
+- 端點網址預設為 `http://127.0.0.1:15502/mcp`，可透過 `MODKIT_MCP_URL` 覆寫。
+- ModKit 未開啟或 MCP 未啟用時，shim 會對每個請求回傳 JSON-RPC 錯誤 `-32000`，訊息以 `ModKit endpoint:` 開頭。
 
 ## Prompts
 
 前三個 Prompt 皆只有一個必填參數 `pointTable`：點位表文字（直接從規格書複製貼上的列、CSV 或 Markdown 表格皆可）。
 
-- `point_table_to_client`：先讀取 `client_get_config`，必要時呼叫 `client_set_connection` 設定連線；接著執行 `client_apply_point_table` 進行 `dryRun: true` 試跑驗證並修正被拒絕的點位，再正式套用，最後執行 `client_connect` 與 `client_read_points`。依數值合理性檢查字組順序（word order）與縮放比例；若數值不合理，則依 `modbux://encoding` 嘗試其他位元組順序。
+- `point_table_to_client`：先讀取 `client_get_config`，必要時呼叫 `client_set_connection` 設定連線；接著執行 `client_apply_point_table` 進行 `dryRun: true` 試跑驗證並修正被拒絕的點位，再正式套用，最後執行 `client_connect` 與 `client_read_points`。依數值合理性檢查字組順序（word order）與縮放比例；若數值不合理，則依 `modkit://encoding` 嘗試其他位元組順序。
 - `point_table_to_simulator`：透過 `server_list` / `server_create` 建立 Server，呼叫 `server_apply_point_table` 先進行 `dryRun` 再正式套用，為每個點位設定固定值、隨機產生器範圍，或對電度這類累加量設定 Ramp（`generator: { mode: 'ramp', start, step, min, max, intervalSeconds, restart }`，每個間隔加一個有號步進，越過 Min 或 Max 後回到 Start，`restart` 為 false 時停住），最後以 `server_get_values` 確認結果。
 - `closed_loop_test`：依點位表建立 Server，將 Client 指向 `127.0.0.1` 與該 Server 的連接埠並套用同一份點位表，讀取後逐點與 `server_get_values` 比對並回報不一致的點位。通過僅代表兩端設定一致，不代表點位表與真實裝置相符。
 - `simulate_device_fault`：必填參數 `situation`，以文字說明欲模擬的設備故障情境。Prompt 會引導以 `server_set_faults` 規則組合離線、忙碌、拒絕寫入與回應延遲，以 `server_drop_connections` 模擬斷線，並以 `server_set_values` 設定數值凍結、無效值哨兵（`0xFFFF`、`0x8000`、float 的 `NaN`）、超量程與累計值回捲，最後透過 `server_get_requests` 與 `server_get_faults` 驗證故障確實觸發。
@@ -56,7 +56,7 @@ claude mcp add --transport http modbux http://127.0.0.1:15502/mcp --header "Auth
 
 ## 掃描工具
 
-兩個掃描工具皆標記為 `readOnlyHint`，掃描期間 Modbux 視窗會即時顯示進度與結果。輪詢、讀取、寫入或另一個掃描進行中時皆會拒絕執行。若執行超過 120 秒會自動停止並回傳目前已找到的結果（`stopped: true`）。
+兩個掃描工具皆標記為 `readOnlyHint`，掃描期間 ModKit 視窗會即時顯示進度與結果。輪詢、讀取、寫入或另一個掃描進行中時皆會拒絕執行。若執行超過 120 秒會自動停止並回傳目前已找到的結果（`stopped: true`）。
 
 - `client_scan_registers`：參數包含 `startAddress`（PDU 位址）、`count`（`1`–`10000`）、`registerType`（省略時沿用 Client 目前的類型）、`chunkSize`（預設 `100`）、`timeoutMs`（`100`–`5000`，預設 `500`）。回傳非零的 word（或為 `1` / `TRUE` 的 bit）。
 - `client_scan_unit_ids`：參數包含 `startUnitId`、`endUnitId`、`registerTypes`（預設 `holding_registers`）、`address`（預設 `0`）、`length`（預設 `1`）、`timeoutMs`。掃描的 Unit ID 數量乘以暫存器類型數量最多為 `1000`。回傳所有有回應的 Unit ID（包含回傳 Modbus 例外碼者）。
@@ -85,7 +85,7 @@ claude mcp add --transport http modbux http://127.0.0.1:15502/mcp --header "Auth
 
 ## 故障注入
 
-讓 Modbux 的 Server 模擬故障設備回應主站，用來測試上位系統遇到例外碼、無回應、延遲或斷線時的行為。這四個工具的操作對象皆為 Modbux 本身的模擬器而非真實裝置，因此不受「Allow writes to devices」開關限制。四者皆不透過 renderer，即使將 Server 畫面拆至獨立視窗仍可使用。省略 `uuid` 時預設操作主伺服器；不存在於主行程的 Server（從未建立或已刪除）則會回傳錯誤。未處於監聽狀態的 Server（例如連接埠綁定失敗或 RTU 模式下停用時）仍視為存在。
+讓 ModKit 的 Server 模擬故障設備回應主站，用來測試上位系統遇到例外碼、無回應、延遲或斷線時的行為。這四個工具的操作對象皆為 ModKit 本身的模擬器而非真實裝置，因此不受「Allow writes to devices」開關限制。四者皆不透過 renderer，即使將 Server 畫面拆至獨立視窗仍可使用。省略 `uuid` 時預設操作主伺服器；不存在於主行程的 Server（從未建立或已刪除）則會回傳錯誤。未處於監聽狀態的 Server（例如連接埠綁定失敗或 RTU 模式下停用時）仍視為存在。
 
 - `server_set_faults`：參數為 `uuid`、`rules`。整份取代既有的規則清單並回傳生效中的清單；傳入空清單等同於清除所有規則。
 - `server_get_faults`：`readOnlyHint`。回傳目前的規則清單，每條規則皆附帶 `matched`（成為第一條符合條件的請求次數）、`triggered`（實際觸發決策的請求次數），以及 `forSeconds` 規則的到期時間 `expiresAt`（epoch 毫秒）。

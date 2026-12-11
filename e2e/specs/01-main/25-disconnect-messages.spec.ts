@@ -3,7 +3,7 @@
  *
  * A deliberate disconnect must not be reported as a failure.
  *
- * Nothing in Modbux suppresses that message any more. modbus-serial 8.0.25
+ * Nothing in ModKit suppresses that message any more. modbus-serial 8.0.25
  * takes its close relay off the port inside `close()`, so a close the app asked
  * for reaches no handler: measured over TCP, over a socat pty and on an
  * Arduino's USB serial port, with the handler logging every call. In 8.0.23,

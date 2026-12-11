@@ -266,7 +266,7 @@ test.describe.serial('Client toolbar — display options and utilities', () => {
   // modbus-serial files `nextDataAddress` on two of its twelve transaction
   // records, so FC3, FC4 and FC6 carried an address and FC1, FC2, FC5, FC15 and
   // FC16 did not: the Addr cell was blank for every coil read, every discrete
-  // input read and every write Modbux sends.
+  // input read and every write ModKit sends.
   test('the log shows the address of a coil read, which FC1 files none for', async ({
     mainPage
   }) => {

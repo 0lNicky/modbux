@@ -33,7 +33,7 @@ import { defineTool, McpTool, McpToolContext, toolError, toolResult } from '../r
 
 /**
  * The client tools: the Modbus client in the main window, which is the one
- * connection Modbux has to a device.
+ * connection ModKit has to a device.
  *
  * The configuration lives in the main window's stores, so a tool that reads or
  * changes it goes through `rendererCommands`; a tool that talks to the device
@@ -50,7 +50,7 @@ const clientGetConfig = defineTool({
   name: 'client_get_config',
   title: 'Get the client configuration',
   description:
-    'The Modbus client configuration as the Modbux window holds it: connection (protocol, host, port, unit id, serial settings), register config (register type, address, length, address base, byte order), the register mapping per register type (data type, scaling factor, comment, interpolation per PDU address), whether read configuration is on, and the current connect state.',
+    'The Modbus client configuration as the ModKit window holds it: connection (protocol, host, port, unit id, serial settings), register config (register type, address, length, address base, byte order), the register mapping per register type (data type, scaling factor, comment, interpolation per PDU address), whether read configuration is on, and the current connect state.',
   inputSchema: {},
   annotations: { readOnlyHint: true, openWorldHint: false },
   run: async (_input, context) => {
@@ -69,9 +69,9 @@ const clientGetConfig = defineTool({
 
 const CONNECT_REFUSALS = {
   no_address:
-    'The client has no host (TCP) or COM port (RTU) set. Set the connection in Modbux first.',
+    'The client has no host (TCP) or COM port (RTU) set. Set the connection in ModKit first.',
   serial_access_blocked:
-    'This user may not open serial ports. Modbux shows a dialog that explains the fix; connect again after it.'
+    'This user may not open serial ports. ModKit shows a dialog that explains the fix; connect again after it.'
 } as const
 
 const clientConnect = defineTool({
@@ -163,7 +163,7 @@ const BIT_TYPES: readonly RegisterType[] = ['coils', 'discrete_inputs']
 interface PointRow {
   /** The PDU address, which is what goes on the wire. */
   address: number
-  /** The address as the Modbux grid shows it, with the address base added. */
+  /** The address as the ModKit grid shows it, with the address base added. */
   displayAddress: number
   /** The 16-bit word at this address, for a register type. */
   word?: number
@@ -278,7 +278,7 @@ const clientReadPoints = defineTool({
   name: 'client_read_points',
   title: 'Read the client points',
   description:
-    'Read once from the connected device and answer every address read, with the raw 16-bit word (or the bit), and for each address the mapping gives a data type: its comment, scaling factor and the engineering value as the Modbux grid shows it. An unscaled int64 or uint64 value is a decimal string, so it keeps every digit. With read configuration on, the mapped addresses are read; otherwise the register type, address and length the client is set to, at most 125 registers or 2000 bits. `unread` names the mapped addresses of the register type that got no row. Compare the words with the expected value to check the byte order and scaling.',
+    'Read once from the connected device and answer every address read, with the raw 16-bit word (or the bit), and for each address the mapping gives a data type: its comment, scaling factor and the engineering value as the ModKit grid shows it. An unscaled int64 or uint64 value is a decimal string, so it keeps every digit. With read configuration on, the mapped addresses are read; otherwise the register type, address and length the client is set to, at most 125 registers or 2000 bits. `unread` names the mapped addresses of the register type that got no row. Compare the words with the expected value to check the byte order and scaling.',
   inputSchema: {},
   annotations: { readOnlyHint: true, openWorldHint: true },
   run: async (_input, context) => {
@@ -335,7 +335,7 @@ const clientStartPolling = defineTool({
   name: 'client_start_polling',
   title: 'Start polling',
   description:
-    'Start the poll of the Modbus client, the way the POLL button does: it reads at the poll rate until client_stop_polling, and the Modbux grid updates with every read. Needs a connected client. Already polling is not an error. While it polls, client_read_points is refused; stop it first.',
+    'Start the poll of the Modbus client, the way the POLL button does: it reads at the poll rate until client_stop_polling, and the ModKit grid updates with every read. Needs a connected client. Already polling is not an error. While it polls, client_read_points is refused; stop it first.',
   inputSchema: {},
   annotations: {
     readOnlyHint: false,
@@ -400,14 +400,14 @@ const clientStopPolling = defineTool({
 const CLIENT_WRITE_REFUSALS = {
   'refused-connected':
     'The client is connected, and these settings change the connection. Call client_disconnect first.',
-  refused: 'Modbux refused a setting, so the configuration before it is kept.'
+  refused: 'ModKit refused a setting, so the configuration before it is kept.'
 } as const
 
 const clientSetConnection = defineTool({
   name: 'client_set_connection',
   title: 'Set the client connection',
   description:
-    'Change the connection the client opens: protocol (ModbusTcp, ModbusRtu, ModbusRtuOverTcp), unitId, tcp.host and tcp.options.port, or rtu.com and rtu.options (baudRate, parity, dataBits, stopBits). Fields left out keep their value. Refused while connected if it changes anything but the unit id. One undo step in Modbux.',
+    'Change the connection the client opens: protocol (ModbusTcp, ModbusRtu, ModbusRtuOverTcp), unitId, tcp.host and tcp.options.port, or rtu.com and rtu.options (baudRate, parity, dataBits, stopBits). Fields left out keep their value. Refused while connected if it changes anything but the unit id. One undo step in ModKit.',
   inputSchema: ClientSetConnectionPayloadSchema.shape,
   annotations: {
     readOnlyHint: false,
@@ -501,7 +501,7 @@ const clientApplyPointTable = defineTool({
 const WRITE_REFUSALS: Record<Extract<WriteOutcome, { written: false }>['reason'], string> = {
   not_connected: 'The client is not connected. Call client_connect first.',
   busy: 'The client is busy with another request. Try again once it has finished.',
-  refused: 'Modbux refused the write before it went out; the window says why.'
+  refused: 'ModKit refused the write before it went out; the window says why.'
 }
 
 /** The largest FC16 carries 123 registers. */
@@ -526,7 +526,7 @@ const clientWrite = defineTool({
   name: 'client_write',
   title: 'Write to the device',
   description:
-    "Write coils or holding registers on the connected device, the way the Modbux write dialog does, then read back. The address is in pdu0 (default), one_based or modicon notation. For coils give `coils` (a list of booleans). For holding registers give either `value` with `dataType` (and optionally byteOrder, default the client's; scalingFactor and interpolate, so value is the engineering value and the raw value is computed), or `words` (raw 16 bit words, written as given). `single` uses FC5/FC6 (one coil or one word) instead of FC15/FC16. Answers the words or bits written. Needs writes allowed in Modbux's settings.",
+    "Write coils or holding registers on the connected device, the way the ModKit write dialog does, then read back. The address is in pdu0 (default), one_based or modicon notation. For coils give `coils` (a list of booleans). For holding registers give either `value` with `dataType` (and optionally byteOrder, default the client's; scalingFactor and interpolate, so value is the engineering value and the raw value is computed), or `words` (raw 16 bit words, written as given). `single` uses FC5/FC6 (one coil or one word) instead of FC15/FC16. Answers the words or bits written. Needs writes allowed in ModKit's settings.",
   inputSchema: CLIENT_WRITE_INPUT,
   annotations: {
     readOnlyHint: false,
@@ -621,7 +621,7 @@ function clientWriteRequest(
     if (!parsed.success) return `Data type ${input.dataType} is unknown`
     const dataType = parsed.data
     if (dataType === 'none' || dataType === 'utf8') {
-      return `Modbux writes no ${dataType} value; write the string's words instead`
+      return `ModKit writes no ${dataType} value; write the string's words instead`
     }
     const order = input.byteOrder ?? byteOrderOf(context.appState.registerConfig)
     // A byte swap asked for on a 16 bit type is refused, as in a point table;

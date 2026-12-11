@@ -8,7 +8,7 @@ const Schema = z.object({
   mapping: z.record(z.string(), z.number())
 })
 
-const defaults = { name: 'Modbux', port: 502, mapping: {} }
+const defaults = { name: 'ModKit', port: 502, mapping: {} }
 
 describe('repairPersisted', () => {
   it('keeps every field when they all parse', () => {
@@ -73,11 +73,11 @@ describe('repairPersisted', () => {
   })
 
   it('leaves the defaults it was given alone', () => {
-    const given = { name: 'Modbux', port: 502, mapping: {} }
+    const given = { name: 'ModKit', port: 502, mapping: {} }
 
     repairPersisted(Schema, { name: 'Plant', port: 5020, mapping: { '1': 2 } }, given)
 
-    expect(given).toEqual({ name: 'Modbux', port: 502, mapping: {} })
+    expect(given).toEqual({ name: 'ModKit', port: 502, mapping: {} })
   })
 })
 
@@ -116,7 +116,7 @@ describe('resetMessage', () => {
       savedByNewerVersion: true
     })
 
-    expect(message).toContain('saved by a newer version of Modbux')
+    expect(message).toContain('saved by a newer version of ModKit')
     expect(message).toContain('did not come across')
   })
 
@@ -124,7 +124,7 @@ describe('resetMessage', () => {
     const message = resetMessage('Server', { fields: [], savedByNewerVersion: true })
 
     expect(message).toBe(
-      'Server configuration was saved by a newer version of Modbux and was read in full.'
+      'Server configuration was saved by a newer version of ModKit and was read in full.'
     )
   })
 })

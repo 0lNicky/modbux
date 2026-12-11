@@ -26,7 +26,7 @@ import { usePrivilegedPortZustand } from './privilegedPortModal.zustand'
  * Linux privileged port modal
  *
  * Ports below the kernel's unprivileged floor (1024 by default) belong to root,
- * and Modbus defaults to 502. Without this, Modbux walks up to the first port
+ * and Modbus defaults to 502. Without this, ModKit walks up to the first port
  * it can bind — 1024 — and the user has to work out why their client cannot
  * reach it. The answer is a sysctl documented in the README, which nobody
  * reads before filing an issue.
@@ -64,7 +64,7 @@ const Explanation = meme((): JSX.Element => {
       Linux reserves ports below {floor} for root, and Modbus uses {port} by default.{' '}
       {actualPort && actualPort !== port
         ? `That is why this server is on ${actualPort} instead — a client looking for ${port} will not find it.`
-        : `Until that floor is lowered, Modbux cannot use it and clients looking for ${port} will not find it.`}
+        : `Until that floor is lowered, ModKit cannot use it and clients looking for ${port} will not find it.`}
     </Typography>
   )
 })
@@ -160,7 +160,7 @@ const Body = meme((): JSX.Element => {
       ) : (
         <>
           <Typography variant="body2" sx={{ mb: 1.5 }}>
-            Modbux can lower it for you. This makes every port from {UNPRIVILEGED_PORT_START_TARGET}{' '}
+            ModKit can lower it for you. This makes every port from {UNPRIVILEGED_PORT_START_TARGET}{' '}
             up bindable without root, system-wide — you will be asked for your password.
           </Typography>
           <ModeToggle />

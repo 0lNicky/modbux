@@ -122,7 +122,7 @@ describe('the migration a server store blob runs', () => {
   })
 
   /**
-   * A blob from a newer Modbux, which persist hands this the same way.
+   * A blob from a newer ModKit, which persist hands this the same way.
    *
    * `repairPersisted` reads it field by field with `savedByNewerVersion` set,
    * so a newer blob is where a value this build's schemas refuse comes from,

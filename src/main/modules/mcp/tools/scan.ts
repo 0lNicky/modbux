@@ -110,7 +110,7 @@ const foundRow = (row: RegisterData, type: RegisterType): FoundRow => {
 const clientScanRegisters = defineTool({
   name: 'client_scan_registers',
   title: 'Scan the device for registers',
-  description: `Scan a range of addresses on the connected device with the client's current unit id, and answer the addresses that hold a non-zero word (or a set bit) with their values. Use it to find where a device keeps data when there is no point table. A range of up to ${MAX_SCAN_ADDRESSES} addresses; the scan stops after ${SCAN_DEADLINE_MS / 1000} seconds and answers what it has found, with stopped: true. Addresses are PDU addresses (starting at 0). The Modbux window shows the scan as it runs. Refused while a poll, read, write or another scan is running.`,
+  description: `Scan a range of addresses on the connected device with the client's current unit id, and answer the addresses that hold a non-zero word (or a set bit) with their values. Use it to find where a device keeps data when there is no point table. A range of up to ${MAX_SCAN_ADDRESSES} addresses; the scan stops after ${SCAN_DEADLINE_MS / 1000} seconds and answers what it has found, with stopped: true. Addresses are PDU addresses (starting at 0). The ModKit window shows the scan as it runs. Refused while a poll, read, write or another scan is running.`,
   inputSchema: {
     registerType: RegisterTypeSchema.optional().describe(
       "The register type to scan. Without it, the client's current register type."
@@ -192,7 +192,7 @@ const clientScanRegisters = defineTool({
 const clientScanUnitIds = defineTool({
   name: 'client_scan_unit_ids',
   title: 'Scan for unit ids',
-  description: `Ask each unit id in a range for a few registers, and answer the units that replied. A unit that replied with data or with a Modbus exception is on the bus; silence means it is not. At most ${MAX_SCAN_UNIT_REQUESTS} requests per call (unit ids times register types), and the scan stops after ${SCAN_DEADLINE_MS / 1000} seconds and answers what it has, with stopped: true. The Modbux window shows the scan as it runs. Refused while a poll, read, write or another scan is running. The client's unit id setting is not changed.`,
+  description: `Ask each unit id in a range for a few registers, and answer the units that replied. A unit that replied with data or with a Modbus exception is on the bus; silence means it is not. At most ${MAX_SCAN_UNIT_REQUESTS} requests per call (unit ids times register types), and the scan stops after ${SCAN_DEADLINE_MS / 1000} seconds and answers what it has, with stopped: true. The ModKit window shows the scan as it runs. Refused while a poll, read, write or another scan is running. The client's unit id setting is not changed.`,
   inputSchema: {
     startUnitId: z.number().int().min(0).max(MAX_UNIT_ID).describe('The first unit id to ask.'),
     endUnitId: z.number().int().min(0).max(MAX_UNIT_ID).describe('The last unit id to ask.'),

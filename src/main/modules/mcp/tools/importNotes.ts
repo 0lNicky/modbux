@@ -17,7 +17,7 @@ export const importNotes = (result: ImportNotesInput): string[] => {
   }
   const { futureVersion } = result
   if (futureVersion?.savedByNewerVersion) {
-    notes.push('The file was saved by a newer version of Modbux.')
+    notes.push('The file was saved by a newer version of ModKit.')
   }
   if (futureVersion && futureVersion.fields.length > 0) {
     notes.push(`These fields could not be read and were reset: ${futureVersion.fields.join(', ')}.`)

@@ -1,6 +1,6 @@
 /**
  * ╔══════════════════════════════════════════════════════════════════════════╗
- * ║  MODBUX — Feature Tour                                                  ║
+ * ║  MODKIT — Feature Tour                                                  ║
  * ║                                                                         ║
  * ║  A cinematic walkthrough of every major feature.                        ║
  * ║  Scenario: commissioning a Solar Edge 10K inverter.                     ║
@@ -1057,12 +1057,12 @@ test.describe.serial('Act V — Side by Side', () => {
       const stdioCommand = document.querySelector('[data-testid="mcp-stdio-command"]')
       if (stdioCommand) {
         stdioCommand.textContent =
-          'ELECTRON_RUN_AS_NODE=1 /Applications/Modbux.app/Contents/MacOS/Modbux /Applications/Modbux.app/Contents/Resources/app.asar/out/main/mcpStdio.js'
+          'ELECTRON_RUN_AS_NODE=1 /Applications/ModKit.app/Contents/MacOS/ModKit /Applications/ModKit.app/Contents/Resources/app.asar/out/main/mcpStdio.js'
       }
       const stdioClaude = document.querySelector('[data-testid="mcp-stdio-claude-command"]')
       if (stdioClaude) {
         stdioClaude.textContent =
-          'claude mcp add modbux -e ELECTRON_RUN_AS_NODE=1 -- /Applications/Modbux.app/Contents/MacOS/Modbux /Applications/Modbux.app/Contents/Resources/app.asar/out/main/mcpStdio.js'
+          'claude mcp add modkit -e ELECTRON_RUN_AS_NODE=1 -- /Applications/ModKit.app/Contents/MacOS/ModKit /Applications/ModKit.app/Contents/Resources/app.asar/out/main/mcpStdio.js'
       }
     })
     await beat(mainPage, 200)

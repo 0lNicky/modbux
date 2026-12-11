@@ -7,7 +7,7 @@ export interface MigrationResult<T> {
   warning?: 'MIXED_ENDIANNESS'
   wasMixedEndianness?: boolean
   /**
-   * Set when the file claims a version newer than this Modbux writes, and says
+   * Set when the file claims a version newer than this ModKit writes, and says
    * what it did not bring across.
    *
    * One field rather than a `warning` of `'FUTURE_VERSION'` beside a `reset`

@@ -1,4 +1,4 @@
-# Modbux
+# ModKit
 
 English | [正體中文](./README.md)
 
@@ -9,30 +9,30 @@ English | [正體中文](./README.md)
 Paste this into Claude Code, Codex, Antigravity or any agent that can run shell commands:
 
 ````text
-Install Modbux from its latest release at https://github.com/0lNicky/modbux/releases
+Install ModKit from its latest release at https://github.com/0lNicky/modkit/releases
 and connect it to yourself as an MCP server. Do these in order, and stop at step 2.
 Do not build from source.
 
 1. Download the installer for my OS and CPU from the latest release, and install it:
    macOS .dmg (arm64 for Apple silicon, x64 for Intel), Windows x64-setup.exe, Linux
-   .deb or .AppImage. For example: gh release download -R 0lNicky/modbux --pattern "*arm64.dmg"
-   On macOS, run xattr -dr com.apple.quarantine /Applications/Modbux.app before starting it.
-   Then start Modbux.
-2. Ask me to open the Modbux window, press the settings button on the Home screen,
+   .deb or .AppImage. For example: gh release download -R 0lNicky/modkit --pattern "*arm64.dmg"
+   On macOS, run xattr -dr com.apple.quarantine /Applications/ModKit.app before starting it.
+   Then start ModKit.
+2. Ask me to open the ModKit window, press the settings button on the Home screen,
    open the MCP page and switch "Enable MCP" on. It is off by default and only I can
    switch it. Leave "Allow writes to devices" off unless I say otherwise. Wait for me.
-3. Read the token from mcp.json in Modbux's user data directory:
-   macOS ~/Library/Application Support/Modbux, Windows %APPDATA%\Modbux,
-   Linux ~/.config/Modbux.
+3. Read the token from mcp.json in ModKit's user data directory:
+   macOS ~/Library/Application Support/ModKit, Windows %APPDATA%\ModKit,
+   Linux ~/.config/ModKit.
 4. Register the MCP server in the client you are running in.
    - Claude Code:
-     claude mcp add --transport http modbux http://127.0.0.1:15502/mcp --header "Authorization: Bearer <token>"
+     claude mcp add --transport http modkit http://127.0.0.1:15502/mcp --header "Authorization: Bearer <token>"
    - A client without HTTP headers (Codex and others): ask me to copy the stdio command
      shown on the same MCP page ("Any client that starts a stdio server") and register
      it. It reads the token from mcp.json by itself.
-5. Check it: call the tool server_list. An error that starts with "Modbux endpoint:"
-   means the stdio bridge could not use Modbux's HTTP endpoint; the text after it is
-   the reason. A refused connection means Modbux is not running or MCP is not enabled;
+5. Check it: call the tool server_list. An error that starts with "ModKit endpoint:"
+   means the stdio bridge could not use ModKit's HTTP endpoint; the text after it is
+   the reason. A refused connection means ModKit is not running or MCP is not enabled;
    401 means the token is wrong.
 6. Tell me what I can ask you now. The MCP prompts take a pasted point table:
    point_table_to_client reads the device, point_table_to_simulator builds a simulated
@@ -45,18 +45,18 @@ The details are in [docs/mcp.md](docs/mcp.md) and the [user manual (正體中文
 
 <img src="./resources/icon.png" alt="Logo" width="60" />
 
-[![Release](https://img.shields.io/github/v/release/0lNicky/modbux?color=5b9279)](https://github.com/0lNicky/modbux/releases)
-[![Downloads](https://img.shields.io/github/downloads/0lNicky/modbux/total?color=5b9279&label=downloads)](https://github.com/0lNicky/modbux/releases)
-[![License](https://img.shields.io/github/license/0lNicky/modbux?color=5b9279)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/0lNicky/modkit?color=5b9279)](https://github.com/0lNicky/modkit/releases)
+[![Downloads](https://img.shields.io/github/downloads/0lNicky/modkit/total?color=5b9279&label=downloads)](https://github.com/0lNicky/modkit/releases)
+[![License](https://img.shields.io/github/license/0lNicky/modkit?color=5b9279)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-5b9279)
 
 ## An Open Source Modbus Client & Server Simulation Tool for Windows, macOS and Linux
 
-Modbux handles Modbus TCP, RTU and RTU over TCP, lets you assign datatypes to registers, scan for addresses and data, simulate servers for testing, and actually _understand_ what you're reading, all in one app.
+ModKit handles Modbus TCP, RTU and RTU over TCP, lets you assign datatypes to registers, scan for addresses and data, simulate servers for testing, and actually _understand_ what you're reading, all in one app.
 
 ## Download
 
-**[Download the latest release](https://github.com/0lNicky/modbux/releases/latest)**
+**[Download the latest release](https://github.com/0lNicky/modkit/releases/latest)**
 
 Installers for Windows, and for macOS on both Apple silicon and Intel. Linux gets a `.deb`
 and an `.AppImage`, x64 and arm64.
@@ -117,40 +117,40 @@ and an `.AppImage`, x64 and arm64.
 
 ## UI
 
-![Modbux Client UI](./resources/modbux-client.png)
+![ModKit Client UI](./resources/modkit-client.png)
 
 ## Pro Tip: Let AI Do the Boring Stuff
 
-Saved configs are JSON. Show Claude or ChatGPT a few example registers, paste your device documentation, ask it to complete the mapping. Load it back into Modbux, done. Welcome to 2026.
+Saved configs are JSON. Show Claude or ChatGPT a few example registers, paste your device documentation, ask it to complete the mapping. Load it back into ModKit, done. Welcome to 2026.
 
 ## Installation
 
 ### Windows
 
-Download the `.exe` file from [releases](https://github.com/0lNicky/modbux/releases).
+Download the `.exe` file from [releases](https://github.com/0lNicky/modkit/releases).
 
 ⚠️ **SmartScreen warning**: Click "More info" → "Run anyway"
 
 ### macOS
 
-Download the `.dmg` file from [releases](https://github.com/0lNicky/modbux/releases). Pick `arm64` for Apple silicon and `x64` for Intel.
+Download the `.dmg` file from [releases](https://github.com/0lNicky/modkit/releases). Pick `arm64` for Apple silicon and `x64` for Intel.
 
 **macOS 12 or newer.** Modbux 2.3 moved to Electron 41, which does not run on Catalina or
 Big Sur. Modbux 2.2.1 still does, and stays on the [upstream releases page](https://github.com/ploxc/modbux/releases).
 
-⚠️ **Before the first launch**: Modbux has no Apple developer signature, so macOS blocks the downloaded app.
-After dragging Modbux into Applications, run this in Terminal:
+⚠️ **Before the first launch**: ModKit has no Apple developer signature, so macOS blocks the downloaded app.
+After dragging ModKit into Applications, run this in Terminal:
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/Modbux.app
+xattr -dr com.apple.quarantine /Applications/ModKit.app
 ```
 
 ### Linux
 
-Download the `.deb` or the `.AppImage` from [releases](https://github.com/0lNicky/modbux/releases), x64 or arm64. Building from source
+Download the `.deb` or the `.AppImage` from [releases](https://github.com/0lNicky/modkit/releases), x64 or arm64. Building from source
 works too, see [Build It Yourself](#build-it-yourself).
 
-Two things on Linux need a permission the app cannot give itself, and Modbux asks about
+Two things on Linux need a permission the app cannot give itself, and ModKit asks about
 both rather than failing quietly:
 
 - **Port 502** is reserved for root, so the server would start somewhere else. Opening the
@@ -161,13 +161,13 @@ both rather than failing quietly:
   keeps the groups it was given at login.
 
 Both show the exact command before running it, and ask for your password through PolicyKit,
-so Modbux never sees it. Inside Flatpak or Snap it hands you the command instead. The
+so ModKit never sees it. Inside Flatpak or Snap it hands you the command instead. The
 commands are under [Build It Yourself](#build-it-yourself) if you would rather run them
 yourself.
 
 ## Build It Yourself
 
-Modbux is an Electron application built with React, TypeScript, and Material-UI.
+ModKit is an Electron application built with React, TypeScript, and Material-UI.
 
 ### Prerequisites
 
@@ -179,8 +179,8 @@ Modbux is an Electron application built with React, TypeScript, and Material-UI.
 **Clone and install dependencies:**
 
 ```bash
-git clone https://github.com/0lNicky/modbux.git
-cd modbux
+git clone https://github.com/0lNicky/modkit.git
+cd modkit
 yarn
 ```
 
@@ -240,7 +240,7 @@ packed into `app.asar` while a normal run resolves everything from the repo's
 `node_modules`.
 
 Packaged runs use a throwaway user-data directory, so they never touch the
-config of an installed Modbux.
+config of an installed ModKit.
 
 On macOS and Linux the socat specs run as well; on Windows they are skipped,
 because socat is unavailable there.
@@ -273,7 +273,7 @@ yarn build:linux
 
 > **Linux notes:**
 >
-> The default Modbus port (502) requires elevated access. Modbux notices this on startup and
+> The default Modbus port (502) requires elevated access. ModKit notices this on startup and
 > offers to fix it for you — it shows the exact command and asks for your password through
 > PolicyKit. To do it by hand instead:
 >
@@ -288,7 +288,7 @@ yarn build:linux
 > sudo sysctl --system
 > ```
 >
-> Serial ports belong to a group, usually `dialout`. Modbux offers this one too, when you
+> Serial ports belong to a group, usually `dialout`. ModKit offers this one too, when you
 > select RTU, and reads the group off the device rather than assuming the name. By hand:
 >
 > ```bash
@@ -300,7 +300,7 @@ yarn build:linux
 
 ## Contributing
 
-Report a bug or request a feature in the [issues on 0lNicky/modbux](https://github.com/0lNicky/modbux/issues). To contribute code, open a pull request into `develop`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the rules.
+Report a bug or request a feature in the [issues on 0lNicky/modkit](https://github.com/0lNicky/modkit/issues). To contribute code, open a pull request into `develop`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the rules.
 
 ## License
 

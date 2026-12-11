@@ -9,7 +9,7 @@ let dir: string
 let path: string
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'modbux-mcp-settings-'))
+  dir = mkdtempSync(join(tmpdir(), 'modkit-mcp-settings-'))
   path = join(dir, 'nested', 'mcp.json')
 })
 

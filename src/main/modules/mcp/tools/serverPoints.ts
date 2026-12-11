@@ -96,7 +96,7 @@ const serverApplyPointTable = defineTool({
   name: 'server_apply_point_table',
   title: 'Apply a point table to a server',
   description:
-    'Set up a Modbux server as a simulator of a point table. Each point gets its address (pdu0, one_based or modicon notation), data type, name/unit/comment, and either a fixed engineering value or a generator in engineering units: a random range (min, max), or a ramp (mode "ramp" with start, step, min, max and restart: it adds step every interval and returns to start past min or max, or holds when restart is false); the raw value is computed by the inverse of the scaling factor and interpolation, and refused when it does not fit the data type. On apply, the registers of each unit the table names are replaced and the table byte order is applied to the server, as one undo step. Every point is answered accepted or rejected with the reason; only accepted points are applied. dryRun answers the report and changes nothing. The server is named by uuid or port.',
+    'Set up a ModKit server as a simulator of a point table. Each point gets its address (pdu0, one_based or modicon notation), data type, name/unit/comment, and either a fixed engineering value or a generator in engineering units: a random range (min, max), or a ramp (mode "ramp" with start, step, min, max and restart: it adds step every interval and returns to start past min or max, or holds when restart is false); the raw value is computed by the inverse of the scaling factor and interpolation, and refused when it does not fit the data type. On apply, the registers of each unit the table names are replaced and the table byte order is applied to the server, as one undo step. Every point is answered accepted or rejected with the reason; only accepted points are applied. dryRun answers the report and changes nothing. The server is named by uuid or port.',
   inputSchema: {
     ...TARGET_INPUT,
     unitId: UnitIdSchema.optional().describe(
@@ -293,7 +293,7 @@ const serverGetValues = defineTool({
   name: 'server_get_values',
   title: 'Get the values of a server',
   description:
-    "What a Modbux server holds, per unit: every coil and discrete input with its bit, and every input and holding register with its data type, comment, its raw value (decoded in the server's byte order), the 16 bit words a master reads, and its generator where one drives it (a ramp also reports mode, start, step and restart, in raw values). The server is named by uuid or port; unitId narrows it to one unit.",
+    "What a ModKit server holds, per unit: every coil and discrete input with its bit, and every input and holding register with its data type, comment, its raw value (decoded in the server's byte order), the 16 bit words a master reads, and its generator where one drives it (a ramp also reports mode, start, step and restart, in raw values). The server is named by uuid or port; unitId narrows it to one unit.",
   inputSchema: { ...TARGET_INPUT, unitId: UnitIdSchema.optional() },
   annotations: { readOnlyHint: true, openWorldHint: false },
   run: (input, context) =>
@@ -411,14 +411,14 @@ const resolveValue = (
 const SET_REFUSALS = {
   no_register: 'The register was removed before the value arrived',
   generator: 'A generator drives this register now',
-  refused: 'Modbux refused the register'
+  refused: 'ModKit refused the register'
 } as const
 
 const serverSetValues = defineTool({
   name: 'server_set_values',
   title: 'Set values on a server',
   description:
-    "Write engineering values into registers a Modbux server already holds (add them with server_apply_point_table). The address is in pdu0 (default), one_based or modicon notation; the raw value is computed from the register's own data type and the scalingFactor and interpolate given, and refused when it does not fit. A coil or discrete input takes a boolean; a register a generator drives is refused. One undo step. dryRun answers the report and changes nothing.",
+    "Write engineering values into registers a ModKit server already holds (add them with server_apply_point_table). The address is in pdu0 (default), one_based or modicon notation; the raw value is computed from the register's own data type and the scalingFactor and interpolate given, and refused when it does not fit. A coil or discrete input takes a boolean; a register a generator drives is refused. One undo step. dryRun answers the report and changes nothing.",
   inputSchema: {
     ...TARGET_INPUT,
     unitId: UnitIdSchema.optional().describe(
@@ -477,7 +477,7 @@ const serverSetValues = defineTool({
         if (result === 'set') continue
         report.status = 'rejected'
         report.reason =
-          result === undefined ? 'Modbux did not answer for this value' : SET_REFUSALS[result]
+          result === undefined ? 'ModKit did not answer for this value' : SET_REFUSALS[result]
       }
       return toolResult({ applied: true, ...summary() })
     })
