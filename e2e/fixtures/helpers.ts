@@ -26,12 +26,11 @@ export async function selectUnitId(p: Page, unitId: string, fast = false): Promi
   await p.waitForTimeout(t(200, fast))
 }
 
-/** Select a register type in the client RegisterConfig */
+/** Put a register type on screen in the client, by the name on its tab */
 export async function selectRegisterType(p: Page, name: string): Promise<void> {
-  await p.getByTestId('reg-type-select').click()
-  await p.waitForTimeout(200)
-  await p.getByRole('option', { name }).click()
-  await p.waitForTimeout(200)
+  const tab = p.getByTestId(`type-tab-${name.toLowerCase().replace(' ', '_')}`)
+  await tab.click()
+  await expect(tab).toHaveAttribute('aria-selected', 'true')
 }
 
 /**
@@ -304,12 +303,60 @@ export async function addDiscreteInputs(p: Page, address: number, fast = false):
   }
 }
 
-/** Set client address and length, then read */
-export async function readRegisters(p: Page, address: string, length: string): Promise<void> {
-  const addressInput = p.getByTestId('reg-address-input').locator('input')
-  await addressInput.fill(address)
-  const lengthInput = p.getByTestId('reg-length-input').locator('input')
-  await lengthInput.fill(length)
+/** A read group as the dialog takes it, the address in the address base on screen. */
+export interface ReadGroupFields {
+  address: number | string
+  length: number | string
+  name?: string
+  byteOrder?: 'ABCD' | 'CDAB' | 'BADC' | 'DCBA'
+}
+
+/** The rows of the read group list, in order. */
+export const groupRows = (p: Page): Locator => p.locator('[data-testid^="group-row-"]')
+
+/** Add a read group of the type on screen, after the ones there are */
+export async function addReadGroup(
+  p: Page,
+  { address, length, name, byteOrder }: ReadGroupFields
+): Promise<void> {
+  await test.step(`add read group ${address}, ${length} long`, async () => {
+    const before = await groupRows(p).count()
+    await p.getByTestId('group-add-btn').click()
+
+    await p.getByTestId('group-address-input').locator('input').fill(String(address))
+    await p.getByTestId('group-length-input').locator('input').fill(String(length))
+    if (name !== undefined) await p.getByTestId('group-name-input').locator('input').fill(name)
+    if (byteOrder) {
+      await p.getByTestId('group-byte-order-select').click()
+      await p.getByRole('option', { name: byteOrder }).click()
+    }
+
+    await p.getByTestId('group-submit-btn').click()
+    await expect(p.getByTestId('group-submit-btn')).toHaveCount(0)
+    await expect(groupRows(p)).toHaveCount(before + 1)
+  })
+}
+
+/** Leave the type on screen with this one read group. The other types keep theirs. */
+export async function setOnlyReadGroup(
+  p: Page,
+  address: number | string,
+  length: number | string
+): Promise<void> {
+  for (let left = await groupRows(p).count(); left > 0; left--) {
+    await p.getByTestId(`group-delete-${left - 1}`).click()
+    await expect(groupRows(p)).toHaveCount(left - 1)
+  }
+  await addReadGroup(p, { address, length })
+}
+
+/** Read one range of the type on screen, as its only read group */
+export async function readRegisters(
+  p: Page,
+  address: number | string,
+  length: number | string
+): Promise<void> {
+  await setOnlyReadGroup(p, address, length)
   await p.getByTestId('read-btn').click()
   // Wait for at least one row to appear with the requested start address
   await expect(p.locator(`.MuiDataGrid-row[data-id="${address}"]`)).toBeVisible({ timeout: 5000 })
@@ -596,26 +643,6 @@ export const enableAdvancedMode = (p: Page): Promise<void> => setAdvancedMode(p,
 /** Convenience alias for setAdvancedMode(p, false) */
 export const disableAdvancedMode = (p: Page): Promise<void> => setAdvancedMode(p, false)
 
-/** Set readConfiguration toggle to the desired state */
-export async function setReadConfiguration(p: Page, enabled: boolean): Promise<void> {
-  const btn = p.getByTestId('reg-read-config-btn')
-  const isSelected = await btn.evaluate((el) => el.classList.contains('Mui-selected'))
-  if (isSelected !== enabled) {
-    await btn.click()
-  }
-  if (enabled) {
-    await expect(btn).toHaveClass(/Mui-selected/)
-  } else {
-    await expect(btn).not.toHaveClass(/Mui-selected/)
-  }
-}
-
-/** Convenience alias for setReadConfiguration(p, true) */
-export const enableReadConfiguration = (p: Page): Promise<void> => setReadConfiguration(p, true)
-
-/** Convenience alias for setReadConfiguration(p, false) */
-export const disableReadConfiguration = (p: Page): Promise<void> => setReadConfiguration(p, false)
-
 /** Set RAW toggle button to the desired state */
 export async function setClientRawMode(p: Page, enabled: boolean): Promise<void> {
   const rawBtn = p.getByTestId('raw-btn')
@@ -680,13 +707,6 @@ export type Endian = 'be' | 'le' | 'badc' | 'dcba'
 /** Set server endianness (must be on the server view) */
 export async function setServerEndianness(p: Page, endian: Endian): Promise<void> {
   const btn = p.getByTestId(`server-endian-${endian}-btn`)
-  await btn.click()
-  await expect(btn).toHaveClass(/Mui-selected/)
-}
-
-/** Set client endianness (must be on the client view) */
-export async function setClientEndianness(p: Page, endian: Endian): Promise<void> {
-  const btn = p.getByTestId(`endian-${endian}-btn`)
   await btn.click()
   await expect(btn).toHaveClass(/Mui-selected/)
 }
@@ -819,10 +839,7 @@ export async function clearRegisterType(
 /** Load dummy data at a specific address range (must be disconnected) */
 export async function loadDummyData(p: Page, address: string, length: string): Promise<void> {
   await test.step(`load dummy data @ ${address} (len ${length})`, async () => {
-    const addressInput = p.getByTestId('reg-address-input').locator('input')
-    await addressInput.fill(address)
-    const lengthInput = p.getByTestId('reg-length-input').locator('input')
-    await lengthInput.fill(length)
+    await setOnlyReadGroup(p, address, length)
 
     await p.getByTestId('menu-btn').click()
     const dummyBtn = p.getByTestId('load-dummy-data-btn')

@@ -5,8 +5,6 @@ import {
   connectClient,
   disconnectClient,
   enableAdvancedMode,
-  enableReadConfiguration,
-  disableReadConfiguration,
   cleanServerState,
   clearData,
   loadServerConfig,
@@ -52,7 +50,6 @@ test.describe.serial('Read configuration survives the split out server window', 
 
   test('connected, read configuration fills every configured register', async ({ mainPage }) => {
     await connectClient(mainPage, '127.0.0.1', '502', '0')
-    await enableReadConfiguration(mainPage)
     await mainPage.getByTestId('read-btn').click()
 
     await expectCell(mainPage, 0, 'word_uint16', '1')
@@ -76,7 +73,6 @@ test.describe.serial('Read configuration survives the split out server window', 
   })
 
   test('cleanup', async ({ mainPage }) => {
-    await disableReadConfiguration(mainPage)
     await disconnectClient(mainPage)
   })
 })

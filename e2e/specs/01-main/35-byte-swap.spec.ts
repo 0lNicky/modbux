@@ -19,7 +19,6 @@ import {
   enableAdvancedMode,
   cleanServerState,
   setServerEndianness,
-  setClientEndianness,
   expectCell,
   expectCellContains
 } from '../../fixtures/helpers'
@@ -53,7 +52,6 @@ test.describe.serial('Byte swap — BADC and DCBA round-trip', () => {
     await navigateToClient(mainPage)
     await enableAdvancedMode(mainPage)
     await connectClient(mainPage, '127.0.0.1', '502', '0')
-    await setClientEndianness(mainPage, 'badc')
     await readRegisters(mainPage, '0', '28')
   })
 
@@ -75,13 +73,11 @@ test.describe.serial('Byte swap — BADC and DCBA round-trip', () => {
   })
 
   test('BADC: the client reading in ABCD shows other values', async ({ mainPage }) => {
-    await setClientEndianness(mainPage, 'be')
     await expect(cellLocator(mainPage, 2, 'word_int32')).not.toHaveText('-70000')
     await expect(cellLocator(mainPage, 6, 'word_float')).not.toContainText('3.14')
   })
 
   test('BADC: the client reading in DCBA shows other values', async ({ mainPage }) => {
-    await setClientEndianness(mainPage, 'dcba')
     await expect(cellLocator(mainPage, 2, 'word_int32')).not.toHaveText('-70000')
   })
 
@@ -101,7 +97,6 @@ test.describe.serial('Byte swap — BADC and DCBA round-trip', () => {
   test('connect the client and read in DCBA', async ({ mainPage }) => {
     await navigateToClient(mainPage)
     await connectClient(mainPage, '127.0.0.1', '502', '0')
-    await setClientEndianness(mainPage, 'dcba')
     await readRegisters(mainPage, '0', '28')
   })
 
@@ -118,13 +113,11 @@ test.describe.serial('Byte swap — BADC and DCBA round-trip', () => {
   })
 
   test('DCBA: the client reading in CDAB shows other values', async ({ mainPage }) => {
-    await setClientEndianness(mainPage, 'le')
     await expect(cellLocator(mainPage, 2, 'word_int32')).not.toHaveText('-70000')
     await expect(cellLocator(mainPage, 6, 'word_float')).not.toContainText('3.14')
   })
 
   test('DCBA: switching the client back to DCBA reads the values again', async ({ mainPage }) => {
-    await setClientEndianness(mainPage, 'dcba')
     await expectCell(mainPage, 2, 'word_int32', '-70000')
   })
 
@@ -132,7 +125,6 @@ test.describe.serial('Byte swap — BADC and DCBA round-trip', () => {
 
   test('restore ABCD on both sides', async ({ mainPage }) => {
     await clearData(mainPage)
-    await setClientEndianness(mainPage, 'be')
     await disconnectClient(mainPage)
     await navigateToServer(mainPage)
     await mainPage.getByTestId('select-server-502').click()

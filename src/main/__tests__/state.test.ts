@@ -5,7 +5,8 @@ import {
   defaultConnectionConfig,
   defaultRegisterConfig,
   emptyReadGroups,
-  emptyRegisterMapping
+  emptyRegisterMapping,
+  type ReadGroups
 } from '@shared'
 
 describe('withoutUndefined', () => {
@@ -202,8 +203,7 @@ describe('AppState', () => {
 
   describe('the read generation', () => {
     it.each<[string, (state: AppState) => void]>([
-      ['the unit id', (held): void => held.updateConnectionConfig({ unitId: 3 })],
-      ['the read groups', (held): void => held.setReadGroups(emptyReadGroups())]
+      ['the unit id', (held): void => held.updateConnectionConfig({ unitId: 3 })]
     ])('moves with %s', (_what, change) => {
       const before = state.readGeneration
       change(state)
@@ -218,6 +218,44 @@ describe('AppState', () => {
       const before = state.readGeneration
       change(state)
       expect(state.readGeneration).toBe(before)
+    })
+  })
+
+  describe('the read generation and the read groups', () => {
+    const held = { id: 'a', name: 'Meter', address: 5, length: 2, byteOrder: 'ABCD' as const }
+    const other = { ...held, id: 'b' }
+
+    beforeEach(() => {
+      state.setReadGroups({ ...emptyReadGroups(), holding_registers: [held] })
+    })
+
+    it.each<[string, Partial<ReadGroups>]>([
+      ['an address', { holding_registers: [{ ...held, address: 6 }] }],
+      ['a length', { holding_registers: [{ ...held, length: 1 }] }],
+      ['a byte order', { holding_registers: [{ ...held, byteOrder: 'CDAB' }] }],
+      ['a group that is added', { holding_registers: [held, other] }],
+      ['a group that is removed', {}],
+      ['a group that takes the place of another', { holding_registers: [other] }],
+      ['a group that goes to another type', { input_registers: [held] }]
+    ])('moves with %s', (_what, groups) => {
+      const before = state.readGeneration
+
+      state.setReadGroups({ ...emptyReadGroups(), ...groups })
+
+      expect(state.readGeneration).toBe(before + 1)
+    })
+
+    it.each<[string, Partial<ReadGroups>]>([
+      ['a name', { holding_registers: [{ ...held, name: 'Pump' }] }],
+      ['a group that is hidden', { holding_registers: [{ ...held, hidden: true }] }],
+      ['the groups it holds already', { holding_registers: [{ ...held }] }]
+    ])('stays with %s', (_what, groups) => {
+      const before = state.readGeneration
+
+      state.setReadGroups({ ...emptyReadGroups(), ...groups })
+
+      expect(state.readGeneration).toBe(before)
+      expect(state.readGroups).toEqual({ ...emptyReadGroups(), ...groups })
     })
   })
 

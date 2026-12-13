@@ -4,8 +4,6 @@ import {
   connectClient,
   disconnectClient,
   enableAdvancedMode,
-  enableReadConfiguration,
-  disableReadConfiguration,
   cleanServerState,
   loadServerConfig,
   loadClientConfig,
@@ -43,7 +41,6 @@ test.describe.serial('Large Config (>100 registers) with readConfiguration', () 
 
   test('connect and enable readConfiguration', async ({ mainPage }) => {
     await connectClient(mainPage, '127.0.0.1', '502', '0')
-    await enableReadConfiguration(mainPage)
   })
 
   // ─── Read all configured registers ──────────────────────────────
@@ -130,7 +127,6 @@ test.describe.serial('Large Config (>100 registers) with readConfiguration', () 
   // ─── Cleanup ────────────────────────────────────────────────────
 
   test('cleanup', async ({ mainPage }) => {
-    await disableReadConfiguration(mainPage)
     await disconnectClient(mainPage)
   })
 })

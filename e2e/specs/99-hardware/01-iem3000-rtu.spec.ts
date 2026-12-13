@@ -16,8 +16,6 @@ import {
   loadClientConfig,
   disconnectClient,
   enableAdvancedMode,
-  enableReadConfiguration,
-  disableReadConfiguration,
   scrollCell,
   expectCellContains,
   clearData
@@ -84,7 +82,6 @@ test.describe.serial('Hardware — iEM3000 RTU (Arduino emulator)', () => {
   test('read all configured registers via read-config', async ({ mainPage }) => {
     test.setTimeout(30_000)
 
-    await enableReadConfiguration(mainPage)
     // The toggle reports Mui-selected before the app can serve a read, and a
     // read fired inside that window is dropped. Measured: 10ms is too early,
     // 100ms is enough.
@@ -185,8 +182,6 @@ test.describe.serial('Hardware — iEM3000 RTU (Arduino emulator)', () => {
   test('read with illegal address shows error for 3109', async ({ mainPage }) => {
     test.setTimeout(30_000)
 
-    // Re-enable readConfiguration (loadClientConfig resets it to false)
-    await enableReadConfiguration(mainPage)
     await mainPage.waitForTimeout(READ_SETTLE_MS)
 
     // Trigger read, then wait for the error to land instead of a fixed 10s.
@@ -206,10 +201,6 @@ test.describe.serial('Hardware — iEM3000 RTU (Arduino emulator)', () => {
   })
 
   // ─── Cleanup ───────────────────────────────────────────────────────
-
-  test('disable read-config mode', async ({ mainPage }) => {
-    await disableReadConfiguration(mainPage)
-  })
 
   test('disconnect from Arduino', async ({ mainPage }) => {
     await disconnectClient(mainPage)

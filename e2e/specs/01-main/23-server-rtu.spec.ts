@@ -10,8 +10,6 @@ import {
   connectClientRTU,
   disconnectClient,
   enableAdvancedMode,
-  enableReadConfiguration,
-  disableReadConfiguration,
   readRegisters,
   cell,
   expandAllServerPanels,
@@ -441,7 +439,6 @@ test.describe.serial('Server RTU — round-trip via socat', () => {
     test.setTimeout(30_000)
 
     await loadClientConfig(mainPage, CLIENT_CONFIG)
-    await enableReadConfiguration(mainPage)
 
     // Trigger a read
     await mainPage.getByTestId('read-btn').click()
@@ -456,8 +453,6 @@ test.describe.serial('Server RTU — round-trip via socat', () => {
 
     // Spot-check: active adjustment = 990
     await expectCell(mainPage, 40428, 'word_uint16', '990')
-
-    await disableReadConfiguration(mainPage)
   })
 
   // ─── Cleanup ───────────────────────────────────────────────────────

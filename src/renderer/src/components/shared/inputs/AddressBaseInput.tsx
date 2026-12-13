@@ -1,10 +1,9 @@
 import { InputBaseComponentProps } from '@mui/material/InputBase'
 import TextField from '@mui/material/TextField'
-import ToggleButton from '@mui/material/ToggleButton'
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import { useClientZustand } from '@renderer/context/client.zustand'
 import { MaskSetFn } from '@renderer/context/client.zustand.types'
 import { ElementType, useCallback } from 'react'
+import AddressBaseToggle from './AddressBaseToggle'
 import { maskInputProps } from './types'
 import UIntInput from './UintInput'
 import { meme } from './meme'
@@ -20,12 +19,6 @@ interface AddressBaseInputProps {
 const AddressBaseInput = meme(
   ({ disabled, address, setAddress, testId, baseTestId }: AddressBaseInputProps): JSX.Element => {
     const addressBase = useClientZustand((z) => z.registerConfig.addressBase)
-
-    const handleBaseChange = useCallback((_event: unknown, value: '0' | '1' | null): void => {
-      if (value === null) return
-      const clientZustand = useClientZustand.getState()
-      clientZustand.setAddressBase(value)
-    }, [])
 
     const base = Number(addressBase)
     const displayValue = String(address + base)
@@ -48,31 +41,7 @@ const AddressBaseInput = meme(
           input: {
             inputComponent: UIntInput as unknown as ElementType<InputBaseComponentProps, 'input'>,
             inputProps: maskInputProps({ set: handleSetAddress, max: 65535 + base }),
-            endAdornment: (
-              <ToggleButtonGroup
-                disabled={disabled}
-                size="small"
-                exclusive
-                color="primary"
-                value={addressBase}
-                onChange={handleBaseChange}
-              >
-                <ToggleButton
-                  value={'0'}
-                  data-testid={`${baseTestId}-0-btn`}
-                  aria-label="Address base 0"
-                >
-                  0
-                </ToggleButton>
-                <ToggleButton
-                  value={'1'}
-                  data-testid={`${baseTestId}-1-btn`}
-                  aria-label="Address base 1"
-                >
-                  1
-                </ToggleButton>
-              </ToggleButtonGroup>
-            )
+            endAdornment: <AddressBaseToggle disabled={disabled} baseTestId={baseTestId} />
           }
         }}
       />

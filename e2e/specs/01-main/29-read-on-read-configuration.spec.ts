@@ -4,8 +4,6 @@ import {
   connectClient,
   disconnectClient,
   enableAdvancedMode,
-  enableReadConfiguration,
-  disableReadConfiguration,
   cleanServerState,
   loadServerConfig,
   loadClientConfig,
@@ -43,10 +41,8 @@ test.describe.serial('Read configuration shows the mapping, and Read fills it', 
   })
 
   test('disconnected, it shows the mapping and no value', async ({ mainPage }) => {
-    await enableReadConfiguration(mainPage)
     await expectCell(mainPage, 0, 'comment', 'reg-000')
     await expectCell(mainPage, 0, 'word_uint16', '0')
-    await disableReadConfiguration(mainPage)
   })
 
   // The switch reads nothing: a read it fired could land after it went back.
@@ -54,7 +50,6 @@ test.describe.serial('Read configuration shows the mapping, and Read fills it', 
   // Read brings the values.
   test('connected, the switch reads nothing and Read brings the values', async ({ mainPage }) => {
     await connectClient(mainPage, '127.0.0.1', '502', '0')
-    await enableReadConfiguration(mainPage)
     await expectCell(mainPage, 0, 'comment', 'reg-000')
     await mainPage.waitForTimeout(1000)
     expect(await cell(mainPage, 0, 'word_uint16')).toBe('0')
@@ -66,7 +61,6 @@ test.describe.serial('Read configuration shows the mapping, and Read fills it', 
   })
 
   test('cleanup', async ({ mainPage }) => {
-    await disableReadConfiguration(mainPage)
     await disconnectClient(mainPage)
   })
 })

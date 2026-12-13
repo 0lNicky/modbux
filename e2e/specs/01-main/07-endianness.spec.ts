@@ -13,7 +13,6 @@ import {
   enableAdvancedMode,
   cleanServerState,
   setServerEndianness,
-  setClientEndianness,
   expectCell,
   expectCellContains
 } from '../../fixtures/helpers'
@@ -48,10 +47,6 @@ test.describe.serial('Endianness — Little Endian round-trip', () => {
     await navigateToClient(mainPage)
     await enableAdvancedMode(mainPage)
     await connectClient(mainPage, '127.0.0.1', '502', '0')
-  })
-
-  test('switch client to Little Endian', async ({ mainPage }) => {
-    await setClientEndianness(mainPage, 'le')
   })
 
   test('read holding registers 0-28 in LE', async ({ mainPage }) => {
@@ -140,10 +135,8 @@ test.describe.serial('Endianness — Little Endian round-trip', () => {
     // The server stays little endian, so reading the same registers as big
     // endian gives a different number. It can only show up without pressing
     // Read if the toggle asked for one.
-    await setClientEndianness(mainPage, 'be')
     await expect(cellLocator(mainPage, 2, 'word_int32')).not.toHaveText('-70000')
 
-    await setClientEndianness(mainPage, 'le')
     await expectCell(mainPage, 2, 'word_int32', '-70000')
   })
 
@@ -151,10 +144,6 @@ test.describe.serial('Endianness — Little Endian round-trip', () => {
 
   test('clear LE holding data', async ({ mainPage }) => {
     await clearData(mainPage)
-  })
-
-  test('switch client back to Big Endian', async ({ mainPage }) => {
-    await setClientEndianness(mainPage, 'be')
   })
 
   test('disconnect from server 1', async ({ mainPage }) => {

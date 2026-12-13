@@ -10,8 +10,6 @@ import {
   selectRegisterType,
   enableAdvancedMode,
   disableAdvancedMode,
-  enableReadConfiguration,
-  disableReadConfiguration,
   cleanServerState,
   loadServerConfig,
   loadDummyData,
@@ -242,8 +240,6 @@ test.describe.serial('Huawei Smart Logger — JSON server + manual client config
     // from readConfiguration.
     await expect(mainPage.getByTestId('clear-data-btn')).toBeDisabled()
 
-    await enableReadConfiguration(mainPage)
-
     await mainPage.getByTestId('read-btn').click()
     await mainPage.waitForTimeout(5000)
 
@@ -275,10 +271,6 @@ test.describe.serial('Huawei Smart Logger — JSON server + manual client config
     expect((await scrollCell(mainPage, 40000, 'hex')).length).toBeGreaterThan(0)
     expect((await scrollCell(mainPage, 40700, 'hex')).length).toBeGreaterThan(0)
     expect((await scrollCell(mainPage, 65534, 'hex')).length).toBeGreaterThan(0)
-  })
-
-  test('disable read configuration mode', async ({ mainPage }) => {
-    await disableReadConfiguration(mainPage)
   })
 
   // ─── Range reads with value verification ───────────────────────

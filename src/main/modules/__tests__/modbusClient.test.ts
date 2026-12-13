@@ -1953,6 +1953,30 @@ describe('ModbusClient', () => {
       expect(client.groupStatuses).toEqual({})
     })
 
+    it('finishes the round when a group is renamed and another hidden during it', async () => {
+      await connectClient()
+      holding(...three)
+      const answer = gateEachRead()
+
+      const read = client.read()
+      holding(
+        { ...aGroup('a', 0, 1), name: 'Meter' },
+        { ...aGroup('b', 10, 1), hidden: true },
+        aGroup('c', 20, 1)
+      )
+      await answer(0)
+      await answer(1)
+      await answer(2)
+
+      expect(await read).toMatchObject({ read: true })
+      expect(outcomes()).toEqual([
+        ['a', 'ok'],
+        ['b', 'ok'],
+        ['c', 'ok']
+      ])
+      expect(Object.keys(client.groupStatuses)).toEqual(['a', 'b', 'c'])
+    })
+
     // Review focus 3
     describe('without any group', () => {
       it('reads nothing, says why and stays free', async () => {

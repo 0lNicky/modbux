@@ -173,7 +173,7 @@ const setRegisterConfigField = async <Key extends keyof ClientRegisterConfigFiel
  * Every edit goes through here. Main's schema refuses a type over the limit
  * too, and all it can say is that the request was invalid, so the limit is
  * asked first and named. An edit that leaves the groups as they are is not
- * sent, because main drops the read that is out when groups arrive.
+ * sent, and is no step to undo.
  */
 const editReadGroups = async (
   get: () => ClientZustand,

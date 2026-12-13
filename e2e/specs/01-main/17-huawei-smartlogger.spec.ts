@@ -10,8 +10,6 @@ import {
   selectRegisterType,
   enableAdvancedMode,
   disableAdvancedMode,
-  enableReadConfiguration,
-  disableReadConfiguration,
   cleanServerState,
   setupServerConfig,
   setServerPanelCollapsed,
@@ -190,7 +188,6 @@ test.describe.serial('Huawei Smart Logger — comprehensive integration test', (
   })
 
   test('enable readConfiguration — shows all configured registers', async ({ mainPage }) => {
-    await enableReadConfiguration(mainPage)
     await mainPage.waitForTimeout(500)
 
     // DataGrid virtualizes rows — only visible ones are in DOM
@@ -240,10 +237,6 @@ test.describe.serial('Huawei Smart Logger — comprehensive integration test', (
     await expectCellContains(mainPage, 40429, 'comment', 'Power Factor')
   })
 
-  test('disable readConfiguration after config view', async ({ mainPage }) => {
-    await disableReadConfiguration(mainPage)
-  })
-
   // ─── Read Configuration mode ──────────────────────────────────────
 
   test('re-enable advanced mode for read config tests', async ({ mainPage }) => {
@@ -257,7 +250,6 @@ test.describe.serial('Huawei Smart Logger — comprehensive integration test', (
 
   test('read configuration reads only configured registers', async ({ mainPage }) => {
     // Enable read configuration mode (grid is already empty from previous disable)
-    await enableReadConfiguration(mainPage)
 
     // Trigger a read — should read configured registers
     await mainPage.getByTestId('read-btn').click()
@@ -286,10 +278,6 @@ test.describe.serial('Huawei Smart Logger — comprehensive integration test', (
     const dcVal = Number(dc)
     expect(dcVal).toBeGreaterThanOrEqual(500)
     expect(dcVal).toBeLessThanOrEqual(520)
-  })
-
-  test('disable read configuration mode', async ({ mainPage }) => {
-    await disableReadConfiguration(mainPage)
   })
 
   // ─── Disconnect and dummy data ─────────────────────────────────────

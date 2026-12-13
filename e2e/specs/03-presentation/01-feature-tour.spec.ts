@@ -28,8 +28,6 @@ import {
   selectRegisterType,
   selectUnitId,
   selectDataType,
-  enableReadConfiguration,
-  disableReadConfiguration,
   writeRegister,
   cell,
   disableClientRawMode,
@@ -609,7 +607,6 @@ test.describe.serial('Act III — Going Live', () => {
   })
 
   test('scene 20 — read configuration mode', async ({ mainPage }) => {
-    await enableReadConfiguration(mainPage)
     await mainPage.getByTestId('read-btn').click()
     await expect(async () => {
       const val = await cell(mainPage, 0, 'value')
@@ -743,7 +740,6 @@ test.describe.serial('Act III — Going Live', () => {
   })
 
   test('scene 23 — reading coils', async ({ mainPage }) => {
-    await disableReadConfiguration(mainPage)
     await selectRegisterType(mainPage, 'Coils')
     await readRegisters(mainPage, '0', '8')
     await beat(mainPage)
@@ -865,7 +861,6 @@ test.describe.serial('Act IV — Interaction', () => {
   test('scene 27 — live polling', async ({ mainPage }) => {
     await clearData(mainPage)
     await loadClientConfig(mainPage, CLIENT_CONFIG)
-    await enableReadConfiguration(mainPage)
     await beat(mainPage, 500)
 
     const initialPower = await cell(mainPage, 2, 'value')
@@ -891,7 +886,6 @@ test.describe.serial('Act IV — Interaction', () => {
 
   test('scene 28 — transaction log', async ({ mainPage }) => {
     // Switch to raw data view (not read configuration)
-    await disableReadConfiguration(mainPage)
     await readRegisters(mainPage, '0', '23')
     await beat(mainPage, 500)
 
@@ -1020,7 +1014,6 @@ test.describe.serial('Act V — Side by Side', () => {
     await connectClient(mainPage, '127.0.0.1', '502', '0')
     await selectRegisterType(mainPage, 'Holding Registers')
     await loadClientConfig(mainPage, CLIENT_CONFIG)
-    await enableReadConfiguration(mainPage)
     await mainPage.getByTestId('read-btn').click()
     await expect(async () => {
       const val = await cell(mainPage, 0, 'value')

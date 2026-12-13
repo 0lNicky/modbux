@@ -14,8 +14,6 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import { resolve } from 'path'
 import {
   enableAdvancedMode,
-  enableReadConfiguration,
-  disableReadConfiguration,
   loadClientConfig,
   scrollCell,
   expectCellContains
@@ -67,9 +65,6 @@ async function connectAndRead(): Promise<void> {
   // Wait for Arduino DTR reset
   await page.waitForTimeout(2000)
 
-  // Enable read-config and read
-  await enableReadConfiguration(page)
-
   await page.getByTestId('read-btn').click()
 
   // Wait for a real value, not for rows: the grid keeps its rows from the
@@ -85,9 +80,6 @@ async function verifyPhaseCurrents(): Promise<void> {
 }
 
 async function closeApp(): Promise<void> {
-  // Disable read-config before closing
-  await disableReadConfiguration(page)
-
   // Disconnect
   await page.getByTestId('connect-btn').click()
   await expect(page.getByTestId('connect-btn')).toContainText('Connect', { timeout: 15000 })
@@ -186,9 +178,6 @@ test.describe.serial('Hardware — iEM3000 RTU reconnect after restart', () => {
   })
 
   test('session 3 — disconnect and switch to TCP', async () => {
-    // Disable read-config
-    await disableReadConfiguration(page)
-
     // Disconnect
     await page.getByTestId('connect-btn').click()
     await expect(page.getByTestId('connect-btn')).toContainText('Connect', { timeout: 15000 })

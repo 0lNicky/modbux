@@ -7,8 +7,6 @@ import {
   readRegisters,
   selectRegisterType,
   enableAdvancedMode,
-  enableReadConfiguration,
-  disableReadConfiguration,
   cleanServerState,
   loadServerConfig,
   cell,
@@ -322,13 +320,7 @@ test.describe.serial('Client toolbar — display options and utilities', () => {
       await expect(mainPage.getByTestId('reg-read-config-btn')).toBeEnabled()
     })
 
-    test(`[${regType}] read config: toggle on and off`, async ({ mainPage }) => {
-      await enableReadConfiguration(mainPage)
-      await disableReadConfiguration(mainPage)
-    })
-
     test(`[${regType}] read config: remove data type → button disabled`, async ({ mainPage }) => {
-      await enableReadConfiguration(mainPage)
       const btn = mainPage.getByTestId('reg-read-config-btn')
 
       const row = mainPage.locator('.MuiDataGrid-row').first()
@@ -507,7 +499,6 @@ test.describe.serial('Client toolbar — display options and utilities', () => {
     await mainPage.keyboard.press('Enter')
 
     const rowsBefore = await mainPage.locator('.MuiDataGrid-row').count()
-    await enableReadConfiguration(mainPage)
 
     const configuredRows = await mainPage.locator('.MuiDataGrid-row').count()
     expect(configuredRows).toBeGreaterThan(0)
@@ -527,8 +518,6 @@ test.describe.serial('Client toolbar — display options and utilities', () => {
     // And with no filter of the user's to clear, no button either.
     await expect(mainPage.getByTestId('clear-filters-btn')).not.toBeVisible()
     await expect(mainPage.locator('.MuiDataGrid-row')).toHaveCount(configuredRows)
-
-    await disableReadConfiguration(mainPage)
   })
 
   // ─── Time settings ──────────────────────────────────────────────────

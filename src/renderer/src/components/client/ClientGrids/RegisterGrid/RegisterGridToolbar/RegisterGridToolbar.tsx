@@ -2,7 +2,7 @@ import Box from '@mui/material/Box'
 import { meme } from '@renderer/components/shared/inputs/meme'
 import PollButton from './PollButton'
 import ReadButton from './ReadButton'
-import ToggleEndianButton from './ToggleEndianButton'
+import AddressBaseToggle from '@renderer/components/shared/inputs/AddressBaseToggle'
 import TimeSettings from './TimeSettings'
 import LoadButton from './LoadButton'
 import SaveButton from './SaveButton'
@@ -71,7 +71,7 @@ const RegisterGridToolbar = meme(() => {
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
         <PollButton />
         <ReadButton />
-        <ToggleEndianButton />
+        <AddressBaseToggle baseTestId="reg-base" />
         <TimeSettings />
         <RawButton />
         <ClearFiltersButton />

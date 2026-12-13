@@ -26,7 +26,8 @@ import {
 
 type AddressBase = RegisterConfig['addressBase']
 
-const TYPE_NAMES: Record<RegisterType, string> = {
+/** What a register type is called on screen and in a group's name. */
+export const REGISTER_TYPE_NAMES: Record<RegisterType, string> = {
   coils: 'Coils',
   discrete_inputs: 'Discrete Inputs',
   input_registers: 'Input Registers',
@@ -42,7 +43,7 @@ export const readGroupName = (
 ): string => {
   const first = address + Number(addressBase)
   const range = length > 1 ? `${first}–${first + length - 1}` : `${first}`
-  return `${TYPE_NAMES[type]} ${range}`
+  return `${REGISTER_TYPE_NAMES[type]} ${range}`
 }
 
 /** Why one read cannot ask for this range, or undefined when it can. */
@@ -58,7 +59,7 @@ export const readGroupProblem = (
   if (length < 1) return 'The length has to be at least 1'
 
   const most = maxReadQuantity([type])
-  if (length > most) return `One read of ${TYPE_NAMES[type]} takes at most ${most}`
+  if (length > most) return `One read of ${REGISTER_TYPE_NAMES[type]} takes at most ${most}`
   if (length > registersFrom(address)) return 'The range runs past the last Modbus address'
   return undefined
 }

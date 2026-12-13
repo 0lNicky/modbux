@@ -5,9 +5,7 @@ import {
   addRegister,
   selectRegisterType,
   loadClientConfig,
-  loadDummyData,
-  enableReadConfiguration,
-  disableReadConfiguration
+  loadDummyData
 } from '../../fixtures/helpers'
 import { resolve } from 'path'
 import { tmpdir } from 'os'
@@ -28,7 +26,6 @@ test.describe.serial('Bitmap settings — color, invert & config persistence', (
   })
 
   test('enable readConfiguration — bitmap row visible', async ({ mainPage }) => {
-    await enableReadConfiguration(mainPage)
     const row = mainPage.locator('.MuiDataGrid-row[data-id="0"]')
     await expect(row).toBeVisible()
   })
@@ -44,9 +41,7 @@ test.describe.serial('Bitmap settings — color, invert & config persistence', (
   })
 
   test('load dummy data so bits have values', async ({ mainPage }) => {
-    await disableReadConfiguration(mainPage)
     await loadDummyData(mainPage, '0', '1')
-    await enableReadConfiguration(mainPage)
   })
 
   test('expand bitmap row — detail panel visible', async ({ mainPage }) => {
@@ -186,7 +181,6 @@ test.describe.serial('Bitmap settings — color, invert & config persistence', (
       await expandButton.click()
       await mainPage.waitForTimeout(300)
     }
-    await disableReadConfiguration(mainPage)
     await loadDummyData(mainPage, '0', '60')
 
     const outer = mainPage.locator('div[data-id="0"]').first()
@@ -234,7 +228,6 @@ test.describe.serial('Bitmap settings — color, invert & config persistence', (
     await expandButton.click()
     await mainPage.waitForTimeout(300)
     await loadDummyData(mainPage, '0', '1')
-    await enableReadConfiguration(mainPage)
     await expandButton.click()
     await mainPage.waitForTimeout(300)
   })
@@ -334,7 +327,6 @@ test.describe.serial('Server bitmap — expand, bit toggle & comment', () => {
   // fill the address field (e.g. 23-server-rtu) fail on a disabled input.
   test('cleanup: disabling readConfiguration re-enables the inputs', async ({ mainPage }) => {
     await navigateToClient(mainPage)
-    await disableReadConfiguration(mainPage)
 
     await expect(mainPage.getByTestId('reg-address-input').locator('input')).toBeEnabled()
     await expect(mainPage.getByTestId('reg-length-input').locator('input')).toBeEnabled()

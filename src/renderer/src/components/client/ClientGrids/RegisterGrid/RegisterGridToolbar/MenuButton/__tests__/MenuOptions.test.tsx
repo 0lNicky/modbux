@@ -13,9 +13,11 @@ vi.hoisted(() => {
   w.api = new Proxy({}, { get: () => () => Promise.resolve(undefined) })
 })
 
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { userEvent } from '@testing-library/user-event'
 import { useClientZustand } from '@renderer/context/client.zustand'
 import { useDataZustand } from '@renderer/context/data.zustand'
+import { useLayoutZustand } from '@renderer/context/layout.zustand'
 import MenuRegisterOptions from '../MenuRegisterOptions'
 import MenuConnectionOptions from '../MenuConnectionOptions'
 
@@ -137,5 +139,48 @@ describe('MenuConnectionOptions', () => {
     render(<MenuConnectionOptions />)
 
     expect(screen.getByRole('checkbox')).toBeDisabled()
+  })
+})
+
+describe('the seconds until a silent connection is marked', () => {
+  const field = (): HTMLElement =>
+    within(screen.getByTestId('stale-after-input')).getByRole('textbox')
+  const seedProtocol = (protocol: string): void =>
+    seed({
+      connectionConfig: { ...useClientZustand.getState().connectionConfig, protocol }
+    } as never)
+
+  beforeEach(() => useLayoutZustand.setState({ staleAfterSeconds: 10 }))
+
+  it('can be set, while connected too', async () => {
+    seedProtocol('ModbusTcp')
+    useDataZustand.setState({ clientState: { connectState: 'connected' } } as never)
+    render(<MenuConnectionOptions />)
+    expect(field()).toHaveValue('10')
+
+    const user = userEvent.setup()
+    await user.clear(field())
+    await user.type(field(), '25')
+
+    expect(useLayoutZustand.getState().staleAfterSeconds).toBe(25)
+  })
+
+  it('go back to the last number when the field is left empty', async () => {
+    seedProtocol('ModbusTcp')
+    render(<MenuConnectionOptions />)
+
+    const user = userEvent.setup()
+    await user.clear(field())
+    expect(field()).toHaveValue('')
+    await user.tab()
+
+    expect(field()).toHaveValue('10')
+    expect(useLayoutZustand.getState().staleAfterSeconds).toBe(10)
+  })
+
+  it('are not asked on a serial line, which has no indicator', () => {
+    seedProtocol('ModbusRtu')
+    render(<MenuConnectionOptions />)
+    expect(screen.queryByTestId('stale-after-input')).not.toBeInTheDocument()
   })
 })

@@ -1,10 +1,12 @@
 import {
+  changedReadGroupIds,
   ConnectionConfig,
   RegisterConfig,
   DeepPartial,
   defaultConnectionConfig,
   defaultRegisterConfig,
   emptyReadGroups,
+  ReadGroup,
   ReadGroups,
   RegisterMapping
 } from '@shared'
@@ -34,6 +36,15 @@ export const withoutUndefined = <T>(value: T): T => {
   return kept as T
 }
 
+/** What a group's request asks for, and how its answer is decoded. */
+const REQUEST_FIELDS: readonly (keyof ReadGroup)[] = ['address', 'length', 'byteOrder']
+
+/** Whether a read of `after` asks for anything else than a read of `before`. */
+const asksForAnother = (before: ReadGroups, after: ReadGroups): boolean =>
+  changedReadGroupIds(before, after, REQUEST_FIELDS).length > 0 ||
+  // The other way round, which is what names a group that was added.
+  changedReadGroupIds(after, before, REQUEST_FIELDS).length > 0
+
 type ReadGroupsWatcher = (before: ReadGroups, after: ReadGroups) => void
 
 export class AppState {
@@ -53,7 +64,8 @@ export class AppState {
    * A read asks one unit id for the groups this state held when it started.
    * Change either while a request is out and the reply describes the old one, so
    * `_read` takes this number before its first request and drops what comes back
-   * once it has moved.
+   * once it has moved. A new name and hiding a group change no request, so they
+   * leave the number alone.
    */
   get readGeneration(): number {
     return this._readGeneration
@@ -94,7 +106,7 @@ export class AppState {
 
   public setReadGroups(groups: ReadGroups): void {
     const before = this._readGroups
-    this._readGeneration++
+    if (asksForAnother(before, groups)) this._readGeneration++
     this._readGroups = groups
     this._readGroupsWatcher?.(before, groups)
   }
