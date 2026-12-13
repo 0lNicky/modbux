@@ -13,155 +13,19 @@ vi.hoisted(() => {
   w.api = new Proxy({}, { get: () => () => Promise.resolve(undefined) })
 })
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { useClientZustand } from '@renderer/context/client.zustand'
 import { useDataZustand } from '@renderer/context/data.zustand'
-import { defaultClientState, RegisterType } from '@shared'
+import { defaultClientState } from '@shared'
 import RegisterConfig from '../RegisterConfig'
 
-// Read configuration reads the addresses a data type was set on. What the
-// button offers has to be that same set, because a mapping it cannot read
-// leaves the user with an empty grid and two disabled fields.
-
-const seed = (type: RegisterType, mapping: Record<number, object>): void => {
-  useClientZustand.setState({
-    registerConfig: { ...useClientZustand.getState().registerConfig, type },
-    registerMapping: {
-      coils: {},
-      discrete_inputs: {},
-      input_registers: {},
-      holding_registers: {},
-      [type]: mapping
-    }
-  } as never)
-}
-
 // The stub above answers `undefined` to every channel, `get_client_state`
-// included, and `init` writes that answer into the store. The button reads the
-// client state, so it gets one here.
+// included, and `init` writes that answer into the store. The type select reads
+// the client state, so it gets one here.
 beforeEach(() => {
-  useClientZustand.setState({ ready: true, readConfiguration: false } as never)
+  useClientZustand.setState({ ready: true } as never)
   useDataZustand.setState({ clientState: { ...defaultClientState } })
-})
-
-describe('RegisterConfig read configuration', () => {
-  it('offers the button for a mapping that carries a data type', () => {
-    seed('holding_registers', { 0: { dataType: 'int16' } })
-
-    render(<RegisterConfig />)
-
-    expect(screen.getByTestId('reg-read-config-btn')).toBeEnabled()
-  })
-
-  it('refuses a mapping of comments on a bit type', () => {
-    seed('coils', { 0: { comment: 'Inverter ON' }, 1: { comment: 'Grid Relay' } })
-
-    render(<RegisterConfig />)
-
-    expect(screen.getByTestId('reg-read-config-btn')).toBeDisabled()
-  })
-
-  it('refuses a mapping of comments on a register type', () => {
-    seed('holding_registers', { 0: { comment: 'label only' } })
-
-    render(<RegisterConfig />)
-
-    expect(screen.getByTestId('reg-read-config-btn')).toBeDisabled()
-  })
-
-  it('refuses an address whose data type was set back to none', () => {
-    seed('holding_registers', { 0: { dataType: 'none', comment: 'label only' } })
-
-    render(<RegisterConfig />)
-
-    expect(screen.getByTestId('reg-read-config-btn')).toBeDisabled()
-  })
-
-  it('refuses an empty mapping', () => {
-    seed('holding_registers', {})
-
-    render(<RegisterConfig />)
-
-    expect(screen.getByTestId('reg-read-config-btn')).toBeDisabled()
-  })
-
-  // Pressing it asks main for a read, and main refuses one while a read is in
-  // flight. The button says so instead of taking the press.
-  it('refuses while a read is in flight, and offers again after it', () => {
-    seed('holding_registers', { 0: { dataType: 'int16' } })
-    useDataZustand.setState({
-      clientState: { ...defaultClientState, connectState: 'connected', reading: true }
-    })
-
-    const { rerender } = render(<RegisterConfig />)
-    expect(screen.getByTestId('reg-read-config-btn')).toBeDisabled()
-
-    useDataZustand.setState({
-      clientState: { ...defaultClientState, connectState: 'connected', reading: false }
-    })
-    rerender(<RegisterConfig />)
-
-    expect(screen.getByTestId('reg-read-config-btn')).toBeEnabled()
-  })
-
-  // A write holds the client until it has read the register back, and main
-  // refuses a read for that whole stretch.
-  it('refuses while a write is in flight', () => {
-    seed('holding_registers', { 0: { dataType: 'int16' } })
-    useDataZustand.setState({
-      clientState: { ...defaultClientState, connectState: 'connected', writing: true }
-    })
-
-    render(<RegisterConfig />)
-
-    expect(screen.getByTestId('reg-read-config-btn')).toBeDisabled()
-  })
-
-  // Both scans were missing from the question this toggle asked, so a press
-  // there drew the mapping and then dropped the read without a word.
-  it.each(['scanningRegisters', 'scanningUnitIds'] as const)(
-    'refuses while %s owns the client',
-    (flag) => {
-      seed('holding_registers', { 0: { dataType: 'int16' } })
-      useDataZustand.setState({
-        clientState: { ...defaultClientState, connectState: 'connected', [flag]: true }
-      })
-
-      render(<RegisterConfig />)
-
-      expect(screen.getByTestId('reg-read-config-btn')).toBeDisabled()
-    }
-  )
-
-  // A poll is the one owner that fills the grid on its own, and the press that
-  // turns read configuration off asks main for nothing, so neither direction
-  // has anything to wait for.
-  it('offers while a poll runs', () => {
-    seed('holding_registers', { 0: { dataType: 'int16' } })
-    useDataZustand.setState({
-      clientState: { ...defaultClientState, connectState: 'connected', polling: true }
-    })
-
-    render(<RegisterConfig />)
-
-    expect(screen.getByTestId('reg-read-config-btn')).toBeEnabled()
-  })
-
-  // A mapping with nothing to read turns read configuration off. A read in
-  // flight greys the same button and must not, or the grid empties while the
-  // read that is about to fill it is still on the wire.
-  it('leaves read configuration on while a read is in flight', () => {
-    seed('holding_registers', { 0: { dataType: 'int16' } })
-    useClientZustand.setState({ readConfiguration: true } as never)
-    useDataZustand.setState({
-      clientState: { ...defaultClientState, connectState: 'connected', reading: true }
-    })
-
-    render(<RegisterConfig />)
-
-    expect(useClientZustand.getState().readConfiguration).toBe(true)
-  })
 })
 
 // A scan reads the register type once for the chunk size one response carries,
@@ -237,77 +101,5 @@ describe('RegisterConfig length field', () => {
     } as never)
 
     expect(await typeLength('2000')).toBe(36)
-  })
-})
-
-// Turning it on hands main the mapping and then asks it to read out of that
-// mapping, so a refused mapping would read out of the one before it.
-describe('RegisterConfig turning read configuration on', () => {
-  // The stub above is a Proxy with a `get` trap and no keys, so spreading it
-  // answers nothing: every channel it does not name would be gone.
-  const answerWith = (answer: true | undefined): void => {
-    const stubbed = window.api as unknown as Record<string, unknown>
-    const named: Record<string, unknown> = {
-      setRegisterMapping: vi.fn(() => Promise.resolve(answer)),
-      setReadConfiguration: vi.fn(),
-      read: vi.fn()
-    }
-    window.api = new Proxy(
-      {},
-      { get: (_target, method: string) => named[method] ?? stubbed[method] }
-    ) as never
-  }
-
-  it('turns on once main has the mapping', async () => {
-    seed('holding_registers', { 0: { dataType: 'int16' } })
-    answerWith(true)
-
-    render(<RegisterConfig />)
-    fireEvent.click(screen.getByTestId('reg-read-config-btn'))
-
-    await waitFor(() => expect(useClientZustand.getState().readConfiguration).toBe(true))
-  })
-
-  // The store is written after the round trip, so a second press inside it
-  // still reads the toggle as off and would flush, draw and read a second time.
-  it('takes one press while the first is still in flight', async () => {
-    seed('holding_registers', { 0: { dataType: 'int16' } })
-    let take: (answer: true) => void = () => {}
-    const setRegisterMapping = vi.fn(
-      () =>
-        new Promise<true>((resolve) => {
-          take = resolve
-        })
-    )
-    const stubbed = window.api as unknown as Record<string, unknown>
-    const named: Record<string, unknown> = {
-      setRegisterMapping,
-      setReadConfiguration: vi.fn(),
-      read: vi.fn()
-    }
-    window.api = new Proxy(
-      {},
-      { get: (_target, method: string) => named[method] ?? stubbed[method] }
-    ) as never
-
-    render(<RegisterConfig />)
-    fireEvent.click(screen.getByTestId('reg-read-config-btn'))
-    fireEvent.click(screen.getByTestId('reg-read-config-btn'))
-    take(true)
-
-    await waitFor(() => expect(useClientZustand.getState().readConfiguration).toBe(true))
-    expect(setRegisterMapping).toHaveBeenCalledTimes(1)
-  })
-
-  it('stays off when main refuses the mapping', async () => {
-    seed('holding_registers', { 0: { dataType: 'int16' } })
-    answerWith(undefined)
-
-    render(<RegisterConfig />)
-    fireEvent.click(screen.getByTestId('reg-read-config-btn'))
-
-    await waitFor(() => expect(window.api.setRegisterMapping).toHaveBeenCalled())
-    expect(useClientZustand.getState().readConfiguration).toBe(false)
-    expect(window.api.setReadConfiguration).not.toHaveBeenCalled()
   })
 })

@@ -50,22 +50,24 @@ const numberRowAt = (address: number, value: number, time = ''): RegisterData =>
 const shown = (
   registerMap: RegisterMapObject,
   row: RegisterData,
-  groups: AddressGroup[] = [],
+  group?: AddressGroup,
   showRaw = false
-): number | string | undefined => engineeringValue(row, registerMap, groups, showRaw)
+): number | string | undefined => engineeringValue(row, registerMap, group, showRaw)
 
 describe('how much of a string engineeringValue answers', () => {
   // The group is [address, address + length), so four registers hold eight
   // characters and the ninth belongs to whatever was read after them.
   it('stops at the last register of the group', () => {
-    expect(shown({ 0: { dataType: 'utf8' } }, rowAt(0, 'ABCDEFGHIJKL'), [[0, 4]])).toBe('ABCDEFGH')
+    expect(shown({ 0: { dataType: 'utf8' } }, rowAt(0, 'ABCDEFGHIJKL'), [0, 4])).toBe('ABCDEFGH')
   })
 
   it('stops at the next register the mapping gives a type', () => {
     expect(
-      shown({ 0: { dataType: 'utf8' }, 3: { dataType: 'uint16' } }, rowAt(0, 'ABCDEFGHIJKL'), [
+      shown(
+        { 0: { dataType: 'utf8' }, 3: { dataType: 'uint16' } },
+        rowAt(0, 'ABCDEFGHIJKL'),
         [0, 8]
-      ])
+      )
     ).toBe('ABCDEF')
   })
 
@@ -74,22 +76,17 @@ describe('how much of a string engineeringValue answers', () => {
       shown(
         { 0: { dataType: 'utf8' }, 1: { dataType: 'none' }, 2: { dataType: 'uint16' } },
         rowAt(0, 'ABCDEFGH'),
-        [[0, 4]]
+        [0, 4]
       )
     ).toBe('ABCD')
   })
 
   it('counts from the address the string starts at, not from the group', () => {
-    expect(shown({ 2: { dataType: 'utf8' } }, rowAt(2, 'CDEFGHIJKL'), [[0, 6]])).toBe('CDEFGHIJ')
+    expect(shown({ 2: { dataType: 'utf8' } }, rowAt(2, 'CDEFGHIJKL'), [0, 6])).toBe('CDEFGHIJ')
   })
 
-  it('picks the group the address is in, among several', () => {
-    expect(
-      shown({ 10: { dataType: 'utf8' } }, rowAt(10, 'ABCDEFGH'), [
-        [0, 4],
-        [10, 2]
-      ])
-    ).toBe('ABCD')
+  it('starts with a group that starts at the string', () => {
+    expect(shown({ 10: { dataType: 'utf8' } }, rowAt(10, 'ABCDEFGH'), [10, 2])).toBe('ABCD')
   })
 
   it('stops at the length the mapping names, before the next typed register', () => {
@@ -97,13 +94,19 @@ describe('how much of a string engineeringValue answers', () => {
       shown(
         { 0: { dataType: 'utf8', length: 2 }, 10: { dataType: 'uint16' } },
         rowAt(0, 'ABCDxxxxxxxxxxxxxxxx'),
-        [[0, 11]]
+        [0, 11]
       )
     ).toBe('ABCD')
   })
 
-  it('answers nothing for an address outside every group', () => {
-    expect(shown({ 9: { dataType: 'utf8' } }, rowAt(9, 'ABCD'), [[0, 4]])).toBe(undefined)
+  it('answers nothing for an address outside the group, on either side', () => {
+    const registerMap: RegisterMapObject = { 4: { dataType: 'utf8' } }
+    expect(shown(registerMap, rowAt(4, 'ABCD'), [0, 4])).toBe(undefined)
+    expect(shown(registerMap, rowAt(4, 'ABCD'), [5, 4])).toBe(undefined)
+  })
+
+  it('answers nothing for a row no group holds', () => {
+    expect(shown({ 9: { dataType: 'utf8' } }, rowAt(9, 'ABCD'))).toBe(undefined)
   })
 
   // Two bytes per register, whatever characters they make: `中文` is six bytes
@@ -125,7 +128,7 @@ describe('how much of a string engineeringValue answers', () => {
     const shownAt = (address: number): number | string | undefined => {
       const row = rows.find((candidate) => candidate.id === address)
       if (!row) throw new Error(`No row at ${address}`)
-      return engineeringValue(row, registerMap, [[0, 5]], false)
+      return engineeringValue(row, registerMap, [0, 5], false)
     }
 
     it('keeps a multi-byte string to its own registers', () => {
@@ -155,7 +158,7 @@ describe('how much of a string engineeringValue answers', () => {
         return Object.keys(registerMap).map((key) => {
           const row = rows.find((candidate) => candidate.id === Number(key))
           if (!row) throw new Error(`No row at ${key}`)
-          return engineeringValue(row, registerMap, [[0, address]], false)
+          return engineeringValue(row, registerMap, [0, address], false)
         })
       }
 
@@ -188,7 +191,7 @@ describe('how much of a string engineeringValue answers', () => {
       )
       const first = ascii[0]
       if (!first) throw new Error('No row at 0')
-      expect(engineeringValue(first, { 0: { dataType: 'utf8', length: 2 } }, [[0, 4]], false)).toBe(
+      expect(engineeringValue(first, { 0: { dataType: 'utf8', length: 2 } }, [0, 4], false)).toBe(
         'ABCD'
       )
     })
@@ -210,7 +213,7 @@ describe('a row that carries no words', () => {
   })
 
   it('answers nothing for utf8', () => {
-    expect(shown({ 0: { dataType: 'utf8' } }, wordless(0), [[0, 4]])).toBe(undefined)
+    expect(shown({ 0: { dataType: 'utf8' } }, wordless(0), [0, 4])).toBe(undefined)
   })
 })
 
@@ -294,7 +297,7 @@ describe('the number engineeringValue answers', () => {
           }
         },
         numberRowAt(0, 123),
-        [],
+        undefined,
         true
       )
     ).toBe(123)

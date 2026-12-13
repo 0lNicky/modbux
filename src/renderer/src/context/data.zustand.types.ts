@@ -1,12 +1,31 @@
-import { AddressGroup, ClientState, RegisterData, ScanUnitIDResult, Transaction } from '@shared'
+import {
+  ClientState,
+  ConnectionHealth,
+  ReadGroupResult,
+  ReadGroupStatus,
+  RegisterData,
+  ScanUnitIDResult,
+  Transaction
+} from '@shared'
 
 export interface DataZustand {
   // Register data
   registerData: RegisterData[]
   setRegisterData: (data: RegisterData[]) => void
   appendRegisterData: (data: RegisterData[]) => void
-  addressGroups: AddressGroup[]
-  setAddressGroups: (groups: AddressGroup[]) => void
+  /** Empties the grid, and forgets the rows it would be drawn from again. */
+  clearRegisterData: () => void
+
+  // Read groups, by group id
+  groupStatuses: Record<string, ReadGroupStatus>
+  groupRows: Record<string, RegisterData[]>
+  setGroupResult: (result: ReadGroupResult) => void
+  /** Drops what is known about these groups, as if they were never read. */
+  forgetGroups: (ids: readonly string[]) => void
+
+  // Connection health
+  connectionHealth: ConnectionHealth
+  setConnectionHealth: (health: ConnectionHealth) => void
 
   // State
   clientState: ClientState

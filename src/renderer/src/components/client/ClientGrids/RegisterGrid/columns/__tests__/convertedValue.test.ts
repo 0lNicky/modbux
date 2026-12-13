@@ -1,18 +1,27 @@
 import { describe, it, expect, vi } from 'vitest'
-import type { RegisterData, RegisterMapObject } from '@shared'
+import type { ReadGroup, RegisterData, RegisterMapObject } from '@shared'
 
 // ─── Store stub ──────────────────────────────────────────────────────
-// The column reads the address groups the last read was made of, and the real
-// store subscribes to main on import.
+// The column reads the read groups, and the real store subscribes to main on
+// import.
 
-const dataState = { addressGroups: [] as [number, number][] }
+const clientState = {
+  registerConfig: { type: 'holding_registers' },
+  readGroups: { holding_registers: [] as ReadGroup[], input_registers: [] as ReadGroup[] }
+}
 
-vi.mock('@renderer/context/data.zustand', () => ({
-  useDataZustand: Object.assign(
-    (selector: (state: typeof dataState) => unknown) => selector(dataState),
-    { getState: () => dataState }
-  )
+vi.mock('@renderer/context/client.zustand', () => ({
+  useClientZustand: { getState: (): typeof clientState => clientState }
 }))
+
+const aGroup = (address: number, length: number, hidden = false): ReadGroup => ({
+  id: `${address}`,
+  name: '',
+  address,
+  length,
+  hidden,
+  byteOrder: 'ABCD'
+})
 
 import { convertedValueColumn } from '../convertedValue'
 
@@ -77,19 +86,20 @@ const shownValue = (
 
 // The conversion itself is `engineeringValue`, tested in
 // `src/shared/__tests__/engineeringValue.test.ts`. What is left here is what
-// the column adds: the groups it reads out of the data store, and the raw flag
+// the column adds: the group it finds for the row, and the raw flag
 // it passes on.
 describe('what the value column hands the conversion', () => {
   // The group is [address, address + length), so four registers hold eight
   // characters and the ninth belongs to whatever was read after them.
-  it('cuts a string to the group the data store holds', () => {
-    dataState.addressGroups = [[0, 4]]
+  it('cuts a string to the visible group that holds the row', () => {
+    clientState.readGroups.holding_registers = [aGroup(0, 2, true), aGroup(4, 2), aGroup(0, 4)]
 
     expect(shownValue({ 0: { dataType: 'utf8' } }, rowAt(0, 'ABCDEFGHIJKL'))).toBe('ABCDEFGH')
   })
 
-  it('shows nothing for a string when the data store holds no group', () => {
-    dataState.addressGroups = []
+  it('shows nothing for a string no group of the type holds', () => {
+    clientState.readGroups.holding_registers = [aGroup(1, 4)]
+    clientState.readGroups.input_registers = [aGroup(0, 4)]
 
     expect(shownValue({ 0: { dataType: 'utf8' } }, rowAt(0, 'ABCDEFGHIJKL'))).toBe(undefined)
   })

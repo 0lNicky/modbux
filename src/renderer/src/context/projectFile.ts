@@ -8,7 +8,7 @@ import {
 } from '@shared'
 import { v4 } from 'uuid'
 import { useClientZustand } from './client.zustand'
-import { applyClientConfig, clientRefusal, toolbarReadGroups } from './clientConfigFile'
+import { applyClientConfig, clientRefusal } from './clientConfigFile'
 import { useLayoutZustand } from './layout.zustand'
 import { getDefaultSerialConfig } from './server.zustand.helpers'
 import { useServerZustand } from './server.zustand'
@@ -37,7 +37,8 @@ const orderedUuids = (servers: Record<string, unknown>): string[] => {
 
 /** The project file for what the stores hold now, as the text Save project writes. */
 export const exportProject = (): string => {
-  const { name, connectionConfig, registerConfig, registerMapping } = useClientZustand.getState()
+  const { name, connectionConfig, registerConfig, readGroups, registerMapping } =
+    useClientZustand.getState()
   const { servers, selectedUuid, serverMode = 'tcp', serialConfig } = useServerZustand.getState()
   // The layout store reads the version once at startup.
   const modkitVersion = useLayoutZustand.getState().version
@@ -50,7 +51,7 @@ export const exportProject = (): string => {
       name,
       connectionConfig,
       registerConfig,
-      readGroups: toolbarReadGroups(registerConfig),
+      readGroups,
       registerMapping
     },
     servers: uuids.flatMap((uuid) => {

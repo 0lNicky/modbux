@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 //
-// Main reads the register mapping only while read configuration is on, and it
-// reads the copy the renderer last sent it. `setRegisterMapping` sent one per
-// edit; replacing or clearing the whole mapping sent nothing, so main kept
-// grouping its reads out of the mapping the renderer had thrown away.
+// Main holds the copy of the register mapping the renderer last sent it.
+// `setRegisterMapping` sends one per edit, and replacing or clearing the whole
+// mapping has to send one too, or main keeps the mapping the renderer has
+// thrown away.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RegisterMapping } from '@shared'
 import { ApiCall, recordApiCalls, stubRenderer } from './stubRenderer'
@@ -22,8 +22,7 @@ const lastPayload = (method: string): unknown => {
 /**
  * The store, with the calls `init` makes at import time already dropped.
  *
- * `init` turns read configuration off and asks main for the client state, and
- * every test here reads the calls a later action makes.
+ * Every test here reads the calls a later action makes.
  */
 const loadStore = async (): Promise<typeof import('../client.zustand')> => {
   const store = await import('../client.zustand')
@@ -65,18 +64,6 @@ describe('a mapping that replaces the whole of the previous one', () => {
     expect(methods()).toContain('setRegisterMapping')
   })
 
-  it('turns read configuration off first, so no read answers out of the old one', async () => {
-    const { useClientZustand } = await loadStore()
-    useClientZustand.getState().setReadConfiguration(true)
-    calls.length = 0
-
-    await useClientZustand.getState().replaceRegisterMapping(loaded)
-
-    expect(methods()).toEqual(['setReadConfiguration', 'setRegisterMapping'])
-    expect(lastPayload('setReadConfiguration')).toBe(false)
-    expect(useClientZustand.getState().readConfiguration).toBe(false)
-  })
-
   it('is what the store holds', async () => {
     const { useClientZustand } = await loadStore()
 
@@ -100,18 +87,6 @@ describe('a cleared mapping', () => {
       holding_registers: {},
       input_registers: {}
     })
-  })
-
-  it('turns read configuration off first', async () => {
-    const { useClientZustand } = await loadStore()
-    await useClientZustand.getState().replaceRegisterMapping(loaded)
-    useClientZustand.getState().setReadConfiguration(true)
-    calls.length = 0
-
-    await useClientZustand.getState().clearRegisterMapping()
-
-    expect(methods()).toEqual(['setReadConfiguration', 'setRegisterMapping'])
-    expect(useClientZustand.getState().readConfiguration).toBe(false)
   })
 
   it('leaves the store holding four empty records', async () => {
@@ -146,17 +121,5 @@ describe('a single cell edit', () => {
       holding_registers: { 42: { dataType: 'int16' } },
       input_registers: {}
     })
-  })
-
-  it('leaves read configuration where the user put it', async () => {
-    vi.useFakeTimers()
-    const { useClientZustand } = await loadStore()
-    useClientZustand.getState().setRegisterMapping(42, 'dataType', 'int16')
-    useClientZustand.getState().setReadConfiguration(true)
-
-    useClientZustand.getState().setRegisterMapping(43, 'dataType', 'int16')
-    vi.advanceTimersByTime(150)
-
-    expect(useClientZustand.getState().readConfiguration).toBe(true)
   })
 })

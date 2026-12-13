@@ -1,6 +1,7 @@
 import z from 'zod'
 import {
   acceptedPoints,
+  AddressGroup,
   AddressNotationSchema,
   byteOrderFlags,
   byteOrderOf,
@@ -25,9 +26,10 @@ import {
   RegisterType,
   resolveAddress,
   UnitIdSchema,
-  validatePointTable
+  validatePointTable,
+  WriteOutcome
 } from '@shared'
-import type { RawWriteRequest, ReadOutcome, WriteOutcome } from '../../modbusClient'
+import type { RawWriteRequest, ReadOutcome } from '../../modbusClient'
 import { commandFailure } from './commandFailure'
 import { defineTool, McpTool, McpToolContext, toolError, toolResult } from '../registry'
 
@@ -50,7 +52,7 @@ const clientGetConfig = defineTool({
   name: 'client_get_config',
   title: 'Get the client configuration',
   description:
-    'The Modbus client configuration as the ModKit window holds it: connection (protocol, host, port, unit id, serial settings), register config (register type, address, length, address base, byte order), the register mapping per register type (data type, scaling factor, comment, interpolation per PDU address), whether read configuration is on, and the current connect state.',
+    'The Modbus client configuration as the ModKit window holds it: connection (protocol, host, port, unit id, serial settings), register config (register type, address base, default byte order), the register mapping per register type (data type, scaling factor, comment, interpolation per PDU address), and the current connect state.',
   inputSchema: {},
   annotations: { readOnlyHint: true, openWorldHint: false },
   run: async (_input, context) => {
@@ -153,6 +155,7 @@ const clientDisconnect = defineTool({
 const READ_REFUSALS: Record<Extract<ReadOutcome, { read: false }>['reason'], string> = {
   busy: 'The client is busy with another request. Try again once it has finished.',
   not_connected: 'The client is not connected. Call client_connect first.',
+  no_groups: 'The client has no read groups, so there is nothing to read. Add one in ModKit first.',
   superseded:
     'The client configuration changed while the read was on the wire, so its values describe a configuration that is gone. Read again.'
 }
@@ -176,7 +179,7 @@ interface PointRow {
   comment?: string
   /**
    * What the grid's Value column shows: the data type decoded from this word
-   * and the ones after it, in the client's byte order, then scaled. An
+   * and the ones after it, in its group's byte order, then scaled. An
    * unscaled int64 or uint64 is its decimal string, because a double holds
    * integers exactly only up to 2^53.
    */
@@ -201,7 +204,7 @@ const pointRow = (
   type: RegisterType,
   addressBase: number,
   context: McpToolContext,
-  groups: Extract<ReadOutcome, { read: true }>['groups']
+  group: AddressGroup
 ): PointRow => {
   const map = context.appState.registerMapping?.[type] ?? {}
   const mapValue = map[row.id]
@@ -217,7 +220,7 @@ const pointRow = (
   if (mapValue?.scalingFactor !== undefined) point.scalingFactor = mapValue.scalingFactor
   if (mapValue?.comment) point.comment = mapValue.comment
 
-  const value = exactInteger(row, mapValue) ?? engineeringValue(row, map, groups, false)
+  const value = exactInteger(row, mapValue) ?? engineeringValue(row, map, group, false)
   if (value !== undefined) point.value = value
   if (row.error) point.error = row.error
   return point
@@ -278,7 +281,7 @@ const clientReadPoints = defineTool({
   name: 'client_read_points',
   title: 'Read the client points',
   description:
-    'Read once from the connected device and answer every address read, with the raw 16-bit word (or the bit), and for each address the mapping gives a data type: its comment, scaling factor and the engineering value as the ModKit grid shows it. An unscaled int64 or uint64 value is a decimal string, so it keeps every digit. With read configuration on, the mapped addresses are read; otherwise the register type, address and length the client is set to, at most 125 registers or 2000 bits. `unread` names the mapped addresses of the register type that got no row. Compare the words with the expected value to check the byte order and scaling.',
+    'Read once from the connected device and answer every address read, with the raw 16-bit word (or the bit), and for each address the mapping gives a data type: its comment, scaling factor and the engineering value as the ModKit grid shows it. An unscaled int64 or uint64 value is a decimal string, so it keeps every digit. Every read group of every register type is read, and the rows answered are those of the register type the client shows. `unread` names the mapped addresses of the register type that got no row. Compare the words with the expected value to check the byte order and scaling.',
   inputSchema: {},
   annotations: { readOnlyHint: true, openWorldHint: true },
   run: async (_input, context) => {
@@ -292,6 +295,7 @@ const clientReadPoints = defineTool({
     const { registerConfig } = context.appState
     const { type, addressBase } = registerConfig
     const byteOrder = byteOrderOf(registerConfig)
+    const groups = context.appState.readGroups[type]
     const { unitId } = context.appState.connectionConfig
 
     const mark = context.client.transactionMark()
@@ -299,28 +303,35 @@ const clientReadPoints = defineTool({
     if (!outcome.read) return toolError(READ_REFUSALS[outcome.reason])
 
     const base = Number(addressBase)
-    const rows = outcome.data
-      .slice()
-      .sort((a, b) => a.id - b.id)
-      .map((row) => pointRow(row, type, base, context, outcome.groups))
-    const errors = outcome.errors.map(({ group: [address, length], message }) => ({
-      address,
-      length,
-      message
-    }))
+    const ranges = new Map<string, AddressGroup>(
+      groups.map(({ id, address, length }) => [id, [address, length]])
+    )
+    const rows: PointRow[] = []
+    const errors: { address: number; length: number; message: string }[] = []
+    let anyRead = false
+    for (const { groupId, status, rows: read } of outcome.results) {
+      const range = ranges.get(groupId)
+      // A group of another register type, which was read as well.
+      if (!range) continue
+      const [address, length] = range
+      if (status.outcome === 'ok') anyRead = true
+      else errors.push({ address, length, message: status.message ?? status.outcome })
+      rows.push(...read.map((row) => pointRow(row, type, base, context, range)))
+    }
+    rows.sort((a, b) => a.address - b.address)
 
     const answer = {
       unitId,
       registerType: type,
       addressBase: base,
       byteOrder,
-      readConfiguration: context.appState.readConfiguration,
       rows,
       unread: unreadAddresses(context, type, rows),
       errors
     }
-    // Every group failed: nothing was read, and the result says why.
-    if (errors.length > 0 && errors.length === outcome.groups.length) {
+    // Not one group of the type came back, and the result says why. A group
+    // missing from the results is one the connection dropped before.
+    if (groups.length > 0 && !anyRead) {
       return { ...toolResult({ ...answer, ...failedSince(context, mark) }), isError: true }
     }
     return toolResult(answer)
@@ -437,7 +448,7 @@ const clientApplyPointTable = defineTool({
   name: 'client_apply_point_table',
   title: 'Apply a point table to the client',
   description:
-    "Map a device's point table onto the client: each point's address (in pdu0, one_based or modicon notation) is converted to a PDU address and register type, and its data type, scaling factor, interpolation and name/unit/comment become the register mapping. On apply, the mapping is replaced, the read window (register type, address, length) is set to cover the points of the first point's register type, and the table's byte order and unit id are set, as one undo step. Read configuration is switched on for a register type, so client_read_points reads every mapped point of that type. Every point is answered accepted or rejected with the reason; only accepted points are applied. Rejected: unknown data type, address out of range, overlapping points, a byte order that differs from the table's (one configuration has one byte order), a byte swap (BADC, DCBA) on a 16 bit type or utf8, a unit id other than the table's. dryRun answers the report and changes nothing.",
+    "Map a device's point table onto the client: each point's address (in pdu0, one_based or modicon notation) is converted to a PDU address and register type, and its data type, scaling factor, interpolation and name/unit/comment become the register mapping. On apply, the mapping is replaced, the read window (register type, address, length) is set to cover the points of the first point's register type, and the table's byte order and unit id are set, as one undo step. The read groups are left as they are. Every point is answered accepted or rejected with the reason; only accepted points are applied. Rejected: unknown data type, address out of range, overlapping points, a byte order that differs from the table's (one configuration has one byte order), a byte swap (BADC, DCBA) on a 16 bit type or utf8, a unit id other than the table's. dryRun answers the report and changes nothing.",
   inputSchema: {
     points: z.array(PointSchema).min(1).max(10000),
     notation: AddressNotationSchema.default('pdu0').describe(

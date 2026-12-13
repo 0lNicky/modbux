@@ -13,7 +13,6 @@ import { commentColumn } from './comment'
 import { writeActionColumn } from './write'
 import { interpolationColumn } from './interpolation'
 import { groupEndColumn } from './groupEnd'
-import { groupIndexColumn } from './groupIndex'
 import { useLayoutZustand } from '@renderer/context/layout.zustand'
 import { bitmapValueColumn } from './bitmapValueColumn'
 
@@ -28,17 +27,12 @@ const useRegisterGridColumns = (): GridColDef<RegisterData>[] => {
   const advanced = useClientZustand((z) => z.registerConfig.advancedMode)
   const show64Bit = useClientZustand((z) => z.registerConfig.show64BitValues)
 
-  const readConfiguration = useClientZustand((z) => z.readConfiguration)
   const showRaw = useLayoutZustand((z) => z.showClientRawValues)
 
   return useMemo(() => {
     const registers16Bit = isNumberRegister(type)
 
     const columns: GridColDef<RegisterData>[] = [addressColumn(addressBase)]
-
-    if (readConfiguration) {
-      columns.push(groupIndexColumn)
-    }
 
     if (!registers16Bit) {
       columns.push(bitColumn)
@@ -83,7 +77,7 @@ const useRegisterGridColumns = (): GridColDef<RegisterData>[] => {
     }
 
     return columns
-  }, [type, addressBase, advanced, show64Bit, registerMap, showRaw, readConfiguration])
+  }, [type, addressBase, advanced, show64Bit, registerMap, showRaw])
 }
 
 export default useRegisterGridColumns

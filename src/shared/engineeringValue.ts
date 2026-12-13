@@ -67,16 +67,17 @@ export const scaleValue = (
  *
  * `undefined` is "nothing to show": a row that failed, an address the mapping
  * gives no type, a row that carries no words, a word that is not a number, or
- * a utf8 address outside every group the read was made of.
+ * a utf8 address outside the group.
  *
- * `addressGroups` is what the read asked for, because a utf8 string runs to the
- * next typed register or to the end of its group, whichever is first.
+ * `group` is the range the row was read in, because a utf8 string runs to the
+ * next typed register or to the end of its group, whichever is first. A row no
+ * group holds has none.
  * `showRaw` answers the decoded word without the factor or the interpolation.
  */
 export const engineeringValue = (
   row: RegisterData,
   registerMap: RegisterMapObject,
-  addressGroups: readonly AddressGroup[],
+  group: AddressGroup | undefined,
   showRaw: boolean
 ): number | string | undefined => {
   if (row.error) return undefined
@@ -89,7 +90,7 @@ export const engineeringValue = (
   if (dataType === 'utf8') {
     const bytes = row.words?.utf8
     if (!bytes || bytes.length === 0) return undefined
-    return utf8Value(bytes, address, registerMap, addressGroups)
+    return utf8Value(bytes, address, registerMap, group)
   }
 
   // The word is read before it is stringified, because `String(undefined)` is
@@ -124,20 +125,18 @@ const utf8Decoder = new TextDecoder('utf-8')
  * holding `中文` three registers and the `ABCD` after it, and decoding it first
  * and cutting bytes of the result lost the count at every invalid byte.
  *
- * The group is [startAddress, + length), the same half-open range the `find`
- * reads it as, and `<=` took two characters out of whatever was read after it.
+ * The group is [startAddress, + length), and `<=` took two characters out of
+ * whatever was read after it.
  */
 const utf8Value = (
   bytes: Uint8Array,
   address: number,
   registerMap: RegisterMapObject,
-  addressGroups: readonly AddressGroup[]
+  group: AddressGroup | undefined
 ): string | undefined => {
-  const currentGroup = addressGroups.find(
-    ([groupAddress, length]) => address >= groupAddress && address < groupAddress + length
-  )
-  if (!currentGroup) return undefined
-  const [startAddress, length] = currentGroup
+  if (!group) return undefined
+  const [startAddress, length] = group
+  if (address < startAddress || address >= startAddress + length) return undefined
 
   const named = registerMap[address]?.length ?? Infinity
   let count = 1

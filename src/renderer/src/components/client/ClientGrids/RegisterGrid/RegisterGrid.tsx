@@ -4,21 +4,15 @@ import { useClientZustand } from '@renderer/context/client.zustand'
 import { DateTime } from 'luxon'
 import { meme } from '@renderer/components/shared/inputs/meme'
 import { useDataZustand } from '@renderer/context/data.zustand'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect } from 'react'
 import useRegisterGridColumns from './columns'
 import RegisterGridToolbar from './RegisterGridToolbar/RegisterGridToolbar'
 import { useGridApiRef } from '@mui/x-data-grid'
 import { DataGrid } from '@mui/x-data-grid/DataGrid'
 import { GridFooterContainer, GridPagination } from '@mui/x-data-grid/components'
-import {
-  GridFilterModel,
-  GridLogicOperator,
-  GridRowHeightParams,
-  GridRowHeightReturnValue
-} from '@mui/x-data-grid/models'
+import { GridRowHeightParams, GridRowHeightReturnValue } from '@mui/x-data-grid/models'
 import { BITMAP_DATATYPE, RegisterData, scalableDataTypes } from '@shared'
 import { alpha } from '@mui/material/styles'
-import { showMapping } from '@renderer/context/data.zustand'
 import BitMapRow from './BitMapRow'
 import { useBitMapZustand } from '@renderer/context/bitmap.zustand'
 import { COMPACT_ROW_HEIGHT, ROW_HEIGHT } from './rowHeight'
@@ -54,10 +48,6 @@ const RegisterGridContent = meme((): JSX.Element => {
 
   const apiRef = useGridApiRef()
 
-  // When we read all configured registers, we hide the rows with undefined data type
-  // So no empty rows are shown so all rows have a value to display.
-  const readConfiguration = useClientZustand((z) => z.readConfiguration)
-
   // While a scan fills the grid, the rows are there to watch, not to work on:
   // a cell put into edit mode or a column menu opened over data that is still
   // arriving is a fight nobody wins. Scrolling and paging stay.
@@ -89,25 +79,6 @@ const RegisterGridContent = meme((): JSX.Element => {
   useEffect(() => {
     apiRef.current?.resetRowHeights()
   }, [apiRef, expandedBitmap, detailHeight])
-
-  const prevReadConfigRef = useRef(readConfiguration)
-  useEffect(() => {
-    const filterModel: GridFilterModel = {
-      items: [{ id: 1, field: 'dataType', operator: 'not', value: 'none' }],
-      logicOperator: GridLogicOperator.And
-    }
-    if (readConfiguration) {
-      showMapping()
-      apiRef.current?.setFilterModel(filterModel)
-    } else {
-      // Only clear data when transitioning from ON to OFF, not on initial mount
-      if (prevReadConfigRef.current) {
-        useDataZustand.getState().setRegisterData([])
-      }
-      apiRef.current?.setFilterModel({ items: [] })
-    }
-    prevReadConfigRef.current = readConfiguration
-  }, [apiRef, readConfiguration])
 
   const handleRowUpdate = useCallback(
     (newRow: RegisterData, oldRow: RegisterData): RegisterData => {
@@ -148,12 +119,6 @@ const RegisterGridContent = meme((): JSX.Element => {
       apiRef={apiRef}
       rows={registerData}
       columns={columns}
-      // Read configuration owns the filter model while it is on. Leaving the
-      // column menus open would let a filter of the user's fight it, and the
-      // data type filter below could be edited or deleted from the menu, which
-      // fills the list with the empty rows it exists to hide. Only the menu
-      // entries go: a model set here still filters.
-      disableColumnFilter={readConfiguration}
       autoHeight={false}
       density="compact"
       rowHeight={ROW_HEIGHT}

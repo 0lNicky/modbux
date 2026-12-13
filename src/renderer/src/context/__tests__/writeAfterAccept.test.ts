@@ -109,14 +109,14 @@ describe('a payload the boundary takes', () => {
     expect(dataZustand.useDataZustand.getState().registerData).toHaveLength(1)
   })
 
-  it('writes the address and drops the rows read at the old one', async () => {
+  it('writes the address and keeps the rows, which no read takes from it', async () => {
     const { clientZustand, dataZustand } = await load()
     dataZustand.useDataZustand.getState().setRegisterData(rows)
 
     await clientZustand.useClientZustand.getState().setAddress('40')
 
     expect(clientZustand.useClientZustand.getState().registerConfig.address).toBe(40)
-    expect(dataZustand.useDataZustand.getState().registerData).toEqual([])
+    expect(dataZustand.useDataZustand.getState().registerData).toEqual(rows)
   })
 })
 

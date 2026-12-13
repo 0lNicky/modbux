@@ -48,9 +48,9 @@ beforeEach(() => {
 })
 
 // Address and Length are masked to 65535 apiece, so the pair names an address
-// neither field can hold. The dialog turns read configuration off, empties the
-// grid and turns advanced mode on before it asks, and advanced mode is
-// persisted, so a payload the boundary refuses outlives the launch.
+// neither field can hold. The dialog empties the grid and turns advanced mode on
+// before it asks, and advanced mode is persisted, so a payload the boundary
+// refuses outlives the launch.
 describe('ScanRegisters asks for a range the boundary takes', () => {
   it('stops the range at the last register address', async () => {
     render(<ScanRegisters />)

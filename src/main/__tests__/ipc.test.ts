@@ -27,10 +27,12 @@ import {
   AddRegisterParamsSchema,
   ConnectionConfigSchema,
   CreateServerParamsSchema,
+  emptyReadGroups,
   MAX_FAULT_RULES,
   MAX_WRITE_BITS,
   PortSchema,
   PrivilegedPortFixModeSchema,
+  ReadGroupsSchema,
   RemoveRegisterParamsSchema,
   ResetBoolsParamsSchema,
   ResetRegistersParamsSchema,
@@ -204,14 +206,14 @@ describe('createIpcHandle', () => {
     const listener = vi.fn()
     const serverWindow = { id: 'the split out server window' }
 
-    ipcHandle('set_read_configuration', listener)
-    const returned = await invoke('set_read_configuration', false, serverWindow)
+    ipcHandle('start_polling', listener)
+    const returned = await invoke('start_polling', undefined, serverWindow)
 
     expect(listener).not.toHaveBeenCalled()
     expect(returned).toBeUndefined()
     expect(sent).toHaveLength(1)
     expect(sent[0]?.to).toBe(serverWindow)
-    expect(String(sent[0]?.message.error)).toContain('set_read_configuration')
+    expect(String(sent[0]?.message.error)).toContain('start_polling')
   })
 
   // A payload the schema also refuses is the input the two orders answer
@@ -249,10 +251,11 @@ describe('createIpcHandle', () => {
     const ipcHandle = createIpcHandle(windows)
     const listener = vi.fn()
 
-    ipcHandle('set_read_configuration', listener)
-    await invoke('set_read_configuration', true)
+    const groups = emptyReadGroups()
+    ipcHandle('set_read_groups', listener, ReadGroupsSchema)
+    await invoke('set_read_groups', groups)
 
-    expect(listener).toHaveBeenCalledWith({ sender: SENDER }, true)
+    expect(listener).toHaveBeenCalledWith({ sender: SENDER }, groups)
     expect(sent).toEqual([])
   })
 
@@ -523,6 +526,10 @@ describe('each guarded channel got its own schema', () => {
       input_registers: {},
       holding_registers: {}
     },
+    set_read_groups: {
+      ...emptyReadGroups(),
+      holding_registers: [{ id: 'a', name: 'a', address: 0, length: 10, byteOrder: 'ABCD' }]
+    },
     write: { address: 4, single: true, type: 'coils', value: [true] },
     scan_registers: { addressRange: [0, 100], length: 10, timeout: 500 },
     scan_unit_ids: {
@@ -630,14 +637,16 @@ describe('each guarded channel got its own schema', () => {
   // refusal half of the same rule is read from the handlers below.
   // `set_server_faults` answers what the server wrote, which its own describe
   // below asserts.
-  it.each(['update_connection_config', 'update_register_config', 'set_register_mapping'])(
-    '%s answers true for a payload it took',
-    async (channel) => {
-      start()
+  it.each([
+    'update_connection_config',
+    'update_register_config',
+    'set_register_mapping',
+    'set_read_groups'
+  ])('%s answers true for a payload it took', async (channel) => {
+    start()
 
-      expect(await invoke(channel, validPayloads[channel])).toBe(true)
-    }
-  )
+    expect(await invoke(channel, validPayloads[channel])).toBe(true)
+  })
 
   it.each(Object.keys(validPayloads))('lets a valid %s payload through', async (channel) => {
     const { sent } = start()

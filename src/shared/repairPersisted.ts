@@ -76,6 +76,7 @@ const FIELD_LABELS: Record<string, string> = {
   connectionConfig: 'the connection settings',
   registerConfig: 'the register settings',
   registerMapping: 'the register mapping',
+  readGroups: 'the read groups',
   name: 'the name',
   port: 'the ports',
   selectedUuid: 'the selected server',

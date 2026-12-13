@@ -31,9 +31,8 @@ export const createRendererCommandHandlers = ({
   }),
 
   client_get_config: (): ClientConfigSnapshot => {
-    const { name, connectionConfig, registerConfig, registerMapping, readConfiguration } =
-      useClientZustand.getState()
-    return { name, connectionConfig, registerConfig, registerMapping, readConfiguration }
+    const { name, connectionConfig, registerConfig, registerMapping } = useClientZustand.getState()
+    return { name, connectionConfig, registerConfig, registerMapping }
   },
 
   client_connect: connectClient,

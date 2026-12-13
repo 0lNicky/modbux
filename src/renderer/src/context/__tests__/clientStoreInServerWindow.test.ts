@@ -2,10 +2,9 @@
 //
 // `App.tsx` imports `containers/Client` statically and `Client.tsx:11` imports
 // `client.zustand`, so `out/renderer/assets/` holds one js file and both windows
-// evaluate that module scope. It called main five times from whichever window
-// ran it, and `set_read_configuration(false)` is the one that costs: with the
-// flag off, `modbusClient.ts:586` polls one flat `[address, length]` block
-// instead of the configured groups, while the main window's toggle reads on.
+// evaluate that module scope. Run from the server window, `init` would hand main
+// the config and the read groups that window loaded, over the ones the main
+// window has edited since.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CLIENT_ZUSTAND_STORAGE_KEY } from '@shared'
 import { ApiCall, recordApiCalls, stubRenderer } from './stubRenderer'
@@ -57,6 +56,6 @@ describe('client.zustand in the split out server window', () => {
     expect(methods).toContain('updateConnectionConfig')
     expect(methods).toContain('updateRegisterConfig')
     expect(methods).toContain('stopScanningUnitIds')
-    expect(calls.find(({ method }) => method === 'setReadConfiguration')?.payload).toBe(false)
+    expect(methods).toContain('setReadGroups')
   })
 })

@@ -161,8 +161,7 @@ export const convertRegisterData = (
         // so the widest tail here is 250 bytes. Holding it to
         // `MAX_UTF8_READ_REGISTERS` instead took a 125 register conversion
         // from 2.88 ms to 2.58 ms, median of 40, and cut what the grid draws
-        // for a string read with read configuration off from 250 characters to
-        // 48.
+        // for a string that fills such a read from 250 characters to 48.
         utf8: spacedBuffer.subarray(offset)
       },
       bit: false,

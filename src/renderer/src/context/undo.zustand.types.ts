@@ -3,6 +3,7 @@ import {
   ByteOrder,
   ConnectionConfig,
   Parity,
+  ReadGroups,
   RegisterConfig,
   RegisterMapping,
   RegisterMapValue,
@@ -87,8 +88,7 @@ export interface ClientConfiguration {
   connectionConfig: ConnectionConfig
   registerConfig: RegisterConfig
   registerMapping: RegisterMapping
-  /** Whether main reads the mapping's groups, which replacing the mapping turns off. */
-  readConfiguration: boolean
+  readGroups: ReadGroups
 }
 
 export interface ClientConfigurationStep {

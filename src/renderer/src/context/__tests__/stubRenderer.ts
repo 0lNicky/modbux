@@ -3,6 +3,7 @@ import {
   ClientState,
   defaultClientState,
   ConnectionConfigSchema,
+  ReadGroupsSchema,
   RegisterConfigSchema,
   RegisterMappingSchema,
   SetServerFaultsParamsSchema,
@@ -39,6 +40,7 @@ const answers: Record<string, (payload: unknown) => Promise<unknown>> = {
   updateConnectionConfig: answerConfig(ConnectionConfigSchema.deepPartial()),
   updateRegisterConfig: answerConfig(RegisterConfigSchema.deepPartial()),
   setRegisterMapping: answerConfig(RegisterMappingSchema),
+  setReadGroups: answerConfig(ReadGroupsSchema),
   // Main at version 0 with no rules: a write at that version is taken, and the
   // list it answers carries the next version.
   setServerFaults: (payload: unknown): Promise<ServerFaultWrite | undefined> => {

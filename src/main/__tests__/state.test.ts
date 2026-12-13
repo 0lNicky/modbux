@@ -1,6 +1,12 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { AppState, withoutUndefined } from '../state'
-import { ConnectionConfigSchema, defaultConnectionConfig, defaultRegisterConfig } from '@shared'
+import {
+  ConnectionConfigSchema,
+  defaultConnectionConfig,
+  defaultRegisterConfig,
+  emptyReadGroups,
+  emptyRegisterMapping
+} from '@shared'
 
 describe('withoutUndefined', () => {
   it('drops a key set to undefined and keeps the rest', () => {
@@ -146,20 +152,49 @@ describe('AppState', () => {
     })
   })
 
-  describe('setReadConfiguration', () => {
-    it('defaults to false', () => {
-      expect(state.readConfiguration).toBe(false)
+  describe('setReadGroups', () => {
+    const oneGroup = {
+      ...emptyReadGroups(),
+      coils: [{ id: 'a', name: 'Coils 5', address: 5, length: 1 }]
+    }
+
+    it('starts with no group of any type', () => {
+      expect(state.readGroups).toEqual(emptyReadGroups())
     })
 
-    it('sets readConfiguration to true', () => {
-      state.setReadConfiguration(true)
-      expect(state.readConfiguration).toBe(true)
+    it('holds the groups it was given', () => {
+      state.setReadGroups(oneGroup)
+      expect(state.readGroups).toEqual(oneGroup)
     })
 
-    it('sets readConfiguration back to false', () => {
-      state.setReadConfiguration(true)
-      state.setReadConfiguration(false)
-      expect(state.readConfiguration).toBe(false)
+    it('hands its watcher the groups before and after', () => {
+      const watcher = vi.fn()
+      state.watchReadGroups(watcher)
+
+      state.setReadGroups(oneGroup)
+
+      expect(watcher.mock.calls).toEqual([[emptyReadGroups(), oneGroup]])
+    })
+  })
+
+  describe('the read generation', () => {
+    it.each<[string, (state: AppState) => void]>([
+      ['the unit id', (held): void => held.updateConnectionConfig({ unitId: 3 })],
+      ['the read groups', (held): void => held.setReadGroups(emptyReadGroups())]
+    ])('moves with %s', (_what, change) => {
+      const before = state.readGeneration
+      change(state)
+      expect(state.readGeneration).toBe(before + 1)
+    })
+
+    it.each<[string, (state: AppState) => void]>([
+      ['the host', (held): void => held.updateConnectionConfig({ tcp: { host: '10.0.0.1' } })],
+      ['the type on screen', (held): void => held.updateRegisterConfig({ type: 'coils' })],
+      ['the mapping', (held): void => held.setRegisterMapping(emptyRegisterMapping())]
+    ])('stays with %s', (_what, change) => {
+      const before = state.readGeneration
+      change(state)
+      expect(state.readGeneration).toBe(before)
     })
   })
 

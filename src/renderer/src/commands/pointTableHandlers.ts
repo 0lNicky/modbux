@@ -6,7 +6,6 @@ import {
   ClientSetConnectionPayload,
   ClientSetConnectionResult,
   ClientWriteOutcome,
-  configuredReadGroups,
   ConnectionConfig,
   ServerApplyPointTablePayload,
   ServerSetValuesPayload,
@@ -77,11 +76,7 @@ const clientSetConnection = async (
 
 /**
  * Replaces the mapping, and sets the read window, the byte order and the unit
- * id the table names, as one step to undo. The name is kept.
- *
- * Read configuration is switched on where the window's type has a group to
- * read, because the toolbar's read is one request of at most 125 registers.
- * A bit type configures no group, and the toggle turns itself off there.
+ * id the table names, as one step to undo. The name and the read groups are kept.
  */
 const clientApplyPointTable = async ({
   registerMapping,
@@ -89,7 +84,7 @@ const clientApplyPointTable = async ({
   byteOrder,
   unitId
 }: ClientApplyPointTablePayload): Promise<ClientApplyPointTableResult> => {
-  const { name, connectionConfig, registerConfig } = useClientZustand.getState()
+  const { name, connectionConfig, registerConfig, readGroups } = useClientZustand.getState()
   let outcome = 'refused' as ClientWriteOutcome
   await asOneClientStep(async () => {
     outcome = await writeClientConfiguration({
@@ -101,7 +96,7 @@ const clientApplyPointTable = async ({
         ...(byteOrder ? byteOrderFlags(byteOrder) : {})
       },
       registerMapping,
-      readConfiguration: configuredReadGroups(true, window.type, registerMapping).length > 0
+      readGroups
     })
   })
   const after = useClientZustand.getState()

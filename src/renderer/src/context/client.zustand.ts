@@ -11,6 +11,7 @@ import {
 import {
   byteOrderFlags,
   byteOrderOf,
+  changedReadGroupIds,
   defaultConnectionConfig,
   defaultRegisterConfig,
   CURRENT_CLIENT_ZUSTAND_VERSION,
@@ -18,15 +19,17 @@ import {
   carryFormerClientState,
   CLIENT_ZUSTAND_STORAGE_KEY,
   clientOwner,
-  configuredReadGroups,
+  dropUnreadableReadGroups,
+  emptyReadGroups,
   emptyRegisterMapping,
   isConnectionAddressGiven,
   isReadLengthGiven,
+  ReadGroupsSchema,
   RegisterConfig,
   RegisterMapping,
   SerialPortOptions
 } from '@shared'
-import { showMapping, useDataZustand } from './data.zustand'
+import { drawGroupRows, useDataZustand } from './data.zustand'
 import { loadSerialPorts } from './serialPorts'
 import { repairPersistedStore } from './repairPersistedStore'
 import { useUndoZustand } from './undo.zustand'
@@ -58,10 +61,6 @@ function syncRegisterMappingToMain(): void {
  * Sends `registerMapping` now instead of in 150 ms, and answers whether main
  * took it.
  *
- * For a caller that needs the backend to hold the mapping before its next
- * request. Turning on read configuration reads straight afterwards, and the
- * debounce would let that read go out against the mapping from before.
- *
  * It takes the mapping rather than reading the store, because a caller that
  * writes only once main has it has nothing in the store to send yet.
  */
@@ -74,50 +73,15 @@ export const flushRegisterMappingToMain = async (
 }
 
 /**
- * Answer a question the rows on screen no longer answer.
+ * Drops the rows that answer for another unit id, unless a poll is about to
+ * replace them.
  *
- * Address, length and type each change what a read asks for, and the unit id
- * changes which device answers it, so the rows from the last read are about
- * something else now. A poll puts new ones there on its own.
- *
- * With read configuration on, emptying the grid is the wrong answer, because
- * the grid is drawn from the mapping there and the configured rows would go
- * with it. Whether there is a right one depends on the field, which is what
- * `readsTheMapping` names.
- *
- * The unit id and the type change what the mapping is read from, so the rows
- * are redrawn and main is asked to fill them: leaving them alone left the old
- * unit's values in the named rows, and after a type change left the rows of
- * the type before it, because `RegisterGrid` redraws the mapping on a change
- * of `readConfiguration` and not of `type`. That is what `setReadConfiguration`
- * does when it is switched on and what `setByteOrder` does for its own
- * question.
- *
- * The address and the length change nothing there. `_read` builds its groups
- * from the mapping and falls back to the toolbar's group only when the mapping
- * has none, so the rows still answer the same question, and redrawing them
- * would trade values a device answered for `showMapping`'s zeros. Both fields
- * are disabled while read configuration is on, so this is the rule rather than
- * a state to reach.
- *
- * `configuredReadGroups` is that same fallback asked before the ask. A bit
- * type configures nothing main will read, and neither does a type with no
- * group under it, so a read there comes back as the toolbar's block over the
- * mapping just drawn. The redraw still happens, because the mapping is what
- * the grid is about; the ask does not.
+ * The address, the length and the type have no part in this. A read asks for
+ * the read groups, so the rows still answer what they were asked.
  */
-const clearRegisterDataWhenIdle = (readsTheMapping: boolean): void => {
-  const { readConfiguration, registerConfig, registerMapping } = useClientZustand.getState()
-  if (useDataZustand.getState().clientState.polling) return
-  if (readConfiguration) {
-    if (!readsTheMapping) return
-    showMapping()
-    if (configuredReadGroups(true, registerConfig.type, registerMapping).length > 0) {
-      readWhenMainCan()
-    }
-    return
-  }
-  useDataZustand.getState().setRegisterData([])
+const clearRegisterDataWhenIdle = (): void => {
+  const { clientState, clearRegisterData } = useDataZustand.getState()
+  if (!clientState.polling) clearRegisterData()
 }
 
 /**
@@ -178,9 +142,9 @@ const setSerialOption = async <Key extends keyof SerialPortOptions>(
  * One register config field, sent and then written where main took it.
  *
  * `addressBase`, `show64BitValues`, `advancedMode`, `pollRate` and `timeout`
- * differ in nothing but the key. The four fields that are not here each end on
- * something more: `address`, `length` and `type` clear the grid, the byte order
- * reads again, and `length` carries a validity flag as well.
+ * differ in nothing but the key. The fields that are not here each have
+ * something more: the address and the length come as text, `length` carries a
+ * validity flag, the type draws the grid again and the byte order reads again.
  */
 const setRegisterConfigField = async <Key extends keyof ClientRegisterConfigFields>(
   set: ClientSet,
@@ -224,14 +188,13 @@ export const useClientZustand = create<
     mutative((set, get) => ({
       // Config
       init: () => {
-        const { connectionConfig, registerConfig } = get()
+        const { connectionConfig, registerConfig, readGroups } = get()
 
         window.api.updateConnectionConfig(connectionConfig)
         window.api.updateRegisterConfig(registerConfig)
-        window.api.setReadConfiguration(false)
+        window.api.setReadGroups(readGroups)
 
         set((state) => {
-          state.readConfiguration = false
           state.ready = true
 
           // `partialize` persists `connectionConfig` and not `valid`, so a
@@ -299,17 +262,8 @@ export const useClientZustand = create<
         syncRegisterMappingToMain()
       },
       replaceRegisterMapping: async (registerMapping) => {
-        // Read configuration is the one thing that makes main read the mapping,
-        // so turning it off first leaves no read answering out of the mapping
-        // this call throws away. `syncRegisterMappingToMain` debounces for
-        // rapid cell edits, and a whole new mapping is not one.
-        get().setReadConfiguration(false)
-
         // Main keeps the mapping it had when it refuses one, so a write here
-        // would leave the grid showing registers main is not holding. What a
-        // refusal costs is read configuration, which is off by the line above
-        // and stays off: both sides hold the mapping from before, and the
-        // message main sends names the channel.
+        // would leave the grid showing registers main is not holding.
         if (!(await flushRegisterMappingToMain(registerMapping))) return false
 
         set((state) => {
@@ -321,7 +275,24 @@ export const useClientZustand = create<
 
       // State
       ready: false,
-      readConfiguration: false,
+
+      // Read groups
+      readGroups: emptyReadGroups(),
+      setReadGroups: async (next) => {
+        if (!get().ready) return false
+        if (!(await window.api.setReadGroups(next))) return false
+
+        const before = get().readGroups
+        set((state) => {
+          state.readGroups = next
+        })
+        // The rows were read at the range and in the byte order the group had.
+        useDataZustand
+          .getState()
+          .forgetGroups(changedReadGroupIds(before, next, ['address', 'length', 'byteOrder']))
+        drawGroupRows()
+        return true
+      },
 
       // Configuration actions
       valid: {
@@ -464,7 +435,7 @@ export const useClientZustand = create<
           state.connectionConfig.unitId = newUnitId
         })
         recordField('unitId', currentState.connectionConfig.unitId, newUnitId)
-        clearRegisterDataWhenIdle(true)
+        clearRegisterDataWhenIdle()
         return true
       },
       setAddress: async (address) => {
@@ -480,7 +451,6 @@ export const useClientZustand = create<
           state.registerConfig.address = newAddress
         })
         recordField('address', currentState.registerConfig.address, newAddress)
-        clearRegisterDataWhenIdle(false)
         return true
       },
       setLength: async (length, valid) => {
@@ -507,7 +477,6 @@ export const useClientZustand = create<
           state.registerConfig.length = newLength
         })
         recordField('length', currentState.registerConfig.length, newLength)
-        clearRegisterDataWhenIdle(false)
         return true
       },
       setType: async (type) => {
@@ -519,7 +488,7 @@ export const useClientZustand = create<
           state.registerConfig.type = type
         })
         recordField('type', before, type)
-        clearRegisterDataWhenIdle(true)
+        drawGroupRows()
         return true
       },
       setByteOrder: async (byteOrder) => {
@@ -539,16 +508,6 @@ export const useClientZustand = create<
         // until the next read. An empty grid has nothing to put right.
         if (useDataZustand.getState().registerData.length > 0) readWhenMainCan()
         return true
-      },
-      setReadConfiguration: (readConfiguration) => {
-        if (!get().ready) return
-        set((state) => {
-          state.readConfiguration = readConfiguration
-        })
-        // No read follows. One fired by the switch could land after the switch
-        // went back, and a read of the toolbar's range then filled a grid
-        // drawing the mapping. The next Read or poll brings the values.
-        window.api.setReadConfiguration(readConfiguration)
       },
       // Reading
       setPollRate: (pollRate) => setRegisterConfigField(set, get, 'pollRate', pollRate),
@@ -583,7 +542,8 @@ export const useClientZustand = create<
         name: state.name,
         connectionConfig: state.connectionConfig,
         registerConfig: state.registerConfig,
-        registerMapping: state.registerMapping
+        registerMapping: state.registerMapping,
+        readGroups: state.readGroups
       })
     }
   )
@@ -599,12 +559,10 @@ const clientZustand = useClientZustand.getState()
  * `App.tsx` imports `containers/Client` statically and `Client.tsx:11` imports
  * this file, so `out/renderer/assets/` holds one js file and both windows
  * evaluate this module scope. Without the guard, opening the split out server
- * window ran `init`, which hands main the config this window loaded and calls
- * `setReadConfiguration(false)`. `modbusClient.ts:586` reads that flag, and off
- * it polls one flat `[address, length]` block instead of the configured groups,
- * while the main window's toggle still reads on. `init`'s own `set` writes
- * `CLIENT_ZUSTAND_STORAGE_KEY` as well, because persist wraps `setState`, so
- * the split window overwrote the shared key on every open.
+ * window ran `init`, which hands main the config and the read groups this window
+ * loaded, over the ones the main window has edited since. `init`'s own `set`
+ * writes `CLIENT_ZUSTAND_STORAGE_KEY` as well, because persist wraps `setState`,
+ * so the split window overwrote the shared key on every open.
  *
  * Every call this tail makes to main is inside the guard now. The app version
  * was the one outside it, and `layout.zustand` fetches it instead, beside the
@@ -614,11 +572,18 @@ const clientZustand = useClientZustand.getState()
  */
 const isServerWindow = window.api.isServerWindow
 
+// Group by group first, because the repair below takes or resets a field whole
+// and one bad group would cost all of them. `migrate` does the same for a blob
+// of another version, and persist does not call it for one of this version.
+const readGroupsAreReadable = ReadGroupsSchema.safeParse(clientZustand.readGroups).success
+
 // Keep the fields that parsed and default the rest, then say which went.
 const repair = repairPersistedStore(useClientZustand, PersistedClientZustandSchema, {
   storageKey: CLIENT_ZUSTAND_STORAGE_KEY,
   persistedVersion,
-  currentVersion: CURRENT_CLIENT_ZUSTAND_VERSION
+  currentVersion: CURRENT_CLIENT_ZUSTAND_VERSION,
+  state: { ...clientZustand, readGroups: dropUnreadableReadGroups(clientZustand.readGroups) },
+  alsoReset: readGroupsAreReadable ? [] : ['readGroups']
 })
 
 if (repair) useClientZustand.setState({ ...repair.state, configReset: repair.reset })

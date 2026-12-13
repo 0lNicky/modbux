@@ -8,6 +8,8 @@ import {
   RegisterMapValue,
   RegisterMappingSchema,
   ConnectionConfigSchema,
+  ReadGroups,
+  ReadGroupsSchema,
   RegisterConfigSchema,
   SerialPortInfo,
   SerialPortValidationResult,
@@ -27,13 +29,13 @@ export const PersistedClientZustandSchema = z.object({
   name: z.string(),
   registerMapping: RegisterMappingSchema,
   connectionConfig: ConnectionConfigSchema,
-  registerConfig: RegisterConfigSchema
+  registerConfig: RegisterConfigSchema,
+  readGroups: ReadGroupsSchema
 })
 export type PersistedClientZustand = z.infer<typeof PersistedClientZustandSchema>
 
 export type ClientZustand = {
   ready: boolean
-  readConfiguration: boolean
   valid: Valid
   setName: (name: string) => void
   // Register mapping
@@ -84,8 +86,8 @@ export type ClientZustand = {
   setAdvancedMode: (advancedMode: boolean) => Promise<boolean>
   setShow64BitValues: (show64BitValues: boolean) => Promise<boolean>
 
-  // Read configuration
-  setReadConfiguration: (readConfiguration: boolean) => void
+  /** Writes once main has the groups, and answers whether it took them. */
+  setReadGroups: (next: ReadGroups) => Promise<boolean>
   // Version
 
   // Serial port discovery

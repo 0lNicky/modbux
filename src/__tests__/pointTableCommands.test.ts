@@ -11,6 +11,7 @@ import {
   acceptedPoints,
   clientMappingOf,
   defaultClientState,
+  emptyReadGroups,
   MAIN_SERVER_UUID,
   readWindowOf,
   serverUnitsOf,
@@ -127,19 +128,23 @@ describe('client_set_connection', () => {
     expect(client().connectionConfig.unitId).toBe(9)
   })
 
-  it('keeps the mapping and read configuration', async () => {
+  it('keeps the mapping and the read groups', async () => {
     const commands = await wireUp()
     const { client } = await stores()
     await client().replaceRegisterMapping({
       ...client().registerMapping,
       holding_registers: { 3: { dataType: 'int16' } }
     })
-    client().setReadConfiguration(true)
+    const readGroups = {
+      ...emptyReadGroups(),
+      coils: [{ id: 'a', name: 'a', address: 0, length: 8 }]
+    }
+    await client().setReadGroups(readGroups)
 
     await commands.send('client_set_connection', { tcp: { options: { port: 1503 } } })
 
     expect(client().registerMapping.holding_registers[3]).toEqual({ dataType: 'int16' })
-    expect(client().readConfiguration).toBe(true)
+    expect(client().readGroups).toEqual(readGroups)
   })
 })
 
@@ -219,35 +224,10 @@ describe('client_apply_point_table', () => {
     expect(client().connectionConfig.unitId).toBe(3)
   })
 
-  // The window spans 0 to 200, and the toolbar's read stops at 125 registers.
-  // Read configuration reads each mapped group, so 200 is read too.
-  it('switches read configuration on, so every register point is read', async () => {
+  it('answers refused when main refuses the mapping', async () => {
     const commands = await wireUp()
     const { client } = await stores()
-    const wide = acceptedPoints(
-      validatePointTable(
-        [
-          { name: 'A', address: 0, registerType: 'holding_registers', dataType: 'uint16' },
-          { name: 'B', address: 200, registerType: 'holding_registers', dataType: 'uint16' }
-        ],
-        { target: 'client', notation: 'pdu0' }
-      )
-    )
-    const window = readWindowOf(wide)?.window
-    if (!window) throw new Error('the table covers nothing')
-    expect(client().readConfiguration).toBe(false)
-
-    await commands.send('client_apply_point_table', {
-      registerMapping: clientMappingOf(wide),
-      window
-    })
-
-    expect(client().readConfiguration).toBe(true)
-  })
-
-  it('leaves read configuration off when main refuses the mapping', async () => {
-    const commands = await wireUp()
-    const { client } = await stores()
+    const before = client().registerMapping
     const underneath = window.api as unknown as Record<string, unknown>
     window.api = new Proxy(
       {},
@@ -265,13 +245,10 @@ describe('client_apply_point_table', () => {
     })
 
     expect(result.outcome).toBe('refused')
-    expect(client().readConfiguration).toBe(false)
+    expect(client().registerMapping).toEqual(before)
   })
 
-  // A bit type configures no group to read, and the toolbar's window is what
-  // reads it. Read configuration on there would read the same window and the
-  // toggle turns it back off.
-  it('leaves read configuration off for a table of coils', async () => {
+  it('shows the coils for a table of coils', async () => {
     const commands = await wireUp()
     const { client } = await stores()
     const coils = acceptedPoints(
@@ -290,7 +267,6 @@ describe('client_apply_point_table', () => {
 
     expect(result.outcome).toBe('done')
     expect(client().registerConfig.type).toBe('coils')
-    expect(client().readConfiguration).toBe(false)
   })
 })
 

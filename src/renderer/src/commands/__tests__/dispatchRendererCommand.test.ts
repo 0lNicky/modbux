@@ -15,8 +15,7 @@ const config: ClientConfigSnapshot = {
   name: 'Meter',
   connectionConfig: defaultConnectionConfig,
   registerConfig: defaultRegisterConfig,
-  registerMapping: emptyRegisterMapping(),
-  readConfiguration: false
+  registerMapping: emptyRegisterMapping()
 }
 
 const serverValues = { uuid: 'a', port: '502', byteOrder: 'ABCD' as const, units: {} }

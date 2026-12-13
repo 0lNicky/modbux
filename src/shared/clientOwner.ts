@@ -7,7 +7,7 @@ export interface ClientOwnerQuestion {
    *
    * `scanUnitIds` and `scanRegisters` stop a poll on their way in, so a poll
    * is not what refuses them, and the two Start buttons say Start rather than
-   * greying while one runs.
+   * greying while one runs. A write goes out between two groups of one.
    */
   exceptPolling?: boolean
 }
@@ -41,19 +41,5 @@ export const clientOwner = (
   if (clientState.scanningUnitIds) return 'a unit id scan'
   if (clientState.scanningRegisters) return 'a register scan'
   if (clientState.reading) return 'another read'
-  return undefined
-}
-
-/**
- * The read loop that owns the client, named, or nothing.
- *
- * Each of the three loops decides for itself when it is done, which is what
- * separates them from a single read: a write reads back what it wrote unless a
- * loop is already reading, and that is this question rather than `clientOwner`.
- */
-export const readLoopOwner = (clientState: ClientState): string | undefined => {
-  if (clientState.polling) return 'a poll'
-  if (clientState.scanningUnitIds) return 'a unit id scan'
-  if (clientState.scanningRegisters) return 'a register scan'
   return undefined
 }

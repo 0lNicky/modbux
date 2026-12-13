@@ -11,6 +11,7 @@ import {
   SetBooleanParametersSchema,
   CreateServerParamsSchema,
   PrivilegedPortFixModeSchema,
+  ReadGroupsSchema,
   RegisterConfigSchema,
   RegisterMappingSchema,
   RemoveRegisterParamsSchema,
@@ -83,10 +84,9 @@ type RefusableChannel = {
  *
  * `main/index.ts` constructs one `ModbusClient`, and not one of these channels
  * carries an addressee, so any window could aim them at it. Both windows load
- * the same renderer bundle, so both hold the client store; the near-term cost
- * was its module scope calling `set_read_configuration` and
- * `stop_scanning_unit_ids` from the split out server window, which
- * `client.zustand.ts` now gates on `isServerWindow`. This side is the rule
+ * the same renderer bundle, so both hold the client store, whose module scope
+ * hands main its config and its read groups. `client.zustand.ts` gates that on
+ * `isServerWindow`. This side is the rule
  * rather than the instance: a caller added to that module later, or a client
  * component mounted in the server window, reaches the same single client.
  *
@@ -110,7 +110,7 @@ const CLIENT_CHANNELS: readonly RefusableChannel[] = [
   'update_connection_config',
   'update_register_config',
   'set_register_mapping',
-  'set_read_configuration'
+  'set_read_groups'
 ]
 
 /**
@@ -223,12 +223,22 @@ export const initIpc: InitIpcFn = (app, state, client, server, windows, mcp) => 
     RegisterMappingSchema
   )
 
+  // Read groups
+  ipcHandle(
+    'set_read_groups',
+    (_, groups) => {
+      state.setReadGroups(groups)
+      return true
+    },
+    ReadGroupsSchema
+  )
+
   // Connection Actions
   ipcHandle('connect', () => client.connect())
   ipcHandle('disconnect', () => client.disconnect())
 
   // Read Actions
-  // The rows reach the main window as `register_data`; the renderer is not sent them twice.
+  // Each group reaches the main window as `read_group_result`; the renderer is not sent them twice.
   ipcHandle('read', async () => void (await client.read()))
   ipcHandle('start_polling', () => client.startPolling())
   ipcHandle('stop_polling', () => client.stopPolling())
@@ -299,9 +309,6 @@ export const initIpc: InitIpcFn = (app, state, client, server, windows, mcp) => 
 
   // App Version
   ipcHandle('get_app_version', () => app.getVersion())
-
-  // Read configuration (session-only toggle)
-  ipcHandle('set_read_configuration', (_, value) => state.setReadConfiguration(value))
 
   // Linux privileged ports (port 502 needs the unprivileged-port floor lowered)
   ipcHandle('get_privileged_port_status', (_, port) => getPrivilegedPortStatus(port))

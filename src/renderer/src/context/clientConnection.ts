@@ -42,7 +42,7 @@ export const connectClient = async (): Promise<ClientConnectOutcome> => {
  * Ask main to disconnect, or to cancel a connect still opening, and resolve
  * once it has answered.
  *
- * The grid is emptied as the request goes out, unless read configuration is on.
+ * The grid is emptied as the request goes out.
  */
 export const disconnectClient = async (): Promise<ClientDisconnectOutcome> => {
   const connectState = useDataZustand.getState().clientState.connectState
@@ -51,9 +51,7 @@ export const disconnectClient = async (): Promise<ClientDisconnectOutcome> => {
   }
 
   const disconnecting = window.api.disconnect()
-  if (!useClientZustand.getState().readConfiguration) {
-    useDataZustand.getState().setRegisterData([])
-  }
+  useDataZustand.getState().clearRegisterData()
   await disconnecting
   return { outcome: 'requested' }
 }

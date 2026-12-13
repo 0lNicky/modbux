@@ -12,7 +12,7 @@ import {
 } from './ranges'
 import { RegisterType, RegisterTypeSchema } from './register'
 import { SerialPortOptionsSchema } from './serial'
-import { ConfigByteSwapSchema } from './byteOrder'
+import { ByteOrderSchema, ConfigByteSwapSchema } from './byteOrder'
 import { ReadGroupsSchema } from './readGroup'
 
 //
@@ -180,7 +180,9 @@ export const WriteParametersSchema = z
       z.object({
         type: z.literal('holding_registers'),
         value: z.number(),
-        dataType: BaseDataTypeSchema
+        dataType: BaseDataTypeSchema,
+        /** Left out, the value goes out in the register config's byte order. */
+        byteOrder: ByteOrderSchema.optional()
       })
     ])
   )
@@ -198,6 +200,19 @@ export const WriteParametersSchema = z
     })
   })
 export type WriteParameters = z.infer<typeof WriteParametersSchema>
+
+/**
+ * What a write did.
+ *
+ * A write refused before it goes out answers `written: false`: `not_connected`
+ * is a port that is shut, `busy` another owner holding the client, and
+ * `refused` a request ModKit cannot put on the wire. A write that went out
+ * answers `written: true`, with the device's error where it answered one. Each
+ * refusal has already put its message in the window.
+ */
+export type WriteOutcome =
+  | { written: false; reason: 'not_connected' | 'busy' | 'refused' }
+  | { written: true; error?: string }
 
 //
 //

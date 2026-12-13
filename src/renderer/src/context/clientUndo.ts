@@ -108,9 +108,9 @@ const replayMapping = async (step: ClientMappingStep): Promise<ClientMappingStep
 }
 
 const currentConfiguration = (): ClientConfiguration => {
-  const { name, connectionConfig, registerConfig, registerMapping, readConfiguration } =
+  const { name, connectionConfig, registerConfig, registerMapping, readGroups } =
     useClientZustand.getState()
-  return { name, connectionConfig, registerConfig, registerMapping, readConfiguration }
+  return { name, connectionConfig, registerConfig, registerMapping, readGroups }
 }
 
 /**
@@ -194,27 +194,28 @@ const writeClientFields = async (
 /**
  * Makes the client hold `target`, as a whole or not at all.
  *
- * `writeClientFields` with the mapping as the last write. A refusal still
- * costs read configuration, which `replaceRegisterMapping` turns off before it
- * asks. Once the mapping is in, read configuration is set to `target`'s, so an
- * undo or a redo restores the reads the step changed along with the mapping.
+ * `writeClientFields` with the read groups and then the mapping as the last
+ * writes. A refused mapping puts the groups back with the fields.
  */
 export const writeClientConfiguration = async (
   target: ClientConfiguration
 ): Promise<'done' | 'refused' | 'refused-connected'> => {
-  const outcome = await writeClientFields(target, () =>
-    useClientZustand.getState().replaceRegisterMapping(target.registerMapping)
-  )
+  const outcome = await writeClientFields(target, async () => {
+    const client = useClientZustand.getState()
+    if (!(await client.setReadGroups(target.readGroups))) return false
+    if (await client.replaceRegisterMapping(target.registerMapping)) return true
+    await client.setReadGroups(client.readGroups)
+    return false
+  })
   if (outcome !== 'done') return outcome
   useClientZustand.getState().setName(target.name)
-  if (target.readConfiguration) useClientZustand.getState().setReadConfiguration(true)
   showMapping()
   return 'done'
 }
 
 /**
  * Makes the client hold `target`'s connection and register config, keeping
- * its mapping and read configuration. What `client_set_connection` writes.
+ * its mapping and read groups. What `client_set_connection` writes.
  */
 export const writeClientSettings = (
   target: Pick<ClientConfiguration, 'connectionConfig' | 'registerConfig'>

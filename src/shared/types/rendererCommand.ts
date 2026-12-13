@@ -21,8 +21,7 @@ export const ClientConfigSnapshotSchema = z.object({
   name: z.string(),
   connectionConfig: ConnectionConfigSchema,
   registerConfig: RegisterConfigSchema,
-  registerMapping: RegisterMappingSchema,
-  readConfiguration: z.boolean()
+  registerMapping: RegisterMappingSchema
 })
 export type ClientConfigSnapshot = z.infer<typeof ClientConfigSnapshotSchema>
 

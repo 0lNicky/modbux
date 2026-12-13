@@ -10,17 +10,19 @@ import {
   defaultClientState,
   defaultConnectionConfig,
   defaultRegisterConfig,
+  emptyReadGroups,
   emptyRegisterMapping,
   MAIN_SERVER_UUID,
   NumberRegisters,
-  RegisterMapping
+  ReadGroups,
+  RegisterMapping,
+  WriteOutcome
 } from '@shared'
 import type {
   RawWriteRequest,
   ReadOutcome,
   ScanRegistersOutcome,
-  ScanUnitIdsOutcome,
-  WriteOutcome
+  ScanUnitIdsOutcome
 } from '../../modbusClient'
 import { ServerFaults } from '../../modbusServer/faults'
 import { ServerRequestLog } from '../../modbusServer/requestLog'
@@ -33,8 +35,7 @@ export const CONFIG: ClientConfigSnapshot = {
   name: 'Meter on the bench',
   connectionConfig: { ...defaultConnectionConfig, unitId: 7 },
   registerConfig: defaultRegisterConfig,
-  registerMapping: emptyRegisterMapping(),
-  readConfiguration: false
+  registerMapping: emptyRegisterMapping()
 }
 
 /** What a stand-in renderer command answers, by name. */
@@ -46,7 +47,8 @@ export interface FakeContext extends McpToolContext {
   setLastConnectError: (message: string | undefined) => void
   setMainWindowOpen: (open: boolean) => void
   setMapping: (mapping: RegisterMapping) => void
-  setReadConfiguration: (on: boolean) => void
+  /** The groups a read asks for, whose ids the results of `read` name. */
+  setReadGroups: (groups: Partial<ReadGroups>) => void
   setAllowWrites: (allowed: boolean) => void
   /** Put words in the stand-in server, from `address` on. */
   setServerWords: (
@@ -89,7 +91,7 @@ export const fakeContext = (answers: CommandAnswers = {}): FakeContext => {
   let lastConnectError: string | undefined
   let mainWindowOpen = true
   let registerMapping: RegisterMapping | undefined = emptyRegisterMapping()
-  let readConfiguration = false
+  let readGroups = emptyReadGroups()
   let allowWrites = false
   // What the stand-in server holds, keyed `uuid/unitId/registerType/address`;
   // an address with no entry reads 0, as the real one does.
@@ -112,9 +114,7 @@ export const fakeContext = (answers: CommandAnswers = {}): FakeContext => {
 
   const read = vi.fn<() => Promise<ReadOutcome>>(async () => ({
     read: true,
-    data: [],
-    groups: [],
-    errors: []
+    results: []
   }))
   const scanRegisters = vi.fn<McpToolContext['client']['scanRegisters']>(
     async (): Promise<ScanRegistersOutcome> => ({
@@ -189,8 +189,8 @@ export const fakeContext = (answers: CommandAnswers = {}): FakeContext => {
       get registerMapping() {
         return registerMapping
       },
-      get readConfiguration() {
-        return readConfiguration
+      get readGroups() {
+        return readGroups
       }
     },
     rendererCommands: { send: send as unknown as McpToolContext['rendererCommands']['send'] },
@@ -219,8 +219,8 @@ export const fakeContext = (answers: CommandAnswers = {}): FakeContext => {
     setMapping: (mapping) => {
       registerMapping = mapping
     },
-    setReadConfiguration: (on) => {
-      readConfiguration = on
+    setReadGroups: (groups) => {
+      readGroups = { ...emptyReadGroups(), ...groups }
     },
     setAllowWrites: (allowed) => {
       allowWrites = allowed

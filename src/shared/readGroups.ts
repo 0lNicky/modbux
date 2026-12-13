@@ -187,6 +187,25 @@ export const dropUnreadableReadGroups = (groups: unknown): ReadGroups => {
   return readable
 }
 
+/**
+ * The ids `after` has no unchanged group for: the group is gone, or its
+ * register type or one of `fields` differs.
+ */
+export const changedReadGroupIds = (
+  before: ReadGroups,
+  after: ReadGroups,
+  fields: readonly (keyof ReadGroup)[]
+): string[] =>
+  RegisterTypeSchema.options.flatMap((type) => {
+    const kept = new Map(after[type].map((group) => [group.id, group]))
+    return before[type]
+      .filter((group) => {
+        const now = kept.get(group.id)
+        return !now || fields.some((field) => now[field] !== group[field])
+      })
+      .map(({ id }) => id)
+  })
+
 export interface ReadGroupTally {
   ok: number
   /** An `error` counts here. */

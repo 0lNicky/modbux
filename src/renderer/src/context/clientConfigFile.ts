@@ -1,9 +1,6 @@
 import {
   ConfigFileResult,
-  groupsFromToolbarRange,
   parseClientConfig,
-  ReadGroups,
-  RegisterConfig,
   RegisterMapConfig,
   serializeClientConfig
 } from '@shared'
@@ -20,33 +17,17 @@ import { useLayoutZustand } from './layout.zustand'
  * channel from main in `docs/design/json-config-and-mcp.md` is to call the same.
  */
 
-/** The store holds the toolbar's range and no groups yet, so a file gets that range as its one group. */
-export const toolbarReadGroups = (registerConfig: RegisterConfig): ReadGroups =>
-  groupsFromToolbarRange(registerConfig, () => crypto.randomUUID())
-
-/**
- * The other way: the toolbar's range from the first group of the type the file
- * selects. A file without one keeps the range the client holds.
- */
-const toolbarRangeOf = (
-  config: RegisterMapConfig,
-  current: RegisterConfig
-): Pick<RegisterConfig, 'address' | 'length'> => {
-  const type = config.registerConfig?.type ?? current.type
-  const { address, length } = config.readGroups?.[type][0] ?? current
-  return { address, length }
-}
-
 /** The client config file for what the store holds now, as the text Save writes. */
 export const exportClientConfig = (): string => {
-  const { name, connectionConfig, registerConfig, registerMapping } = useClientZustand.getState()
+  const { name, connectionConfig, registerConfig, readGroups, registerMapping } =
+    useClientZustand.getState()
   return serializeClientConfig({
     // The layout store reads the version once at startup.
     modkitVersion: useLayoutZustand.getState().version,
     name,
     connectionConfig,
     registerConfig,
-    readGroups: toolbarReadGroups(registerConfig),
+    readGroups,
     registerMapping
   })
 }
@@ -62,8 +43,9 @@ const REFUSALS = {
  * Writes a parsed client config into the store, as one step to undo, and
  * answers what `writeClientConfiguration` answered.
  *
- * A config without connection or read settings, which one migrated from v2 is,
- * keeps the ones the client holds. The project import calls this too.
+ * A config without connection settings, read settings or read groups, which one
+ * migrated from v2 is, keeps the ones the client holds. The project import calls
+ * this too.
  */
 export const applyClientConfig = async (
   config: RegisterMapConfig
@@ -78,13 +60,13 @@ export const applyClientConfig = async (
       name: config.name || current.name,
       connectionConfig: config.connectionConfig ?? current.connectionConfig,
       registerConfig: {
-        ...(config.registerConfig ?? current.registerConfig),
-        ...toolbarRangeOf(config, current.registerConfig),
+        ...current.registerConfig,
+        ...config.registerConfig,
         littleEndian: config.littleEndian,
         byteSwap: config.byteSwap ?? false
       },
       registerMapping: config.registerMapping,
-      readConfiguration: false
+      readGroups: config.readGroups ?? current.readGroups
     })
   })
   return outcome

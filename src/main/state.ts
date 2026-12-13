@@ -4,6 +4,8 @@ import {
   DeepPartial,
   defaultConnectionConfig,
   defaultRegisterConfig,
+  emptyReadGroups,
+  ReadGroups,
   RegisterMapping
 } from '@shared'
 import merge from 'deepmerge'
@@ -32,28 +34,25 @@ export const withoutUndefined = <T>(value: T): T => {
   return kept as T
 }
 
+type ReadGroupsWatcher = (before: ReadGroups, after: ReadGroups) => void
+
 export class AppState {
   // Copies, because a field initialiser that names an export makes main's state
   // that export, until the first update replaces the tree.
   private _connectionConfig = structuredClone(defaultConnectionConfig)
   private _registerConfig = structuredClone(defaultRegisterConfig)
   private _registerMapping?: RegisterMapping
-  private _readConfiguration = false
+  private _readGroups = emptyReadGroups()
+  private _readGroupsWatcher?: ReadGroupsWatcher
   private _readGeneration = 0
 
   /**
    * How often what a read is addressed to has changed.
    *
-   * A read puts its requests on the wire under the unit id, register type,
-   * address and length this state held when it started, and read configuration
-   * decides whether the mapping or the toolbar's block is what it asks for.
-   * Change one of those while the read is in flight and the reply describes the
-   * old one, so `_read` takes this number before its first request and drops
-   * what comes back once it has moved.
-   *
-   * The rest of both configs is not counted. A poll rate, a timeout or an
-   * address base changes what the grid does with a read or when the next one
-   * goes out, not what this one asked the device.
+   * A read asks one unit id for the groups this state held when it started.
+   * Change either while a request is out and the reply describes the old one, so
+   * `_read` takes this number before its first request and drops what comes back
+   * once it has moved.
    */
   get readGeneration(): number {
     return this._readGeneration
@@ -68,8 +67,6 @@ export class AppState {
   }
 
   public updateRegisterConfig(config: DeepPartial<RegisterConfig>): void {
-    if (config.type !== undefined || config.address !== undefined || config.length !== undefined)
-      this._readGeneration++
     this._registerConfig = merge<RegisterConfig, DeepPartial<RegisterConfig>>(
       this._registerConfig,
       withoutUndefined(config)
@@ -77,7 +74,6 @@ export class AppState {
   }
 
   public setRegisterMapping(mapping: RegisterMapping): void {
-    this._readGeneration++
     this._registerMapping = mapping
   }
 
@@ -93,12 +89,19 @@ export class AppState {
     return this._registerMapping
   }
 
-  public setReadConfiguration(value: boolean): void {
+  public setReadGroups(groups: ReadGroups): void {
+    const before = this._readGroups
     this._readGeneration++
-    this._readConfiguration = value
+    this._readGroups = groups
+    this._readGroupsWatcher?.(before, groups)
   }
 
-  get readConfiguration(): boolean {
-    return this._readConfiguration
+  get readGroups(): ReadGroups {
+    return this._readGroups
+  }
+
+  /** Calls `watcher` with every change of the groups. There is one watcher. */
+  public watchReadGroups(watcher: ReadGroupsWatcher): void {
+    this._readGroupsWatcher = watcher
   }
 }
