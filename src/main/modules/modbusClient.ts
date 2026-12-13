@@ -292,8 +292,9 @@ export class ModbusClient {
       .on('close', () => {
         // If we were connected, go to 'connecting' and try to reconnect
         if (this._shouldAutoReconnect) {
-          // Remember polling state before trying to reconnect
-          this._reconnectWasPolling = this._clientState.polling
+          // Taken before `stopPolling`, which forgets it. A second drop can come
+          // before the poll of the first has resumed, and it is owed still.
+          const wasPolling = this._reconnectWasPolling || this._clientState.polling
           // The connection this timer vouched for is gone. Left running, it
           // would zero the count in the middle of the burst that follows, and
           // the burst would run past its limit.
@@ -309,7 +310,10 @@ export class ModbusClient {
           }
           this._clientState.connectState = 'connecting'
           this._dropRequests()
-          this._sendClientState()
+          // Sends the state. A round that came due before the reconnect would
+          // find no connection.
+          this.stopPolling()
+          this._reconnectWasPolling = wasPolling
           this._scheduleReconnect()
         } else {
           // Every close that gets here is one the app did not ask for.
@@ -389,6 +393,9 @@ export class ModbusClient {
   }
   private _setDisconnected = (): void => {
     this._clientState.connectState = 'disconnected'
+    // Nothing connects again by itself from here.
+    clearTimeout(this._reconnectTimeout)
+    this._reconnectTimeout = undefined
     this._dropRequests()
     // A scan is a read loop like polling is, so it ends here too. The loops
     // break on the connect state as well, so what these two add is the flag
@@ -404,13 +411,14 @@ export class ModbusClient {
   /**
    * Whether the port is open, with the message a caller that finds it shut gets.
    *
-   * Three callers ask it, `_read`, `write` and either scan, and the state they
-   * find is one to correct rather than to report around: `connected` over a
-   * closed port leaves the view reading connected until something says
-   * otherwise, and `_setDisconnected` is what says it.
+   * `connected` over a closed port is a state to correct rather than to report
+   * around: the view reads connected until something says otherwise, and
+   * `_setDisconnected` is what says it. Every other state is left to whoever set
+   * it. `connecting` has a reconnect armed or an open on its way, and that is
+   * what ends it.
    *
-   * A poll's own read is the one caller with nobody to answer, and it is the
-   * one that passes `quiet`: the close that ended it has already spoken.
+   * `quiet` is for a caller with nobody to answer: a poll, whose connection has
+   * already said that it went, and a scan that was stopped while it waited.
    */
   private _requireConnected = (verb: string, quiet = false): boolean => {
     if (this._clientState.connectState === 'connected' && this._client.isOpen) return true
@@ -421,7 +429,7 @@ export class ModbusClient {
         error: null
       })
     }
-    this._setDisconnected()
+    if (this._clientState.connectState === 'connected') this._setDisconnected()
     return false
   }
 
@@ -551,9 +559,7 @@ export class ModbusClient {
         variant: 'error',
         error: null
       })
-      this._reconnectWasPolling = false
       this._reconnectTriggered = false
-      clearTimeout(this._reconnectResumePollingTimeout)
       this._setConsecutiveReconnects(0)
       this._setDisconnected()
       return
@@ -997,13 +1003,18 @@ export class ModbusClient {
       this._sayNoGroups('poll')
       return
     }
+    // Before the flag, because ending a poll also ends the one a reconnect owes.
+    if (!this._requireConnected('poll', true)) return
 
     this._clientState.polling = true
     this._sendClientState()
     this._poll(++this._pollGeneration)
   }
 
+  /** A stop outlasts a reconnect that would have resumed the poll. */
   public stopPolling = (): void => {
+    this._reconnectWasPolling = false
+    clearTimeout(this._reconnectResumePollingTimeout)
     clearTimeout(this._pollTimeout)
     this._pollGeneration++
     this._clientState.polling = false
@@ -1042,9 +1053,6 @@ export class ModbusClient {
    * own request on the client waits here, for the reason the scans do.
    */
   public stopPollingAndWait = async (): Promise<void> => {
-    // A stop asked for outlasts a reconnect that would have resumed the poll.
-    this._reconnectWasPolling = false
-    clearTimeout(this._reconnectResumePollingTimeout)
     this._pollRequest++
     this.stopPolling()
     await this._pollReadsSettled()
@@ -1081,9 +1089,9 @@ export class ModbusClient {
       this._pollReads.delete(pollRead)
     }
     if (generation !== this._pollGeneration) return
-    // The last group went while the poll ran, and the next round would only say
-    // so again.
-    if (!outcome.read && outcome.reason === 'no_groups') {
+    // The last group went while the poll ran, or the connection did without a
+    // reconnect to resume it, and the next round would only find the same.
+    if (!outcome.read && (outcome.reason === 'no_groups' || outcome.reason === 'not_connected')) {
       this.stopPolling()
       return
     }
@@ -1229,6 +1237,13 @@ export class ModbusClient {
     if (!attempt.sent) return { written: false, reason: 'refused' }
     this._transactionLog.log(attempt.transactionIdKey, attempt.errorMessage)
 
+    const answered: WriteOutcome =
+      attempt.errorMessage === undefined
+        ? { written: true }
+        : { written: true, error: attempt.errorMessage }
+    // The write lost the connection, so there is nothing to read back from.
+    if (this._clientState.connectState !== 'connected') return answered
+
     const groupIds = this._appState.readGroups[written.type]
       .filter(
         ({ address, length }) =>
@@ -1237,9 +1252,7 @@ export class ModbusClient {
       .map(({ id }) => id)
     if (groupIds.length > 0) await this._readOwningTheClient({ groupIds, holdsWire: true, unitId })
 
-    return attempt.errorMessage === undefined
-      ? { written: true }
-      : { written: true, error: attempt.errorMessage }
+    return answered
   }
 
   /**

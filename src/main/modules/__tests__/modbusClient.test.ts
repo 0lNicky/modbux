@@ -1066,6 +1066,276 @@ describe('ModbusClient', () => {
       })
     })
 
+    /**
+     * A drop with a request out or waiting.
+     *
+     * The drop wakes whoever waits for that request, and each finds the
+     * connection gone while the reconnect is armed. The state stays
+     * `connecting` then, because the reconnect is what decides how it ends.
+     */
+    describe('a request that finds the connection gone', () => {
+      const aCoilWrite: WriteParameters = { address: 5, type: 'coils', value: [true], single: true }
+      let connectsBefore: number
+      let statesBefore: number
+
+      const drop = (): void => {
+        connectsBefore = mockModbusRTU.connectTCP.mock.calls.length
+        statesBefore = getWindowCalls('client_state').length
+        mockModbusRTU.isOpen = false
+        fireClientEvent('close')
+      }
+      const reconnects = (): number => mockModbusRTU.connectTCP.mock.calls.length - connectsBefore
+      /** Every connect state the window was told since the drop, without repeats. */
+      const statesSince = (): string[] =>
+        getWindowCalls('client_state')
+          .slice(statesBefore)
+          .map((call) => String(call[1].connectState))
+          .filter((state, index, all) => state !== all[index - 1])
+      const messages = (): string[] =>
+        getWindowCalls('backend_message').map((call) => String(call[1].message))
+
+      /** Up to the reconnect, the state stands still. Past it, nothing is left armed. */
+      const expectOneReconnect = async (): Promise<void> => {
+        await vi.advanceTimersByTimeAsync(2900)
+        expect(reconnects()).toBe(0)
+        expect(statesSince()).toEqual(['connecting'])
+
+        setupHoldingRegisterReadMock([100])
+        await vi.advanceTimersByTimeAsync(200)
+        expect(statesSince()).toEqual(['connecting', 'connected'])
+        await vi.advanceTimersByTimeAsync(15000)
+        expect(reconnects()).toBe(1)
+        expect(statesSince()).toEqual(['connecting', 'connected'])
+      }
+
+      const pollWithAReadOut = async (): Promise<void> => {
+        await connectClient()
+        gateTheReads()
+        client.startPolling()
+        await vi.advanceTimersByTimeAsync(0)
+      }
+
+      it('a write that waits for the poll is not sent', async () => {
+        await pollWithAReadOut()
+        const written = client.write(aCoilWrite)
+        drop()
+
+        expect(await written).toEqual({ written: false, reason: 'not_connected' })
+        expect(messages()).toContain('Cannot write, not connected')
+        await expectOneReconnect()
+        expect(mockModbusRTU.writeFC5).not.toHaveBeenCalled()
+        expect(client.state.polling).toBe(true)
+        client.stopPolling()
+      })
+
+      it('a write on the wire reads nothing back', async () => {
+        await connectClient()
+        askFor('coils', 0, 10)
+        const written = client.write(aCoilWrite)
+        drop()
+
+        expect(await written).toEqual({
+          written: true,
+          error: 'The connection closed before the device answered'
+        })
+        expect(mockModbusRTU.readCoils).not.toHaveBeenCalled()
+        expect(messages()).not.toContain('Cannot read, not connected')
+        await expectOneReconnect()
+        expect(client.state.polling).toBe(false)
+      })
+
+      it('a write on the wire during a poll leaves the poll to resume', async () => {
+        await connectClient()
+        setupHoldingRegisterReadMock([100])
+        client.startPolling()
+        await vi.advanceTimersByTimeAsync(0)
+        const written = client.write({
+          address: 0,
+          type: 'holding_registers',
+          value: 1,
+          dataType: 'uint16',
+          single: true
+        })
+        drop()
+        await written
+
+        await expectOneReconnect()
+        expect(client.state.polling).toBe(true)
+        client.stopPolling()
+      })
+
+      it.each([
+        [
+          'register',
+          () => client.scanRegisters({ addressRange: [50, 51], length: 1, timeout: 1000 })
+        ],
+        [
+          'unit id',
+          () =>
+            client.scanUnitIds({
+              range: [5, 6],
+              address: 60,
+              length: 1,
+              registerTypes: ['holding_registers'],
+              timeout: 1000
+            })
+        ]
+      ])('a %s scan that waits for the poll gives the client up', async (_kind, scan) => {
+        await pollWithAReadOut()
+        const scanned = scan()
+        drop()
+
+        expect(await scanned).toEqual({ scanned: false, reason: 'not_connected' })
+        expect(messages()).toContain('Cannot scan, not connected')
+        expect(getLastClientState()).toMatchObject({
+          scanningRegisters: false,
+          scanningUnitIds: false
+        })
+        await expectOneReconnect()
+        // The scan ended the poll, so there is none to resume.
+        expect(client.state.polling).toBe(false)
+        expect(await scan()).toMatchObject({ scanned: true, stopped: false })
+      })
+
+      it.each([
+        ['with its read out', 0],
+        ['between two rounds', 1]
+      ])('a poll dropped %s resumes after the reconnect', async (_case, answered) => {
+        await connectClient()
+        if (answered) setupHoldingRegisterReadMock([100])
+        else gateTheReads()
+        appState.updateRegisterConfig({ pollRate: 1000 })
+        client.startPolling()
+        await vi.advanceTimersByTimeAsync(10)
+        drop()
+
+        expect(getLastClientState().polling).toBe(false)
+        await expectOneReconnect()
+        expect(client.state.polling).toBe(true)
+        client.stopPolling()
+      })
+
+      it.each([
+        ['read', () => client.read()],
+        ['write', () => client.write(aCoilWrite)],
+        ['scan', () => client.scanRegisters({ addressRange: [0, 1], length: 1, timeout: 100 })]
+      ])('a %s asked for during the reconnect is refused', async (verb, ask) => {
+        await connectClient()
+        drop()
+
+        expect(await ask()).toMatchObject({ reason: 'not_connected' })
+        expect(messages()).toContain(`Cannot ${verb}, not connected`)
+        await expectOneReconnect()
+      })
+
+      it('a poll asked for during the reconnect leaves the one that is owed', async () => {
+        await pollWithAReadOut()
+        drop()
+        await vi.advanceTimersByTimeAsync(50)
+        client.startPolling()
+        expect(client.state.polling).toBe(false)
+
+        await expectOneReconnect()
+        expect(client.state.polling).toBe(true)
+        client.stopPolling()
+      })
+
+      it('a poll owed through a second drop resumes after the second reconnect', async () => {
+        await pollWithAReadOut()
+        drop()
+        // Reconnected at 3000, and the resume is due at 4000.
+        await vi.advanceTimersByTimeAsync(3500)
+        expect(client.state.connectState).toBe('connected')
+        drop()
+
+        await expectOneReconnect()
+        expect(client.state.polling).toBe(true)
+        client.stopPolling()
+      })
+
+      it('a poll stopped before it resumes stays stopped', async () => {
+        await pollWithAReadOut()
+        drop()
+        await vi.advanceTimersByTimeAsync(3500)
+        client.stopPolling()
+        await vi.advanceTimersByTimeAsync(5000)
+
+        expect(client.state.polling).toBe(false)
+      })
+
+      it.each([
+        ['while the reconnect is armed', 100],
+        ['in the second before the poll resumes', 3500]
+      ])('a Disconnect %s leaves nothing armed', async (_case, after) => {
+        await pollWithAReadOut()
+        const written = client.write(aCoilWrite)
+        drop()
+        await written
+        await vi.advanceTimersByTimeAsync(after)
+        const connects = mockModbusRTU.connectTCP.mock.calls.length
+
+        await client.disconnect()
+        expect(getLastClientState().connectState).toBe('disconnected')
+        const sent = getWindowCalls('client_state').length
+        await vi.advanceTimersByTimeAsync(20000)
+
+        expect(mockModbusRTU.connectTCP.mock.calls.length).toBe(connects)
+        expect(getWindowCalls('client_state').length).toBe(sent)
+        expect(client.state).toMatchObject({ connectState: 'disconnected', polling: false })
+      })
+
+      it('a Disconnect while the reconnect is opening ends it', async () => {
+        await pollWithAReadOut()
+        drop()
+        mockModbusRTU.connectTCP.mockImplementation(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 1000))
+          mockModbusRTU.isOpen = true
+        })
+        await vi.advanceTimersByTimeAsync(3500)
+        expect(reconnects()).toBe(1)
+
+        await client.disconnect()
+        await vi.advanceTimersByTimeAsync(20000)
+
+        expect(reconnects()).toBe(1)
+        expect(mockModbusRTU.close).toHaveBeenCalledTimes(1)
+        expect(client.state).toMatchObject({ connectState: 'disconnected', polling: false })
+      })
+
+      it('a poll is not resumed by a later connection', async () => {
+        await pollWithAReadOut()
+        drop()
+        await client.disconnect()
+        await connectClient()
+        drop()
+
+        await expectOneReconnect()
+        expect(client.state.polling).toBe(false)
+      })
+
+      it('giving up leaves no reconnect armed', async () => {
+        await connectClient()
+        for (let i = 0; i < 5; i++) drop()
+        expect(messages()).toContain('Too many consecutive reconnect attempts, giving up')
+        await vi.advanceTimersByTimeAsync(20000)
+
+        expect(reconnects()).toBe(0)
+        expect(client.state.connectState).toBe('disconnected')
+      })
+
+      // The error event reports the disconnect and leaves the poll to find it.
+      it('a poll ends once an error has disconnected the client', async () => {
+        await connectClient()
+        setupHoldingRegisterReadMock([100])
+        client.startPolling()
+        await vi.advanceTimersByTimeAsync(10)
+        fireClientEvent('error', new Error('socket hang up'))
+        await vi.advanceTimersByTimeAsync(5000)
+
+        expect(getLastClientState()).toMatchObject({ connectState: 'disconnected', polling: false })
+      })
+    })
+
     it('does not reconnect after deliberate disconnect', async () => {
       await connectClient()
       await client.disconnect()
