@@ -3744,8 +3744,18 @@ describe('ModbusClient', () => {
           flag: 'scanningRegisters' as const,
           start: () => client.scanRegisters({ addressRange: [50, 51], length: 1, timeout: 1000 }),
           stop: () => client.stopScanningRegisters(),
+          stopOther: () => client.stopScanningUnitIds(),
           stoppedOutcome: { scanned: true, stopped: true, found: [], errors: [] },
-          firstRequest: 'read 50'
+          firstRequest: 'read 50',
+          startNext: () =>
+            client.scanRegisters({ addressRange: [70, 71], length: 1, timeout: 1000 }),
+          nextRequests: ['read 70', 'read 71'],
+          nextOutcome: {
+            scanned: true,
+            stopped: false,
+            found: [expect.objectContaining({ id: 70 }), expect.objectContaining({ id: 71 })]
+          },
+          nextFound: [70, 71]
         },
         {
           scan: 'unit id scan',
@@ -3759,10 +3769,28 @@ describe('ModbusClient', () => {
               timeout: 1000
             }),
           stop: () => client.stopScanningUnitIds(),
+          stopOther: () => client.stopScanningRegisters(),
           stoppedOutcome: { scanned: true, stopped: true, results: [] },
-          firstRequest: 'read 60'
+          firstRequest: 'read 60',
+          startNext: () =>
+            client.scanUnitIds({
+              range: [7, 8],
+              address: 80,
+              length: 1,
+              registerTypes: ['holding_registers'],
+              timeout: 1000
+            }),
+          nextRequests: ['read 80', 'read 80'],
+          nextOutcome: {
+            scanned: true,
+            stopped: false,
+            results: [expect.objectContaining({ id: 7 }), expect.objectContaining({ id: 8 })]
+          },
+          nextFound: [7, 8]
         }
-      ])('the requests of a $scan', ({ scan, flag, start, stop, stoppedOutcome, firstRequest }) => {
+      ])('the requests of a $scan', (scanCase) => {
+        const { scan, flag, start, stop, stopOther, stoppedOutcome, firstRequest } = scanCase
+        const { startNext, nextRequests, nextOutcome, nextFound } = scanCase
         const aWrite: WriteParameters = { address: 5, type: 'coils', value: [true], single: true }
         let wire: string[]
         let out: number
@@ -3885,6 +3913,171 @@ describe('ModbusClient', () => {
           expect(wire).toEqual(['read 0'])
           expect(client.state[flag]).toBe(false)
         })
+
+        /** The register addresses or unit ids the window was told about. */
+        const reported = (): number[] => [
+          ...getWindowCalls('register_data').flatMap((call) =>
+            call[1].map((row: { id: number }) => row.id)
+          ),
+          ...getWindowCalls('scan_unit_id_result').map((call) => call[1].id)
+        ]
+        const progress = (): number[] => getWindowCalls('scan_progress').map((call) => call[1])
+
+        describe('once it is stopped', () => {
+          it('report nothing of the answer that was still out', async () => {
+            const scanned = start()
+            await vi.advanceTimersByTimeAsync(0)
+            stop()
+            await answerNext()
+
+            expect(await scanned).toEqual(stoppedOutcome)
+            expect(wire).toEqual([firstRequest])
+            expect(reported()).toEqual([])
+            expect(progress()).toEqual([])
+            expect(getLastClientState()[flag]).toBe(false)
+          })
+
+          it('say nothing of a request that failed after the stop', async () => {
+            const failures: Array<(error: Error) => void> = []
+            mockModbusRTU.readHoldingRegisters.mockImplementation(
+              () => new Promise((_resolve, reject) => failures.push(reject))
+            )
+            const scanned = start()
+            await vi.advanceTimersByTimeAsync(0)
+            stop()
+            expect(failures).toHaveLength(1)
+            failures.forEach((fail) => fail(new Error('Timed out')))
+
+            expect(await scanned).toEqual(stoppedOutcome)
+            expect(getWindowCalls('backend_message').map((m) => m[1].message)).not.toContain(
+              'Timed out'
+            )
+          })
+
+          it('keep what they found before the stop', async () => {
+            const scanned = startNext()
+            await vi.advanceTimersByTimeAsync(0)
+            await answerNext()
+            stop()
+            await answerNext()
+
+            const outcome = await scanned
+            if (!outcome.scanned) throw new Error('the scan did not run')
+            expect(outcome.stopped).toBe(true)
+            const found = 'found' in outcome ? outcome.found : outcome.results
+            expect(found.map(({ id }) => id)).toEqual(nextFound.slice(0, 1))
+            expect(reported()).toEqual(nextFound.slice(0, 1))
+          })
+
+          it('leave the scan started after it alone', async () => {
+            const first = start()
+            await vi.advanceTimersByTimeAsync(0)
+            stop()
+            const second = startNext()
+            await vi.advanceTimersByTimeAsync(0)
+            expect(wire).toEqual([firstRequest])
+
+            await answerNext()
+            expect(await first).toEqual(stoppedOutcome)
+            expect(client.state[flag]).toBe(true)
+            expect(getLastClientState()[flag]).toBe(true)
+            expect(progress()).toEqual([])
+
+            while (answers.length > 0) await answerNext()
+
+            expect(await second).toMatchObject(nextOutcome)
+            expect(wire).toEqual([firstRequest, ...nextRequests])
+            expect(mostOut).toBe(1)
+            expect(reported()).toEqual(nextFound)
+            expect(progress().at(-1)).toBe(100)
+            expect(Math.max(...progress())).toBe(100)
+            expect(client.state[flag]).toBe(false)
+          })
+
+          it('never go out where the stop comes while they wait for the wire', async () => {
+            const first = start()
+            await vi.advanceTimersByTimeAsync(0)
+            stop()
+            const second = startNext()
+            await vi.advanceTimersByTimeAsync(0)
+            stop()
+            while (answers.length > 0) await answerNext()
+
+            expect(await first).toEqual(stoppedOutcome)
+            expect(await second).toEqual(stoppedOutcome)
+            expect(wire).toEqual([firstRequest])
+          })
+
+          it('announce nothing where the stop comes while they wait for the poll', async () => {
+            await poll()
+
+            const scanned = start()
+            stop()
+            await answerNext()
+            await scanned
+
+            expect(getWindowCalls('scan_started')).toEqual([])
+            expect(progress()).toEqual([])
+            // The dialog's button reads this one.
+            expect(getLastClientState()[flag]).toBe(false)
+          })
+
+          it('do not come back with a scan started while both wait for the poll', async () => {
+            await poll()
+
+            const first = start()
+            stop()
+            const second = startNext()
+            while (answers.length > 0) await answerNext()
+
+            expect(await first).toEqual(stoppedOutcome)
+            expect(await second).toMatchObject(nextOutcome)
+            expect(wire).toEqual(['read 0', ...nextRequests])
+            expect(reported()).toEqual(nextFound)
+          })
+        })
+
+        // The renderer stops a unit id scan on every load, whatever runs.
+        it('go on where the other kind of scan is stopped', async () => {
+          const scanned = start()
+          await vi.advanceTimersByTimeAsync(0)
+          stopOther()
+          while (answers.length > 0) await answerNext()
+
+          expect(await scanned).toMatchObject({ scanned: true, stopped: false })
+          expect(wire).toHaveLength(2)
+        })
+      })
+
+      it('counts no step of a stopped register scan in the unit id scan after it', async () => {
+        await connectClient()
+        const gated: Array<() => void> = []
+        mockModbusRTU.readHoldingRegisters.mockImplementation(
+          () =>
+            new Promise((resolve) =>
+              gated.push(() => resolve({ data: [1], buffer: Buffer.from([0, 1]) }))
+            )
+        )
+        const first = client.scanRegisters({ addressRange: [50, 51], length: 1, timeout: 1000 })
+        await vi.advanceTimersByTimeAsync(0)
+        client.stopScanningRegisters()
+        const second = client.scanUnitIds({
+          range: [1, 4],
+          address: 0,
+          length: 1,
+          registerTypes: ['holding_registers'],
+          timeout: 1000
+        })
+        for (const answer of gated) {
+          // Past the 100 ms between two reports, so every step is reported.
+          await vi.advanceTimersByTimeAsync(150)
+          answer()
+          await vi.advanceTimersByTimeAsync(0)
+        }
+        await first
+        await second
+
+        expect(getWindowCalls('scan_progress').map((call) => call[1])).toEqual([25, 50, 75, 100])
       })
 
       // The poll's last read belongs to its group, whoever waits for it.

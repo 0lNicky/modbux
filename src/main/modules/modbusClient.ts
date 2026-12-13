@@ -83,13 +83,19 @@ interface WrittenRange {
   length: number
 }
 
+/** The flag in `ClientState` that says a scan holds the client. */
+type ScanFlag = 'scanningRegisters' | 'scanningUnitIds'
+
 type ScanUnitIdFn = ({
+  scan,
   id,
   address,
   length,
   registerTypes,
   timeout
-}: Omit<ScanUnitIDParameters, 'range'> & { id: number }) => Promise<ScanUnitIDResult | undefined>
+}: Omit<ScanUnitIDParameters, 'range'> & { id: number; scan: number }) => Promise<
+  ScanUnitIDResult | undefined
+>
 
 /**
  * What a write did with the port.
@@ -136,7 +142,8 @@ export type ReadOutcome =
  *
  * `scanned: false` means no request went out. `stopped` is true when a stop or
  * a disconnect cut the scan short, so a caller can tell a range that was
- * covered from one that was not.
+ * covered from one that was not. The answer of a request that was out at the
+ * stop is in neither list, because the window was not shown it either.
  */
 export type ScanRegistersOutcome =
   | { scanned: false; reason: 'busy' | 'not_connected' }
@@ -1378,6 +1385,35 @@ export class ModbusClient {
   // stops the poll. That is a consequence of scanning rather than something the
   // user asked for, so it is taken here and neither dialog does it.
   /**
+   * Which scan is running.
+   *
+   * A stop gives the client up with the scan's last request still out, so the
+   * next scan can set the same flag before the first one hears its answer. The
+   * flag says that a scan runs and this says which one. The two kinds share it,
+   * because `_requireClient` refuses either while the other runs.
+   */
+  private _scanGeneration = 0
+
+  private _isStopped = (scan: number): boolean => scan !== this._scanGeneration
+
+  /** Whether `scan` may send another request. */
+  private _mayScan = (scan: number): boolean =>
+    !this._isStopped(scan) && this._clientState.connectState === 'connected'
+
+  /** A stop of a kind that is not running leaves the other kind alone. */
+  private _stopScan = (flag: ScanFlag): void => {
+    if (!this._clientState[flag]) return
+    this._clientState[flag] = false
+    this._scanGeneration++
+  }
+
+  /** The end of a scan's loop, which frees the client only where the scan still holds it. */
+  private _endScan = (flag: ScanFlag, scan: number): void => {
+    if (!this._isStopped(scan)) this._clientState[flag] = false
+    this._sendClientState()
+  }
+
+  /**
    * Take the client for a scan once the poll has let go of it, or answer why not.
    *
    * The scan holds the client from before the wait. Set after it, the flag
@@ -1385,21 +1421,26 @@ export class ModbusClient {
    * takes, and a write asked for in that time goes out beside the scan.
    */
   private _claimForScan = async (
-    flag: 'scanningRegisters' | 'scanningUnitIds'
-  ): Promise<'busy' | 'not_connected' | undefined> => {
+    flag: ScanFlag
+  ): Promise<number | 'busy' | 'not_connected' | 'stopped'> => {
     if (!this._requireConnected('scan')) return 'not_connected'
     if (!this._requireClient('scan', true)) return 'busy'
+    const scan = ++this._scanGeneration
     this._clientState[flag] = true
     this.stopPolling()
     await this._pollReadsSettled()
     // Asked again, because the connection can go while the scan waits.
-    return this._requireConnected('scan') ? undefined : 'not_connected'
+    const connected = this._requireConnected('scan', this._isStopped(scan))
+    if (connected && !this._isStopped(scan)) return scan
+    this._endScan(flag, scan)
+    return connected ? 'stopped' : 'not_connected'
   }
 
   // Scan Unit ID
   public scanUnitIds = async (params: ScanUnitIDParameters): Promise<ScanUnitIdsOutcome> => {
-    const refused = await this._claimForScan('scanningUnitIds')
-    if (refused) return { scanned: false, reason: refused }
+    const scan = await this._claimForScan('scanningUnitIds')
+    if (scan === 'stopped') return { scanned: true, stopped: true, results: [] }
+    if (typeof scan !== 'number') return { scanned: false, reason: scan }
 
     const { range } = params
 
@@ -1410,9 +1451,7 @@ export class ModbusClient {
     const results: ScanUnitIDResult[] = []
     let stopped = false
     for (let id = range[0]; id <= range[1]; id++) {
-      const isOver =
-        !this._clientState.scanningUnitIds || this._clientState.connectState !== 'connected'
-      const result = isOver ? undefined : await this._scanUnitIds({ id, ...params })
+      const result = await this._scanUnitIds({ scan, id, ...params })
       if (!result) {
         stopped = true
         break
@@ -1420,18 +1459,21 @@ export class ModbusClient {
       results.push(result)
     }
 
-    this._clientState.scanningUnitIds = false
-    this._sendClientState()
+    this._endScan('scanningUnitIds', scan)
     return { scanned: true, stopped, results }
   }
 
-  public stopScanningUnitIds = (): void => {
-    // Set scanning unit id to false so the scanning is stopped
-    // after the last asynchonous operation has completed.
-    this._clientState.scanningUnitIds = false
-  }
+  public stopScanningUnitIds = (): void => this._stopScan('scanningUnitIds')
 
-  private _scanUnitIds: ScanUnitIdFn = async ({ address, id, length, registerTypes, timeout }) => {
+  /** One unit, or undefined where the scan ended before it was done with it. */
+  private _scanUnitIds: ScanUnitIdFn = async ({
+    scan,
+    address,
+    id,
+    length,
+    registerTypes,
+    timeout
+  }) => {
     const result: ScanUnitIDResult = {
       id,
       registerTypes: [],
@@ -1446,12 +1488,9 @@ export class ModbusClient {
     }
 
     for (const registerType of registerTypes) {
-      if (!this._clientState.scanningUnitIds) {
-        this._sendClientState()
-        return undefined
-      }
-
-      await this._holdingTheWire(async () => {
+      const asked = await this._holdingTheWire(async () => {
+        // Asked with the wire held, because the scan can end while it waits for it.
+        if (!this._mayScan(scan)) return false
         this._client.setID(id)
         this._client.setTimeout(timeout)
         let errorMessage: string | undefined
@@ -1465,14 +1504,11 @@ export class ModbusClient {
           if (isModbusException(error)) result.refusedRegisterTypes.push(registerType)
         }
         this._transactionLog.log(transactionIdKey, errorMessage)
+        return true
       })
+      if (!asked || this._isStopped(scan)) return undefined
 
       this._countScanStep()
-    }
-
-    if (!this._clientState.scanningUnitIds) {
-      this._sendClientState()
-      return undefined
     }
 
     this._sendUnitIdResult(result)
@@ -1489,8 +1525,9 @@ export class ModbusClient {
     const { unitId } = this._appState.connectionConfig
     const type = params.registerType ?? this._appState.registerConfig.type
 
-    const refused = await this._claimForScan('scanningRegisters')
-    if (refused) return { scanned: false, reason: refused }
+    const scan = await this._claimForScan('scanningRegisters')
+    if (scan === 'stopped') return { scanned: true, stopped: true, found: [], errors: [] }
+    if (typeof scan !== 'number') return { scanned: false, reason: scan }
 
     // The chunk is the stride, the divisor of the progress and the quantity of
     // every request, so it is one number here. `ScanRegistersParametersSchema`
@@ -1510,30 +1547,33 @@ export class ModbusClient {
     const errors: string[] = []
     let stopped = false
     for (let address = addressRange[0]; address <= addressRange[1]; address += length) {
-      if (!this._clientState.scanningRegisters || this._clientState.connectState !== 'connected') {
+      const chunk = await this._holdingTheWire(async () => {
+        // Asked with the wire held, because the scan can end while it waits for it.
+        if (!this._mayScan(scan)) return undefined
+        this._client.setID(unitId)
+        this._client.setTimeout(timeout)
+        return this._scanRegister(scan, address, length, type)
+      })
+      if (!chunk) {
         stopped = true
         break
       }
-      const chunk = await this._holdingTheWire(() => {
-        this._client.setID(unitId)
-        this._client.setTimeout(timeout)
-        return this._scanRegister(address, length, type)
-      })
       found.push(...chunk.rows)
       if (chunk.error) errors.push(chunk.error)
       this._countScanStep()
     }
 
-    this._clientState.scanningRegisters = false
-    this._sendClientState()
+    this._endScan('scanningRegisters', scan)
     return { scanned: true, stopped, found, errors }
   }
 
+  /** One chunk, or undefined where the scan was stopped before the answer. */
   private _scanRegister = async (
+    scan: number,
     address: number,
     length: number,
     type: RegisterType
-  ): Promise<{ rows: RegisterData[]; error?: string }> => {
+  ): Promise<{ rows: RegisterData[]; error?: string } | undefined> => {
     // The last chunk alone, so the stride its caller walks is untouched. What
     // one response carries is clamped there, where the same number is the
     // stride and the progress divisor.
@@ -1546,24 +1586,22 @@ export class ModbusClient {
     try {
       data = await this._readers[type](address, length, this._appState.registerConfig, true)
     } catch (error) {
-      const readError = error as Error
-      errorMessage = errorText(readError)
-      this._emitMessage({ message: errorMessage, variant: 'error', error })
+      errorMessage = errorText(error)
+      if (!this._isStopped(scan)) {
+        this._emitMessage({ message: errorMessage, variant: 'error', error })
+      }
     }
 
     this._transactionLog.log(transactionIdKey, errorMessage)
 
+    if (this._isStopped(scan)) return undefined
     if (!data) return { rows: [], error: errorMessage }
     data = data.filter((row) => (isBooleanRegister(type) ? row.bit : row.hex !== '0000'))
     this._sendData(data)
     return { rows: data }
   }
 
-  public stopScanningRegisters = (): void => {
-    // Set scanning registers to false so the scanning is stopped
-    // after the last asynchonous operation has completed.
-    this._clientState.scanningRegisters = false
-  }
+  public stopScanningRegisters = (): void => this._stopScan('scanningRegisters')
 
   /** The serial ports this machine has, for the two RTU COM fields. */
   public listSerialPorts = (): Promise<{ path: string; manufacturer?: string }[]> =>
