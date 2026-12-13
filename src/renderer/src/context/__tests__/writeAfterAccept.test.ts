@@ -40,11 +40,14 @@ describe('a payload the boundary refuses', () => {
     const { useClientZustand } = clientZustand
 
     await useClientZustand.getState().setUnitId('7')
-    dataZustand.useDataZustand.getState().setRegisterData(rows)
+    dataZustand.useDataZustand.setState({ groupRows: { a: rows }, scanRows: rows })
     await useClientZustand.getState().setUnitId('1,5')
 
     expect(useClientZustand.getState().connectionConfig.unitId).toBe(7)
-    expect(dataZustand.useDataZustand.getState().registerData).toHaveLength(1)
+    expect(dataZustand.useDataZustand.getState()).toMatchObject({
+      groupRows: { a: rows },
+      scanRows: rows
+    })
   })
 })
 
@@ -53,12 +56,13 @@ describe('a payload the boundary takes', () => {
   // are about another device.
   it('writes the unit id and drops the rows the old one answered', async () => {
     const { clientZustand, dataZustand } = await load()
-    dataZustand.useDataZustand.getState().setRegisterData(rows)
+    dataZustand.useDataZustand.setState({ groupRows: { a: rows }, scanRows: rows })
 
     await clientZustand.useClientZustand.getState().setUnitId('7')
 
     expect(clientZustand.useClientZustand.getState().connectionConfig.unitId).toBe(7)
-    expect(dataZustand.useDataZustand.getState().registerData).toEqual([])
+    expect(dataZustand.useDataZustand.getState().groupRows).toEqual({})
+    expect(dataZustand.useDataZustand.getState().scanRows).toEqual([])
   })
 
   // A mount of the masked field hands the setter the id the store already
@@ -68,22 +72,23 @@ describe('a payload the boundary takes', () => {
     const { clientZustand, dataZustand } = await load()
     const { useClientZustand } = clientZustand
     await useClientZustand.getState().setUnitId('7')
-    dataZustand.useDataZustand.getState().setRegisterData(rows)
+    dataZustand.useDataZustand.setState({ groupRows: { a: rows }, scanRows: rows })
     const calls: ApiCall[] = []
     recordApiCalls(calls)
 
     await useClientZustand.getState().setUnitId('7')
 
-    expect(dataZustand.useDataZustand.getState().registerData).toHaveLength(1)
+    expect(dataZustand.useDataZustand.getState()).toMatchObject({
+      groupRows: { a: rows },
+      scanRows: rows
+    })
     expect(calls).toEqual([])
   })
 
-  // `forgetFormerUnit`: a poll is about to put new rows there, and
-  // emptying the grid under it is a flicker rather than an answer.
-  it('keeps the rows while a poll is running', async () => {
+  it('drops the rows while a poll is running as well', async () => {
     const { clientZustand, dataZustand } = await load()
     const { useClientZustand } = clientZustand
-    dataZustand.useDataZustand.getState().setRegisterData(rows)
+    dataZustand.useDataZustand.setState({ groupRows: { a: rows }, scanRows: rows })
     dataZustand.useDataZustand.getState().setClientState({
       ...defaultClientState,
       connectState: 'connected',
@@ -93,7 +98,7 @@ describe('a payload the boundary takes', () => {
     await useClientZustand.getState().setUnitId('7')
 
     expect(useClientZustand.getState().connectionConfig.unitId).toBe(7)
-    expect(dataZustand.useDataZustand.getState().registerData).toHaveLength(1)
+    expect(dataZustand.useDataZustand.getState().groupRows).toEqual({})
   })
 })
 

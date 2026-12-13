@@ -2,12 +2,15 @@ import Box from '@mui/material/Box'
 import { useDataZustand } from '@renderer/context/data.zustand'
 import { useClientZustand } from '@renderer/context/client.zustand'
 import { meme } from '@renderer/components/shared/inputs/meme'
-import { useCallback } from 'react'
-import { BitColor, BitMapConfig } from '@shared'
+import { useCallback, useEffect, useRef } from 'react'
+import { BitColor, BitMapConfig, ByteOrder } from '@shared'
 import BitIndicator from './BitIndicator'
 
 interface BitMapDetailPanelProps {
   address: number
+  byteOrder: ByteOrder | undefined
+  /** Undefined while the group has no good read. */
+  word: number | undefined
 }
 
 // Bits are displayed column-major: 0–3 down column 1, 4–7 down column 2, etc.
@@ -16,10 +19,16 @@ const BIT_INDICES = Array.from({ length: 16 }, (_, i) => i)
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BitMapDetailPanel = meme(({ address }: BitMapDetailPanelProps): JSX.Element => {
-  const uint16 = useDataZustand(
-    (z) => z.registerData.find((r) => r.id === address)?.words?.uint16 ?? 0
-  )
+const BitMapDetailPanel = meme((props: BitMapDetailPanelProps): JSX.Element => {
+  const { address, byteOrder, word } = props
+
+  // In a ref for the toggle, so a poll that changes the word leaves the handler
+  // the sixteen indicators hold the same. The 0 is never written: an indicator
+  // with no value takes no click.
+  const lastWord = useRef(word ?? 0)
+  useEffect(() => {
+    lastWord.current = word ?? 0
+  }, [word])
 
   const bitConfig = useClientZustand(
     (z) => z.registerMapping[z.registerConfig.type][address]?.bitMap
@@ -39,8 +48,7 @@ const BitMapDetailPanel = meme(({ address }: BitMapDetailPanelProps): JSX.Elemen
   const handleToggle = useCallback(
     (bitIndex: number, currentValue: boolean) => {
       if (!canWrite) return
-      const currentUint16 =
-        useDataZustand.getState().registerData.find((r) => r.id === address)?.words?.uint16 ?? 0
+      const currentUint16 = lastWord.current
       const newUint16 = currentValue
         ? currentUint16 & ~(1 << bitIndex) // clear bit
         : currentUint16 | (1 << bitIndex) // set bit
@@ -49,10 +57,11 @@ const BitMapDetailPanel = meme(({ address }: BitMapDetailPanelProps): JSX.Elemen
         dataType: 'uint16',
         type: 'holding_registers',
         value: newUint16,
-        single: true
+        single: true,
+        byteOrder
       })
     },
-    [address, canWrite]
+    [address, byteOrder, canWrite]
   )
 
   // Every one of these takes the bit it is about, because `BitIndicator` is
@@ -135,7 +144,7 @@ const BitMapDetailPanel = meme(({ address }: BitMapDetailPanelProps): JSX.Elemen
         }}
       >
         {BIT_INDICES.map((bitIndex) => {
-          const value = Boolean((uint16 >> bitIndex) & 1)
+          const value = word === undefined ? undefined : Boolean((word >> bitIndex) & 1)
           const entry = bitConfig?.[String(bitIndex)]
           return (
             <BitIndicator

@@ -2,7 +2,7 @@ import { isConnectionAddressGiven } from '@shared'
 import { deepEqual } from 'fast-equals'
 import { useClientZustand } from './client.zustand'
 import { ClientZustand } from './client.zustand.types'
-import { showMapping, useDataZustand } from './data.zustand'
+import { useDataZustand } from './data.zustand'
 import { replayTop, useUndoZustand } from './undo.zustand'
 import {
   clientFieldReaders,
@@ -215,7 +215,8 @@ export const writeClientConfiguration = async (
   })
   if (outcome !== 'done') return outcome
   useClientZustand.getState().setName(target.name)
-  showMapping()
+  // The values on screen were read under the configuration before this one.
+  useDataZustand.getState().clearRegisterData()
   return 'done'
 }
 

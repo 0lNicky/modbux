@@ -7,15 +7,17 @@ import { MAX_WRITE_BITS } from '@shared'
 
 // WriteModal reaches both root stores, and each registers ipcRenderer listeners
 // on import. This one reads the group the coil is in.
-const { readGroups } = vi.hoisted(() => ({
-  readGroups: { coils: [] as { address: number; length: number }[] }
+const { readGroups, groupRows } = vi.hoisted(() => ({
+  readGroups: { coils: [] as { id: string; address: number; length: number }[] },
+  groupRows: {} as Record<string, unknown[]>
 }))
 vi.mock('@renderer/context/client.zustand', () => ({
   useClientZustand: (selector: (state: { readGroups: typeof readGroups }) => unknown): unknown =>
     selector({ readGroups })
 }))
 vi.mock('@renderer/context/data.zustand', () => ({
-  useDataZustand: Object.assign(() => undefined, { getState: () => ({ registerData: [] }) })
+  useDataZustand: (selector: (state: { groupRows: typeof groupRows }) => unknown): unknown =>
+    selector({ groupRows })
 }))
 
 const { enqueueSnackbar } = vi.hoisted(() => ({ enqueueSnackbar: vi.fn() }))
@@ -43,7 +45,8 @@ describe('the coil write', () => {
   beforeEach(() => {
     mockWrite.mockClear()
     enqueueSnackbar.mockClear()
-    readGroups.coils = [{ address: 0, length: 2000 }]
+    readGroups.coils = [{ id: 'a', address: 0, length: 2000 }]
+    groupRows.a = [{}]
     useValueInputZustand.setState({
       address: 0,
       coilFunction: 15,
@@ -110,11 +113,29 @@ describe('the coil write', () => {
     expect(written().length).toBe(1960)
   })
 
+  // FC15 would send false for every coil of the group that nobody read. The
+  // store still holds the choice of the dialog before.
+  it.each([
+    ['has no rows', undefined],
+    ['failed', []]
+  ])('writes the one coil alone where the group %s', async (_case, rows) => {
+    if (rows) groupRows.a = rows
+    else delete groupRows.a
+    const user = userEvent.setup()
+    render(<CoilFunctionSelect />)
+    expect(screen.getByTestId('write-fc15-btn')).toBeDisabled()
+
+    await user.click(screen.getByTestId('write-submit-btn'))
+
+    expect(mockWrite).toHaveBeenCalledWith(expect.objectContaining({ single: true }))
+  })
+
   it('counts from the start of the group the coil is in', async () => {
     readGroups.coils = [
-      { address: 0, length: 10 },
-      { address: 100, length: 4 }
+      { id: 'a', address: 0, length: 10 },
+      { id: 'b', address: 100, length: 4 }
     ]
+    groupRows.b = [{}]
     useValueInputZustand.setState({ address: 102, coils: [false, false, true, false] })
     const user = userEvent.setup()
     render(<CoilFunctionSelect />)

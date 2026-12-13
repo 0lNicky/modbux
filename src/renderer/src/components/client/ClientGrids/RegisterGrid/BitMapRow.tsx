@@ -5,9 +5,10 @@ import { useClientZustand } from '@renderer/context/client.zustand'
 import { BITMAP_DATATYPE } from '@shared'
 import { useEffect, useRef } from 'react'
 import BitMapDetailPanel from './BitMapDetailPanel/BitMapDetailPanel'
+import { GridPointRow } from './gridRows'
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BitMapRow, used as `slots.row` in the DataGrid.
+// BitMapRow, the row of a point.
 //
 // Normal rows render as GridRow unchanged. A bitmap row wraps GridRow and the
 // detail panel in one div, and reports what the panel measures so the grid can
@@ -18,11 +19,21 @@ import BitMapDetailPanel from './BitMapDetailPanel/BitMapDetailPanel'
 // panel's height.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BitMapRow = meme((props: GridRowProps): JSX.Element => {
-  const address = props.rowId as number
+interface BitMapRowProps extends GridRowProps {
+  point: GridPointRow
+}
 
-  const expandedAddress = useBitMapZustand((z) => z.expandedAddress)
-  const isExpanded = expandedAddress === address
+const BitMapRow = meme(({ point, ...gridRowProps }: BitMapRowProps): JSX.Element => {
+  const { id, groupId, address, byteOrder, data } = point
+
+  const isExpanded = useBitMapZustand((z) => z.expandedRowId === id)
+
+  // The place of the group in the list, which is how the e2e suite says which
+  // of two groups that hold one address it means.
+  const groupIndex = useClientZustand((z) =>
+    z.readGroups[z.registerConfig.type].findIndex((group) => group.id === groupId)
+  )
+  const props = { ...gridRowProps, 'data-group-index': groupIndex }
 
   const isBitmap =
     useClientZustand((z) => z.registerMapping[z.registerConfig.type][address]?.dataType) ===
@@ -55,7 +66,7 @@ const BitMapRow = meme((props: GridRowProps): JSX.Element => {
   // slot none, so `props.style` is undefined and reading it here only suggests
   // the wrapper carries the scroller's geometry.
   return (
-    <div data-id={address}>
+    <div data-id={id}>
       {/* The row is held at its own height by the expanded-row rule in
           RegisterGrid's sx: MUI writes min-height, max-height and --height
           from what getRowHeight answered, over anything passed in style. */}
@@ -63,7 +74,7 @@ const BitMapRow = meme((props: GridRowProps): JSX.Element => {
 
       {isExpanded && (
         <div ref={panelRef} style={{ overflow: 'hidden' }}>
-          <BitMapDetailPanel address={address} />
+          <BitMapDetailPanel address={address} byteOrder={byteOrder} word={data?.words?.uint16} />
         </div>
       )}
     </div>

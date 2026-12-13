@@ -24,22 +24,41 @@ describe('the layout on disk', () => {
 
     layout.getState().toggleGroupList()
     layout.getState().setStaleAfterSeconds(30)
+    layout.getState().setClientColumn('holding_registers', 'hex', false)
+    layout.getState().toggleMappedPointsOnly()
     layout.getState().setAppType('client')
     layout.getState().requestScrollToGroup('a')
 
-    expect(stored()).toEqual({ groupListCollapsed: true, staleAfterSeconds: 30 })
+    expect(stored()).toEqual({
+      groupListCollapsed: true,
+      staleAfterSeconds: 30,
+      clientColumns: {
+        coils: {},
+        discrete_inputs: {},
+        input_registers: {},
+        holding_registers: { hex: false }
+      },
+      mappedPointsOnly: true
+    })
   })
 
   it('comes back on the next start', async () => {
     const before = await load()
     before.getState().toggleGroupList()
     before.getState().setStaleAfterSeconds(30)
+    before.getState().setClientColumn('holding_registers', 'hex', false)
+    before.getState().toggleMappedPointsOnly()
 
     vi.resetModules()
     const after = await load()
 
     expect(after).not.toBe(before)
-    expect(after.getState()).toMatchObject({ groupListCollapsed: true, staleAfterSeconds: 30 })
+    expect(after.getState()).toMatchObject({
+      groupListCollapsed: true,
+      staleAfterSeconds: 30,
+      clientColumns: { holding_registers: { hex: false }, input_registers: {} },
+      mappedPointsOnly: true
+    })
     expect(after.getState().appType).toBeUndefined()
   })
 
@@ -55,6 +74,40 @@ describe('the layout on disk', () => {
 
     expect(layout.getState().staleAfterSeconds).toBe(10)
     expect(layout.getState().groupListCollapsed).toBe(collapsed)
+  })
+
+  // The blob of a version without these fields has neither.
+  it.each([
+    ['none', {}],
+    ['no object', { clientColumns: 'nonsense', mappedPointsOnly: 'yes' }]
+  ])('shows every column and row for %s', async (_what, fields) => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ state: { groupListCollapsed: true, ...fields }, version: 0 })
+    )
+
+    const { groupListCollapsed, clientColumns, mappedPointsOnly } = (await load()).getState()
+
+    expect(groupListCollapsed).toBe(true)
+    expect(mappedPointsOnly).toBe(false)
+    expect(clientColumns).toEqual({
+      coils: {},
+      discrete_inputs: {},
+      input_registers: {},
+      holding_registers: {}
+    })
+  })
+
+  it('keeps the columns of the other types beside one that does not parse', async () => {
+    const clientColumns = {
+      coils: { comment: 'off' },
+      discrete_inputs: {},
+      input_registers: {},
+      holding_registers: { hex: false }
+    }
+    localStorage.setItem(KEY, JSON.stringify({ state: { clientColumns }, version: 0 }))
+
+    expect((await load()).getState().clientColumns).toEqual({ ...clientColumns, coils: {} })
   })
 
   // Both windows read one key, and persist writes every field on every `set`.

@@ -14,6 +14,7 @@ import {
   type ReadGroups,
   type ReadGroupStatus
 } from '@shared'
+import { buildGridRows } from '@renderer/components/client/ClientGrids/RegisterGrid/gridRows'
 import { ApiCall, fireEvent, recordApiCalls, stubRenderer } from './stubRenderer'
 
 const calls: ApiCall[] = []
@@ -67,7 +68,19 @@ const load = async (): Promise<{
   return {
     client: () => useClientZustand.getState(),
     data: () => useDataZustand.getState(),
-    addresses: () => useDataZustand.getState().registerData.map(({ id }) => id)
+    // The addresses the grid shows a value at.
+    addresses: (): number[] => {
+      const { readGroups, registerConfig, registerMapping } = useClientZustand.getState()
+      const { groupStatuses, groupRows } = useDataZustand.getState()
+      return buildGridRows({
+        type: registerConfig.type,
+        groups: readGroups[registerConfig.type],
+        statuses: groupStatuses,
+        rowsByGroup: groupRows,
+        mapping: registerMapping[registerConfig.type],
+        mappedPointsOnly: false
+      }).flatMap((row) => (row.kind === 'point' && row.data ? [row.data.id] : []))
+    }
   }
 }
 
@@ -262,16 +275,6 @@ describe('what a change leaves of the rows', () => {
 
     expect(Object.keys(data().groupRows)).toEqual(['a', 'b'])
     expect(Object.keys(data().groupStatuses)).toEqual(['a', 'b'])
-  })
-
-  it('leaves the rows, and no status, to a poll that is running', async () => {
-    const { client, data, addresses } = await loadRead()
-    data().setClientState({ ...defaultClientState, connectState: 'connected', polling: true })
-
-    await client().setUnitId('3')
-
-    expect(addresses()).toEqual([0, 1, 10, 11])
-    expect(data().groupStatuses).toEqual({})
   })
 
   // The byte order is what a new group starts with. Every group there is has

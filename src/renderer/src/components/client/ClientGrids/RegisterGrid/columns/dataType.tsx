@@ -1,14 +1,14 @@
 import { GridColDef } from '@mui/x-data-grid/models'
-import { DataType, DataTypeSchema, RegisterData, RegisterMapObject } from '@shared'
+import { DataType, DataTypeSchema, RegisterMapObject } from '@shared'
+import { GridPointRow } from '../gridRows'
 
-export const dataTypeColumn = (registerMap: RegisterMapObject): GridColDef<RegisterData> => ({
+export const dataTypeColumn = (registerMap: RegisterMapObject): GridColDef<GridPointRow> => ({
   field: 'dataType',
   headerName: 'Data Type',
   width: 80,
   type: 'singleSelect',
   editable: true,
-  valueGetter: (_, row): DataType | undefined => {
-    const address = row.id
+  valueGetter: (_, { address }): DataType | undefined => {
     const register = registerMap[address]
     if (!register) return 'none'
     return register.dataType

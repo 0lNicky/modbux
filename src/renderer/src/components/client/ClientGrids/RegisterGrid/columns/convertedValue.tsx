@@ -1,12 +1,7 @@
 import { GridColDef, GridRenderCellParams } from '@mui/x-data-grid/models'
-import { useClientZustand } from '@renderer/context/client.zustand'
-import {
-  AddressGroup,
-  engineeringValue,
-  RegisterData,
-  RegisterMapObject,
-  visibleReadGroupAt
-} from '@shared'
+import { engineeringValue, RegisterMapObject } from '@shared'
+import { GridPointRow } from '../gridRows'
+import { rangeOfGroup } from './rangeOfGroup'
 
 /**
  * What a value cell shows, error included. `bitmapValueColumn` renders the same
@@ -18,12 +13,13 @@ import {
  * return type is the only place that says so.
  */
 export const renderConvertedValue = (
-  params: GridRenderCellParams<RegisterData>
+  params: GridRenderCellParams<GridPointRow>
 ): JSX.Element | string | number => {
-  if (params.row.error) {
+  const error = params.row.data?.error
+  if (error) {
     return (
-      <span style={{ color: 'var(--mui-palette-error-main)' }} title={params.row.error}>
-        {params.row.error}
+      <span style={{ color: 'var(--mui-palette-error-main)' }} title={error}>
+        {error}
       </span>
     )
   }
@@ -33,7 +29,7 @@ export const renderConvertedValue = (
 export const convertedValueColumn = (
   registerMap: RegisterMapObject,
   showRaw: boolean
-): GridColDef<RegisterData> => ({
+): GridColDef<GridPointRow> => ({
   field: 'value',
   hideable: false,
   type: 'string',
@@ -46,16 +42,6 @@ export const convertedValueColumn = (
 })
 
 /**
- * The range of the first visible group that holds `address`. A row does not say
- * which group it came from yet.
- */
-const rangeOfGroupAt = (address: number): AddressGroup | undefined => {
-  const { readGroups, registerConfig } = useClientZustand.getState()
-  const group = visibleReadGroupAt(readGroups[registerConfig.type], address)
-  return group && [group.address, group.length]
-}
-
-/**
  * The value a cell reads, scaled and interpolated. `bitmapValueColumn` hands
  * every row that is not a bitmap back to this, and it takes the map and the
  * raw flag rather than reaching into the column it builds on.
@@ -64,8 +50,8 @@ const rangeOfGroupAt = (address: number): AddressGroup | undefined => {
  * rows of its own read. A utf8 string is cut to the group the row was read in.
  */
 export const getConvertedValue = (
-  row: RegisterData,
+  { groupId, data }: GridPointRow,
   registerMap: RegisterMapObject,
   showRaw: boolean
 ): number | string | undefined =>
-  engineeringValue(row, registerMap, rangeOfGroupAt(row.id), showRaw)
+  data && engineeringValue(data, registerMap, rangeOfGroup(groupId), showRaw)

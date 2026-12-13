@@ -4,7 +4,7 @@ import { mutative } from 'zustand-mutative'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import {
   AppType,
-  DEFAULT_STALE_AFTER_SECONDS,
+  defaultPersistedLayout,
   LayoutZustand,
   PersistedLayout,
   PersistedLayoutSchema,
@@ -67,15 +67,22 @@ export const useLayoutZustand = create<
           state.appType = appType
         }),
 
-      groupListCollapsed: false,
+      ...defaultPersistedLayout(),
       toggleGroupList: () =>
         set((state) => {
           state.groupListCollapsed = !state.groupListCollapsed
         }),
-      staleAfterSeconds: DEFAULT_STALE_AFTER_SECONDS,
       setStaleAfterSeconds: (seconds) =>
         set((state) => {
           if (StaleAfterSecondsSchema.safeParse(seconds).success) state.staleAfterSeconds = seconds
+        }),
+      setClientColumn: (type, column, visible) =>
+        set((state) => {
+          state.clientColumns[type][column] = visible
+        }),
+      toggleMappedPointsOnly: () =>
+        set((state) => {
+          state.mappedPointsOnly = !state.mappedPointsOnly
         }),
       scrollToGroupId: undefined,
       requestScrollToGroup: (id) =>
@@ -86,9 +93,11 @@ export const useLayoutZustand = create<
     {
       name: 'layout.zustand',
       storage: layoutStorage,
-      partialize: ({ groupListCollapsed, staleAfterSeconds }) => ({
+      partialize: ({ groupListCollapsed, staleAfterSeconds, clientColumns, mappedPointsOnly }) => ({
         groupListCollapsed,
-        staleAfterSeconds
+        staleAfterSeconds,
+        clientColumns,
+        mappedPointsOnly
       }),
       merge: (persisted, current) => ({ ...current, ...PersistedLayoutSchema.parse(persisted) })
     }

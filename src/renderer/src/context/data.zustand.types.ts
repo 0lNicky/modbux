@@ -9,11 +9,11 @@ import {
 } from '@shared'
 
 export interface DataZustand {
-  // Register data
-  registerData: RegisterData[]
-  setRegisterData: (data: RegisterData[]) => void
-  appendRegisterData: (data: RegisterData[]) => void
-  /** Empties the grid, and forgets the rows it would be drawn from again. */
+  /** What a register scan found. Temporary: Task 6 replaces it with `scanGroups`. */
+  scanRows: RegisterData[]
+  appendScanRows: (rows: RegisterData[]) => void
+  clearScanRows: () => void
+  /** Forgets every value on screen, those a scan found included. */
   clearRegisterData: () => void
 
   // Read groups, by group id

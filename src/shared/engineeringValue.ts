@@ -116,28 +116,18 @@ export const engineeringValue = (
 const utf8Decoder = new TextDecoder('utf-8')
 
 /**
- * The part of a utf8 word that belongs to the register at `address`: two
- * bytes per register, up to the next register the mapping gives a type, the
- * length the mapping names or the end of the group, whichever comes first.
+ * How many registers the string at `address` takes: up to the next register the
+ * mapping gives a type, the length the mapping names or the end of the group,
+ * whichever comes first.
  *
- * `bytes` is the rest of the read, cut to the point's own bytes before it is
- * decoded. Decoding the read first and counting characters gave a point
- * holding `中文` three registers and the `ABCD` after it, and decoding it first
- * and cutting bytes of the result lost the count at every invalid byte.
- *
- * The group is [startAddress, + length), and `<=` took two characters out of
- * whatever was read after it.
+ * The group is [startAddress, + length), and `<=` took a register of whatever
+ * was read after it.
  */
-const utf8Value = (
-  bytes: Uint8Array,
+export const utf8Width = (
   address: number,
   registerMap: RegisterMapObject,
-  group: AddressGroup | undefined
-): string | undefined => {
-  if (!group) return undefined
-  const [startAddress, length] = group
-  if (address < startAddress || address >= startAddress + length) return undefined
-
+  [startAddress, length]: AddressGroup
+): number => {
   const named = registerMap[address]?.length ?? Infinity
   let count = 1
   let register = registerMap[address + count]
@@ -149,6 +139,27 @@ const utf8Value = (
     count++
     register = registerMap[address + count]
   }
+  return count
+}
 
-  return utf8Decoder.decode(bytes.subarray(0, count * 2))
+/**
+ * The part of a utf8 word that belongs to the register at `address`, two bytes
+ * per register.
+ *
+ * `bytes` is the rest of the read, cut to the point's own bytes before it is
+ * decoded. Decoding the read first and counting characters gave a point
+ * holding `中文` three registers and the `ABCD` after it, and decoding it first
+ * and cutting bytes of the result lost the count at every invalid byte.
+ */
+const utf8Value = (
+  bytes: Uint8Array,
+  address: number,
+  registerMap: RegisterMapObject,
+  group: AddressGroup | undefined
+): string | undefined => {
+  if (!group) return undefined
+  const [startAddress, length] = group
+  if (address < startAddress || address >= startAddress + length) return undefined
+
+  return utf8Decoder.decode(bytes.subarray(0, utf8Width(address, registerMap, group) * 2))
 }

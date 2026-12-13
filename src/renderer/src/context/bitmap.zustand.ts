@@ -5,11 +5,11 @@ import { BitMapZustand } from './bitmap.zustand.types'
 
 export const useBitMapZustand = create<BitMapZustand, [['zustand/mutative', never]]>(
   mutative((set) => ({
-    expandedAddress: null,
+    expandedRowId: null,
 
-    toggleExpanded: (address): void =>
+    toggleExpanded: (rowId): void =>
       set((state) => {
-        state.expandedAddress = state.expandedAddress === address ? null : address
+        state.expandedRowId = state.expandedRowId === rowId ? null : rowId
       }),
 
     detailHeight: 0,

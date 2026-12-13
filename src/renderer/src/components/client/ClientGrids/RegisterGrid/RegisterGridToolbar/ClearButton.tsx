@@ -3,7 +3,9 @@ import { meme } from '@renderer/components/shared/inputs/meme'
 import { useDataZustand } from '@renderer/context/data.zustand'
 
 const ClearButton = meme((): JSX.Element => {
-  const noData = useDataZustand((z) => z.registerData.length === 0)
+  const noData = useDataZustand(
+    (z) => z.scanRows.length === 0 && Object.values(z.groupRows).every(({ length }) => length === 0)
+  )
   const polling = useDataZustand((z) => z.clientState.polling)
   const disabled = noData || polling
 

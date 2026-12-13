@@ -2,7 +2,6 @@ import Box from '@mui/material/Box'
 import { meme } from '@renderer/components/shared/inputs/meme'
 import PollButton from './PollButton'
 import ReadButton from './ReadButton'
-import AddressBaseToggle from '@renderer/components/shared/inputs/AddressBaseToggle'
 import TimeSettings from './TimeSettings'
 import LoadButton from './LoadButton'
 import SaveButton from './SaveButton'
@@ -10,8 +9,8 @@ import ClearConfigButton from './ClearConfigButton'
 import ClearButton from './ClearButton'
 import ShowLogButton from './ShowLogButton'
 import MenuButton from './MenuButton/MenuButton'
-import RawButton from './RawButton'
 import ClearFiltersButton from './ClearFiltersButton'
+import ViewMenu from './ViewMenu/ViewMenu'
 import { useClientZustand } from '@renderer/context/client.zustand'
 import { useDataZustand } from '@renderer/context/data.zustand'
 import TextField from '@mui/material/TextField'
@@ -71,9 +70,8 @@ const RegisterGridToolbar = meme(() => {
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
         <PollButton />
         <ReadButton />
-        <AddressBaseToggle baseTestId="reg-base" />
         <TimeSettings />
-        <RawButton />
+        <ViewMenu />
         <ClearFiltersButton />
       </Box>
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flex: 1 }}>

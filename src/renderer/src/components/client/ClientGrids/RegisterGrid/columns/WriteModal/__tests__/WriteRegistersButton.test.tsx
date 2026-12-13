@@ -10,7 +10,7 @@ vi.mock('@renderer/context/client.zustand', () => ({
   useClientZustand: Object.assign(() => undefined, { getState: () => ({}) })
 }))
 vi.mock('@renderer/context/data.zustand', () => ({
-  useDataZustand: Object.assign(() => undefined, { getState: () => ({ registerData: [] }) })
+  useDataZustand: Object.assign(() => undefined, { getState: () => ({ groupRows: {} }) })
 }))
 
 import { WriteRegistersButton } from '../WriteModal'

@@ -1,6 +1,6 @@
 import { GridColDef } from '@mui/x-data-grid/models'
 import { useClientZustand } from '@renderer/context/client.zustand'
-import { RegisterData, isNumberRegister } from '@shared'
+import { isNumberRegister } from '@shared'
 import { useMemo } from 'react'
 import { addressColumn } from './address'
 import { bitColumn } from './bit'
@@ -12,14 +12,16 @@ import { valueColumn } from './value'
 import { commentColumn } from './comment'
 import { writeActionColumn } from './write'
 import { interpolationColumn } from './interpolation'
-import { groupEndColumn } from './groupEnd'
 import { useLayoutZustand } from '@renderer/context/layout.zustand'
 import { bitmapValueColumn } from './bitmapValueColumn'
+import { GridPointRow, GridRow } from '../gridRows'
+import { ClientColumn } from './clientColumns'
+import { overGroups } from './overGroups'
 
 //
 //
 // COLUMNS
-const useRegisterGridColumns = (): GridColDef<RegisterData>[] => {
+const useRegisterGridColumns = (): GridColDef<GridRow>[] => {
   const type = useClientZustand((z) => z.registerConfig.type)
   const registerMap = useClientZustand((z) => z.registerMapping[type])
 
@@ -28,11 +30,18 @@ const useRegisterGridColumns = (): GridColDef<RegisterData>[] => {
   const show64Bit = useClientZustand((z) => z.registerConfig.show64BitValues)
 
   const showRaw = useLayoutZustand((z) => z.showClientRawValues)
+  const choices = useLayoutZustand((z) => z.clientColumns[type])
 
   return useMemo(() => {
     const registers16Bit = isNumberRegister(type)
 
-    const columns: GridColDef<RegisterData>[] = [addressColumn(addressBase)]
+    /** The column, unless the View menu took it away. */
+    const chosen = (
+      name: ClientColumn,
+      column: GridColDef<GridPointRow>
+    ): GridColDef<GridPointRow>[] => (choices[name] === false ? [] : [column])
+
+    const columns: GridColDef<GridPointRow>[] = [addressColumn(addressBase)]
 
     if (!registers16Bit) {
       columns.push(bitColumn)
@@ -40,13 +49,12 @@ const useRegisterGridColumns = (): GridColDef<RegisterData>[] => {
 
     if (registers16Bit) {
       columns.push(
-        dataTypeColumn(registerMap),
+        ...chosen('dataType', dataTypeColumn(registerMap)),
         bitmapValueColumn(registerMap, showRaw),
-        scalingFactorColumn(registerMap),
-        interpolationColumn(type),
-        groupEndColumn(registerMap),
-        hexColumn,
-        binaryColumn
+        ...chosen('scalingFactor', scalingFactorColumn(registerMap)),
+        ...chosen('interpolation', interpolationColumn(type)),
+        ...chosen('hex', hexColumn(registerMap)),
+        ...chosen('binary', binaryColumn)
       )
     }
 
@@ -70,14 +78,13 @@ const useRegisterGridColumns = (): GridColDef<RegisterData>[] => {
       )
     }
 
-    columns.push(commentColumn(registerMap))
+    columns.push(...chosen('comment', commentColumn(registerMap)))
 
-    if (['coils', 'holding_registers'].includes(type)) {
-      columns.push(writeActionColumn(type))
-    }
+    if (type === 'holding_registers') columns.push(...chosen('write', writeActionColumn(type)))
+    if (type === 'coils') columns.push(...chosen('control', writeActionColumn(type)))
 
-    return columns
-  }, [type, addressBase, advanced, show64Bit, registerMap, showRaw])
+    return columns.map(overGroups)
+  }, [type, addressBase, advanced, show64Bit, registerMap, showRaw, choices])
 }
 
 export default useRegisterGridColumns

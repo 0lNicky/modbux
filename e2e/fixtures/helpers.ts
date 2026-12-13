@@ -55,9 +55,20 @@ export async function clearClientConfig(p: Page, confirms = true): Promise<void>
   await expect(confirm).toHaveCount(0)
 }
 
-/** Locate a specific cell in the MUI DataGrid (client side) */
-export function cellLocator(p: Page, rowId: number, field: string): Locator {
-  return p.locator(`.MuiDataGrid-row[data-id="${rowId}"] [data-field="${field}"]`)
+/**
+ * The row of an address in the register grid, under the read group at
+ * `groupIndex` of the list, hidden groups counted. An address in two groups has
+ * two rows.
+ */
+export function rowLocator(p: Page, address: number, groupIndex = 0): Locator {
+  return p.locator(
+    `.register-grid .MuiDataGrid-row[data-group-index="${groupIndex}"][data-id$=":${address}"]`
+  )
+}
+
+/** One cell of the row `rowLocator` finds */
+export function cellLocator(p: Page, address: number, field: string, groupIndex = 0): Locator {
+  return rowLocator(p, address, groupIndex).locator(`[data-field="${field}"]`)
 }
 
 /**
@@ -68,18 +79,23 @@ export function cellLocator(p: Page, rowId: number, field: string): Locator {
  * so a spec that names a far column without this passes on one machine and
  * fails on another. CI is the case that matters: nothing pins the size there.
  *
- * With a row id it waits for that row's cell rather than the column header,
+ * With an address it waits for that row's cell rather than the column header,
  * because the header of a column can be rendered while its cells are not.
  * Starts from the left each time, so a scroll a previous call left behind
  * cannot hide the target. Returns at once when it is already there, which is
  * every call on a window wide enough.
  */
-export async function scrollToColumn(p: Page, field: string, rowId?: number): Promise<void> {
+export async function scrollToColumn(
+  p: Page,
+  field: string,
+  address?: number,
+  groupIndex = 0
+): Promise<void> {
   const grid = p.locator('.register-grid')
   const target =
-    rowId === undefined
+    address === undefined
       ? grid.locator(`.MuiDataGrid-columnHeader[data-field="${field}"]`)
-      : grid.locator(`.MuiDataGrid-row[data-id="${rowId}"] [data-field="${field}"]`)
+      : cellLocator(p, address, field, groupIndex)
   if ((await target.count()) > 0) return
 
   const scroller = grid.locator('.MuiDataGrid-virtualScroller')
@@ -117,9 +133,14 @@ export async function expectColumn(p: Page, field: string, present: boolean): Pr
  * depends on the window and CI pins no size. A Windows runner with a smaller
  * screen renders fewer of both than this machine does.
  */
-export async function scrollToCell(p: Page, rowId: number, field: string): Promise<void> {
-  await scrollToRow(p, rowId)
-  await scrollToColumn(p, field, rowId)
+export async function scrollToCell(
+  p: Page,
+  address: number,
+  field: string,
+  groupIndex = 0
+): Promise<void> {
+  await scrollToRow(p, address, groupIndex)
+  await scrollToColumn(p, field, address, groupIndex)
 }
 
 /**
@@ -131,9 +152,14 @@ export async function scrollToCell(p: Page, rowId: number, field: string): Promi
  * read's data while a new read or a freshly loaded mapping is on its way, and a
  * snapshot has no second chance.
  */
-export async function cell(p: Page, rowId: number, field: string): Promise<string> {
-  await scrollToCell(p, rowId, field)
-  return ((await cellLocator(p, rowId, field).textContent()) ?? '').trim()
+export async function cell(
+  p: Page,
+  address: number,
+  field: string,
+  groupIndex = 0
+): Promise<string> {
+  await scrollToCell(p, address, field, groupIndex)
+  return ((await cellLocator(p, address, field, groupIndex).textContent()) ?? '').trim()
 }
 
 /**
@@ -152,32 +178,34 @@ export async function sectionCount(p: Page, registerType: string): Promise<numbe
 /** Assert a cell's text, retrying until it matches or the timeout expires. */
 export async function expectCell(
   p: Page,
-  rowId: number,
+  address: number,
   field: string,
-  expected: string | RegExp
+  expected: string | RegExp,
+  groupIndex = 0
 ): Promise<void> {
-  await scrollToCell(p, rowId, field)
-  await expect(cellLocator(p, rowId, field)).toHaveText(expected)
+  await scrollToCell(p, address, field, groupIndex)
+  await expect(cellLocator(p, address, field, groupIndex)).toHaveText(expected)
 }
 
 /** Assert a cell contains a substring, retrying until it does or the timeout expires. */
 export async function expectCellContains(
   p: Page,
-  rowId: number,
+  address: number,
   field: string,
   expected: string,
-  options?: { ignoreCase?: boolean }
+  options?: { ignoreCase?: boolean },
+  groupIndex = 0
 ): Promise<void> {
-  await scrollToCell(p, rowId, field)
-  await expect(cellLocator(p, rowId, field)).toContainText(expected, options)
+  await scrollToCell(p, address, field, groupIndex)
+  await expect(cellLocator(p, address, field, groupIndex)).toContainText(expected, options)
 }
 
 /**
  * Assert a cell of the newest row in the transaction log, which must be open.
  *
- * The register grid helpers above address a row by a numeric id; a transaction's
- * id is a string, and the grid lists the newest first, so the newest is the
- * first row under the header.
+ * The register grid helpers above find a row by its address, which is not what a
+ * transaction is filed under. The grid lists the newest first, so the newest is
+ * the first row under the header.
  */
 export async function expectNewestTransactionCell(
   p: Page,
@@ -358,8 +386,8 @@ export async function readRegisters(
 ): Promise<void> {
   await setOnlyReadGroup(p, address, length)
   await p.getByTestId('read-btn').click()
-  // Wait for at least one row to appear with the requested start address
-  await expect(p.locator(`.MuiDataGrid-row[data-id="${address}"]`)).toBeVisible({ timeout: 5000 })
+  // The rows are there before the read, so the header says when it is done.
+  await expect(p.getByTestId('group-header-0')).not.toHaveAttribute('data-outcome', 'unread')
 }
 
 /** Clear the client data grid */
@@ -609,32 +637,38 @@ export async function cleanServerState(p: Page): Promise<void> {
   await p.waitForTimeout(500)
 }
 
+/** Open the View menu of the register grid */
+export async function openViewMenu(p: Page): Promise<void> {
+  await p.getByTestId('view-menu-btn').click()
+  await expect(p.getByTestId('view-mapped-only')).toBeVisible()
+}
+
+/** Close the View menu */
+export async function closeViewMenu(p: Page): Promise<void> {
+  await p.keyboard.press('Escape')
+  await expect(p.getByTestId('view-mapped-only')).toHaveCount(0)
+}
+
+/** Switch one checkbox of the open View menu on or off, whatever it is now */
+export async function setViewOption(p: Page, testId: string, checked: boolean): Promise<void> {
+  const box = p.getByTestId(testId).locator('input[type="checkbox"]')
+  await box.setChecked(checked)
+  await expect(box).toBeChecked({ checked })
+}
+
 /**
- * Toggle advanced mode (and 64-bit values) in the client menu.
- * Idempotent: only clicks checkboxes when their state doesn't match `enabled`.
+ * Show or hide the decoded columns, the 64 bit ones with them, in the View menu.
+ *
+ * The menu has them for the register types alone, so switching them on goes to
+ * Holding Registers first.
  */
 export async function setAdvancedMode(p: Page, enabled: boolean): Promise<void> {
   if (enabled) await selectRegisterType(p, 'Holding Registers')
 
-  await p.getByTestId('menu-btn').click()
-  await p.getByTestId('advanced-mode-checkbox').waitFor({ state: 'visible', timeout: 5000 })
-
-  const advInput = p.getByTestId('advanced-mode-checkbox').locator('input[type="checkbox"]')
-  if ((await advInput.isChecked()) !== enabled) {
-    await p.getByTestId('advanced-mode-checkbox').click()
-    await p.waitForTimeout(200)
-  }
-
-  if (enabled) {
-    const show64Input = p.getByTestId('show-64bit-checkbox').locator('input[type="checkbox"]')
-    if (!(await show64Input.isChecked())) {
-      await p.getByTestId('show-64bit-checkbox').click()
-      await p.waitForTimeout(200)
-    }
-  }
-
-  await p.keyboard.press('Escape')
-  await p.waitForTimeout(200)
+  await openViewMenu(p)
+  await setViewOption(p, 'view-advanced-mode', enabled)
+  if (enabled) await setViewOption(p, 'view-64bit', true)
+  await closeViewMenu(p)
 }
 
 /** Convenience alias for setAdvancedMode(p, true) */
@@ -643,18 +677,11 @@ export const enableAdvancedMode = (p: Page): Promise<void> => setAdvancedMode(p,
 /** Convenience alias for setAdvancedMode(p, false) */
 export const disableAdvancedMode = (p: Page): Promise<void> => setAdvancedMode(p, false)
 
-/** Set RAW toggle button to the desired state */
+/** Switch raw values on or off in the View menu, with a register type on screen */
 export async function setClientRawMode(p: Page, enabled: boolean): Promise<void> {
-  const rawBtn = p.getByTestId('raw-btn')
-  const classes = await rawBtn.getAttribute('class')
-  // MUI v9 split composite class names: the on-state is `contained` plus
-  // `colorWarning` as two classes rather than a single `containedWarning`.
-  const isEnabled = classes?.includes('MuiButton-colorWarning') ?? false
-
-  if (enabled !== isEnabled) await rawBtn.click()
-
-  if (enabled) await expect(rawBtn).toHaveClass(/MuiButton-colorWarning/)
-  else await expect(rawBtn).not.toHaveClass(/MuiButton-colorWarning/)
+  await openViewMenu(p)
+  await setViewOption(p, 'view-raw-values', enabled)
+  await closeViewMenu(p)
 }
 
 /** Convenience alias for setClientRawMode(p, true) */
@@ -668,16 +695,12 @@ export const disableClientRawMode = (p: Page): Promise<void> => setClientRawMode
 /**
  * Scroll the DataGrid virtual scroller so a specific row is visible.
  *
- * Scoped to the register grid where there is one: the transaction log is a
- * second DataGrid, and an unscoped scroller is a strict-mode failure whenever
- * the log is open.
+ * Scoped to the register grid: the transaction log is a second DataGrid, and an
+ * unscoped scroller is a strict-mode failure whenever the log is open.
  */
-export async function scrollToRow(p: Page, rowId: number): Promise<void> {
-  const registerGrid = p.locator('.register-grid')
-  const grid =
-    (await registerGrid.count()) > 0 ? registerGrid : p.locator('.MuiDataGrid-root').first()
-  const row = grid.locator(`.MuiDataGrid-row[data-id="${rowId}"]`)
-  const scroller = grid.locator('.MuiDataGrid-virtualScroller')
+export async function scrollToRow(p: Page, address: number, groupIndex = 0): Promise<void> {
+  const row = rowLocator(p, address, groupIndex)
+  const scroller = p.locator('.register-grid .MuiDataGrid-virtualScroller')
 
   // If already visible, nothing to do
   if ((await row.count()) > 0 && (await row.isVisible())) return
@@ -693,9 +716,13 @@ export async function scrollToRow(p: Page, rowId: number): Promise<void> {
 }
 
 /** Read a cell value, scrolling to its row and its column if needed */
-export async function scrollCell(p: Page, rowId: number, field: string): Promise<string> {
-  await scrollToRow(p, rowId)
-  return cell(p, rowId, field)
+export async function scrollCell(
+  p: Page,
+  address: number,
+  field: string,
+  groupIndex = 0
+): Promise<string> {
+  return cell(p, address, field, groupIndex)
 }
 
 /**
@@ -836,19 +863,13 @@ export async function clearRegisterType(
   await expect(p.getByTestId(`section-${type}`)).toContainText('(0)')
 }
 
-/** Load dummy data at a specific address range (must be disconnected) */
+/**
+ * Show a range to edit without reading it. A group that was never read has a
+ * row for each of its addresses.
+ */
 export async function loadDummyData(p: Page, address: string, length: string): Promise<void> {
-  await test.step(`load dummy data @ ${address} (len ${length})`, async () => {
-    await setOnlyReadGroup(p, address, length)
-
-    await p.getByTestId('menu-btn').click()
-    const dummyBtn = p.getByTestId('load-dummy-data-btn')
-    await expect(dummyBtn).toBeVisible()
-    await dummyBtn.click()
-
-    // Wait for the first row of this range to appear
-    await expect(p.locator(`.MuiDataGrid-row[data-id="${address}"]`)).toBeVisible()
-  })
+  await setOnlyReadGroup(p, address, length)
+  await expect(rowLocator(p, Number(address))).toBeVisible()
 }
 
 /** Get the port of the second server (navigates to server view and back to client) */

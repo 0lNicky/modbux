@@ -141,24 +141,43 @@ export const WriteRegistersButton = meme(() => {
   )
 })
 
+interface CoilRange {
+  groupId: string | undefined
+  start: number
+  length: number
+}
+
 /**
  * The range an FC15 from `address` stays in: the read group the coil is in, or
  * the coil alone where no visible group holds it.
  */
-const useCoilRange = (address: number): { start: number; length: number } => {
+const useCoilRange = (address: number): CoilRange => {
   const groups = useClientZustand((z) => z.readGroups.coils)
   return useMemo(() => {
     const group = visibleReadGroupAt(groups, address)
-    return group ? { start: group.address, length: group.length } : { start: address, length: 1 }
+    return group
+      ? { groupId: group.id, start: group.address, length: group.length }
+      : { groupId: undefined, start: address, length: 1 }
   }, [groups, address])
 }
+
+/**
+ * Whether the group was not read, so its coils are unknown.
+ *
+ * FC15 writes every coil to the end of the group, and one it knows nothing
+ * about would go out as false.
+ */
+const useCoilsUnknown = (groupId: string | undefined): boolean =>
+  useDataZustand((z) => groupId !== undefined && !z.groupRows[groupId]?.length)
 
 export const CoilFunctionSelect = meme(() => {
   const { enqueueSnackbar } = useSnackbar()
   const address = useValueInputZustand((z) => z.address)
-  const { start } = useCoilRange(address)
+  const { groupId, start } = useCoilRange(address)
+  const unknown = useCoilsUnknown(groupId)
   const coils = useValueInputZustand((z) => z.coils)
-  const coilFunction = useValueInputZustand((z) => z.coilFunction)
+  const chosenFunction = useValueInputZustand((z) => z.coilFunction)
+  const coilFunction = unknown ? 5 : chosenFunction
 
   const handleFunctionChange = useCallback((_event: unknown, value: 5 | 15 | null): void => {
     if (value === null) return
@@ -212,8 +231,9 @@ export const CoilFunctionSelect = meme(() => {
         </ToggleButton>
         <ToggleButton
           sx={{ flex: 1, flexBasis: 0 }}
-          title="FC15: Write multiple coils"
+          title={unknown ? 'FC15 needs a good read of the group' : 'FC15: Write multiple coils'}
           value={15}
+          disabled={unknown}
           data-testid="write-fc15-btn"
         >
           15
@@ -262,15 +282,18 @@ const CoilButton = meme(({ address, index }: CoilButtonProps) => {
 
 export const Coils = meme(() => {
   const address = useValueInputZustand((z) => z.address)
-  const { start, length } = useCoilRange(address)
+  const { groupId, start, length } = useCoilRange(address)
+  const unknown = useCoilsUnknown(groupId)
   const coils = useValueInputZustand((z) => z.coils)
-  const coilFunction = useValueInputZustand((z) => z.coilFunction)
+  const chosenFunction = useValueInputZustand((z) => z.coilFunction)
+  const coilFunction = unknown ? 5 : chosenFunction
 
   useEffect(() => {
     const valueInputZustand = useValueInputZustand.getState()
-    const { registerData } = useDataZustand.getState()
-    valueInputZustand.initCoils(seedCoils(registerData, start, length))
-  }, [length, start])
+    const { groupRows } = useDataZustand.getState()
+    const rows = groupId === undefined ? undefined : groupRows[groupId]
+    valueInputZustand.initCoils(seedCoils(rows ?? [], start, length))
+  }, [groupId, length, start])
 
   // What the picker draws is what one FC15 can write: from the coil pressed to
   // the end of the read group, and at most `MAX_WRITE_BITS` of them. A group

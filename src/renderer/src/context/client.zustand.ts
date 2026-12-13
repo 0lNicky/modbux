@@ -36,7 +36,7 @@ import {
   RegisterType,
   SerialPortOptions
 } from '@shared'
-import { drawGroupRows, useDataZustand } from './data.zustand'
+import { dropScanRows, useDataZustand } from './data.zustand'
 import { loadSerialPorts } from './serialPorts'
 import { repairPersistedStore } from './repairPersistedStore'
 import { useUndoZustand } from './undo.zustand'
@@ -79,14 +79,11 @@ export const flushRegisterMappingToMain = async (
   return (await window.api.setRegisterMapping(registerMapping)) ?? false
 }
 
-/**
- * Drops what another unit id answered: every group status, and the rows unless
- * a poll is about to replace them.
- */
+/** Drops what another unit id answered: every group status and every row. */
 const forgetFormerUnit = (): void => {
-  const { clientState, clearGroupStatuses, clearRegisterData } = useDataZustand.getState()
+  const { clearGroupStatuses, clearRegisterData } = useDataZustand.getState()
   clearGroupStatuses()
-  if (!clientState.polling) clearRegisterData()
+  clearRegisterData()
 }
 
 /**
@@ -311,7 +308,7 @@ export const useClientZustand = create<
         useDataZustand
           .getState()
           .forgetGroups(changedReadGroupIds(before, next, ['address', 'length', 'byteOrder']))
-        drawGroupRows()
+        dropScanRows()
         return true
       },
       addReadGroup: async (type, { name, address, length, byteOrder }) => {
@@ -540,7 +537,7 @@ export const useClientZustand = create<
           state.registerConfig.type = type
         })
         recordField('type', before, type)
-        drawGroupRows()
+        dropScanRows()
         return true
       },
       setByteOrder: async (byteOrder) => {

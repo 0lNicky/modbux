@@ -6,15 +6,17 @@ import WriteModal from '@renderer/components/client/ClientGrids/RegisterGrid/col
 import { meme } from '@renderer/components/shared/inputs/meme'
 import { useLayoutZustand } from '@renderer/context/layout.zustand'
 import { useDataZustand } from '@renderer/context/data.zustand'
-import { RegisterType, RegisterData } from '@shared'
+import { RegisterType } from '@shared'
 import { ReactElement, useEffect, useRef, useState } from 'react'
+import { GridPointRow } from '../gridRows'
 
 interface ActionProps {
+  rowId: string
   address: number
   type: RegisterType
 }
 
-const Action = meme(({ address, type }: ActionProps): JSX.Element => {
+const Action = meme(({ rowId, address, type }: ActionProps): JSX.Element => {
   const [open, setOpen] = useState(false)
 
   const text = type === 'coils' ? 'Write Coil' : 'Write Register'
@@ -25,8 +27,8 @@ const Action = meme(({ address, type }: ActionProps): JSX.Element => {
     return z.clientState.polling || z.clientState.connectState !== 'connected'
   })
 
-  // Set values to raw when opening the write modal so you see what the value is without scaling
-  // The button colors yellow when active, so it's clear it's active so the user has to switch is off manually
+  // The dialog writes the unscaled value, so the grid shows that one beside it.
+  // It stays on after the dialog, and the View button turns yellow to say so.
   useEffect(() => {
     if (!open) return
     const showRawValues = useLayoutZustand.getState().showClientRawValues
@@ -43,7 +45,7 @@ const Action = meme(({ address, type }: ActionProps): JSX.Element => {
         label={''}
         data-testid={`write-action-${address}`}
         onClick={() => {
-          apiRef.current.selectRow(address, true, true)
+          apiRef.current.selectRow(rowId, true, true)
           setOpen(true)
         }}
         color="primary"
@@ -61,15 +63,15 @@ const Action = meme(({ address, type }: ActionProps): JSX.Element => {
   )
 })
 
-export const writeActionColumn = (type: RegisterType): GridActionsColDef<RegisterData> => ({
+export const writeActionColumn = (type: RegisterType): GridActionsColDef<GridPointRow> => ({
   field: 'actions',
   type: 'actions',
   headerName: '',
   minWidth: 40,
   maxWidth: 40,
   getActions: ({ row }): ReactElement[] => {
-    return row.isScanned
+    return row.data?.isScanned
       ? []
-      : [<Action key={`write_action_${row.id}`} address={row.id} type={type} />]
+      : [<Action key={`write_action_${row.id}`} rowId={row.id} address={row.address} type={type} />]
   }
 })

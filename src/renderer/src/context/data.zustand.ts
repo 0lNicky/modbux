@@ -4,7 +4,7 @@ import { DataZustand } from './data.zustand.types'
 import { mutative } from 'zustand-mutative'
 import { DateTime } from 'luxon'
 // This import closes a cycle: `client.zustand.ts` imports this module for
-// `showMapping` and for the store its guards read `connectState` out of. Both
+// `dropScanRows` and for the store its guards read `connectState` out of. Both
 // sides hold because every name either side reaches across the cycle is
 // reached from inside a function body, which runs after both modules have
 // evaluated. Neither tail may name one: `useClientZustand.getState()` beside
@@ -21,8 +21,7 @@ import {
   RegisterData,
   ScanUnitIDResult,
   Transaction,
-  defaultClientState,
-  dummyWords
+  defaultClientState
 } from '@shared'
 
 /**
@@ -44,19 +43,20 @@ import {
  */
 export const useDataZustand = create<DataZustand, [['zustand/mutative', never]]>(
   mutative((set) => ({
-    // Register data
-    registerData: [],
-    setRegisterData: (data) =>
+    // Rows of a register scan
+    scanRows: [],
+    appendScanRows: (rows) =>
       set((state) => {
-        state.registerData = data
+        state.scanRows.push(...rows)
       }),
-    appendRegisterData: (data) =>
+    clearScanRows: () =>
       set((state) => {
-        state.registerData.push(...data)
+        if (state.scanRows.length > 0) state.scanRows = []
       }),
+
     clearRegisterData: () =>
       set((state) => {
-        state.registerData = []
+        state.scanRows = []
         state.groupRows = {}
       }),
 
@@ -141,47 +141,6 @@ export const useDataZustand = create<DataZustand, [['zustand/mutative', never]]>
 )
 
 /**
- * Draws the visible groups of the selected type into `registerData`, one after
- * the other.
- *
- * Temporary: the grid still draws one flat list. Once it draws `groupRows` by
- * group, this function and its callers go.
- */
-export const drawGroupRows = (): void => {
-  const { readGroups, registerConfig } = useClientZustand.getState()
-  const { groupRows, setRegisterData } = useDataZustand.getState()
-  setRegisterData(
-    readGroups[registerConfig.type]
-      .filter(({ hidden }) => !hidden)
-      .flatMap(({ id }) => groupRows[id] ?? [])
-  )
-}
-
-/** Populate grid with configured register placeholders */
-export const showMapping = (): void => {
-  const registerData: RegisterData[] = []
-  const registerMapping = useClientZustand.getState().registerMapping
-  const type = useClientZustand.getState().registerConfig.type
-
-  Object.entries(registerMapping[type]).forEach(([addressString, mapValue]) => {
-    if (!mapValue || mapValue.dataType === 'none' || !mapValue.dataType) return
-    const address = parseInt(addressString, 10)
-
-    const row: RegisterData = {
-      id: address,
-      buffer: new Uint8Array([0, 0]),
-      hex: '0000',
-      words: { ...dummyWords },
-      bit: false,
-      isScanned: false
-    }
-    registerData.push(row)
-  })
-
-  useDataZustand.getState().setRegisterData(registerData)
-}
-
-/**
  * Rows found by a scan, held back and written in batches.
  *
  * A scan sends one message per chunk, and the grid renders the whole list
@@ -201,15 +160,16 @@ const flushScanRows = (): void => {
   clearTimeout(scanFlushTimeout)
   scanFlushTimeout = undefined
   if (pendingScanRows.length === 0) return
-  useDataZustand.getState().appendRegisterData(pendingScanRows)
+  useDataZustand.getState().appendScanRows(pendingScanRows)
   pendingScanRows = []
 }
 
-/** Nothing may survive into the next scan, which starts from an empty grid. */
-export const dropPendingScanRows = (): void => {
+/** Takes what a scan found off the grid, the rows still held back included. */
+export const dropScanRows = (): void => {
   clearTimeout(scanFlushTimeout)
   scanFlushTimeout = undefined
   pendingScanRows = []
+  useDataZustand.getState().clearScanRows()
 }
 
 /**
@@ -327,9 +287,8 @@ onEvent('read_group_result', (result) => {
     dataZustand.setLastSuccessfulTransactionMillis(DateTime.now().toMillis())
   }
   if (result.type !== useClientZustand.getState().registerConfig.type) return
-  // A read replaces the grid, so anything a scan left waiting is stale.
-  dropPendingScanRows()
-  drawGroupRows()
+  // The grid shows what was read last, so the rows of a scan go.
+  dropScanRows()
 })
 
 // A scan sends one per request, so those wait for the timer its rows wait for.

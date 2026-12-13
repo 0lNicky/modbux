@@ -18,21 +18,15 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { useClientZustand } from '@renderer/context/client.zustand'
 import { useDataZustand } from '@renderer/context/data.zustand'
 import { ApiCall, recordApiCalls } from '@renderer/context/__tests__/stubRenderer'
-import { ClientState, defaultClientState, RegisterData } from '@shared'
+import { ClientState, defaultClientState } from '@shared'
 import BitMapDetailPanel from '../BitMapDetailPanel'
 
 const calls: ApiCall[] = []
 
-const row = {
-  id: 0,
-  buffer: new Uint8Array(2),
-  hex: '0000',
-  words: { uint16: 0 },
-  bit: false,
-  isScanned: false
-} as unknown as RegisterData
-
-const renderPanel = (clientState: Partial<ClientState>): void => {
+const renderPanel = (
+  clientState: Partial<ClientState>,
+  { word }: { word: number | undefined } = { word: 0b1 }
+): void => {
   useDataZustand.setState({
     clientState: { ...defaultClientState, connectState: 'connected', ...clientState }
   })
@@ -40,8 +34,7 @@ const renderPanel = (clientState: Partial<ClientState>): void => {
     ready: true,
     registerConfig: { ...useClientZustand.getState().registerConfig, type: 'holding_registers' }
   } as never)
-  useDataZustand.setState({ registerData: [row] })
-  render(<BitMapDetailPanel address={0} />)
+  render(<BitMapDetailPanel address={0} byteOrder="BADC" word={word} />)
 }
 
 beforeEach(() => {
@@ -62,11 +55,21 @@ describe('the bit a toggle writes', () => {
           address: 0,
           dataType: 'uint16',
           type: 'holding_registers',
-          value: 8,
-          single: true
+          value: 9,
+          single: true,
+          byteOrder: 'BADC'
         }
       }
     ])
+  })
+
+  // The word goes out whole, so without it the other fifteen bits would be zero.
+  it('goes nowhere while the word is unknown', () => {
+    renderPanel({}, { word: undefined })
+
+    fireEvent.click(screen.getByTestId('bit-circle-3'))
+
+    expect(calls).toEqual([])
   })
 
   it('goes nowhere while a write is in flight', () => {

@@ -15,7 +15,7 @@ import { meme } from '@renderer/components/shared/inputs/meme'
 import { maskInputProps, MaskInputProps } from '@renderer/components/shared/inputs/types'
 import { useClientZustand } from '@renderer/context/client.zustand'
 import { MaskSetFn } from '@renderer/context/client.zustand.types'
-import { RegisterData, RegisterLinearInterpolation, RegisterType, scalableDataTypes } from '@shared'
+import { RegisterLinearInterpolation, RegisterType, scalableDataTypes } from '@shared'
 import { deepEqual } from 'fast-equals'
 import {
   ElementType,
@@ -29,6 +29,7 @@ import {
 } from 'react'
 import { decimalMask } from '@renderer/components/shared/inputs/decimalMask'
 import { IMaskInput } from 'react-imask'
+import { GridPointRow } from '../gridRows'
 
 const defaultInterpolation: RegisterLinearInterpolation = { x1: '0', x2: '1', y1: '0', y2: '1' }
 
@@ -177,11 +178,12 @@ const InterpolationModal = meme(
 )
 
 interface ActionProps {
+  rowId: string
   type: RegisterType
   address: number
 }
 
-const Action = meme(({ type, address }: ActionProps): JSX.Element => {
+const Action = meme(({ rowId, type, address }: ActionProps): JSX.Element => {
   const [open, setOpen] = useState(false)
 
   const actionCellRef = useRef<HTMLButtonElement>(null)
@@ -210,7 +212,7 @@ const Action = meme(({ type, address }: ActionProps): JSX.Element => {
         title="Interpolation"
         label={''}
         onClick={() => {
-          apiRef.current.selectRow(address, true, true)
+          apiRef.current.selectRow(rowId, true, true)
           setOpen(true)
         }}
         color={isDefault ? undefined : 'primary'}
@@ -237,7 +239,7 @@ const Action = meme(({ type, address }: ActionProps): JSX.Element => {
   )
 })
 
-export const interpolationColumn = (type: RegisterType): GridColDef<RegisterData> => ({
+export const interpolationColumn = (type: RegisterType): GridColDef<GridPointRow> => ({
   field: 'interpolation',
   type: 'actions',
   headerName: '',
@@ -245,8 +247,15 @@ export const interpolationColumn = (type: RegisterType): GridColDef<RegisterData
   maxWidth: 40,
 
   getActions: ({ row }): ReactElement[] => {
-    return row.isScanned
+    return row.data?.isScanned
       ? []
-      : [<Action key={`interpolation_action_${row.id}`} address={row.id} type={type} />]
+      : [
+          <Action
+            key={`interpolation_action_${row.id}`}
+            rowId={row.id}
+            address={row.address}
+            type={type}
+          />
+        ]
   }
 })

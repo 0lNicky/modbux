@@ -4,18 +4,33 @@ import { useClientZustand } from '@renderer/context/client.zustand'
 import { DateTime } from 'luxon'
 import { meme } from '@renderer/components/shared/inputs/meme'
 import { useDataZustand } from '@renderer/context/data.zustand'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import useRegisterGridColumns from './columns'
 import RegisterGridToolbar from './RegisterGridToolbar/RegisterGridToolbar'
 import { useGridApiRef } from '@mui/x-data-grid'
 import { DataGrid } from '@mui/x-data-grid/DataGrid'
-import { GridFooterContainer, GridPagination } from '@mui/x-data-grid/components'
+import { GridFooterContainer, GridPagination, GridRowProps } from '@mui/x-data-grid/components'
+import {
+  gridExpandedSortedRowIdsSelector,
+  gridPageSizeSelector,
+  gridRowsMetaSelector
+} from '@mui/x-data-grid/hooks'
 import { GridRowHeightParams, GridRowHeightReturnValue } from '@mui/x-data-grid/models'
-import { BITMAP_DATATYPE, RegisterData, scalableDataTypes } from '@shared'
+import {
+  BITMAP_DATATYPE,
+  byteOrderOf,
+  isNumberRegister,
+  RegisterMapValue,
+  scalableDataTypes
+} from '@shared'
 import { alpha } from '@mui/material/styles'
 import BitMapRow from './BitMapRow'
+import GroupHeaderRow from './GroupHeaderRow'
+import { buildGridRows, buildScanRows, GridPointRow, GridRow, headerRowId } from './gridRows'
 import { useBitMapZustand } from '@renderer/context/bitmap.zustand'
+import { useLayoutZustand } from '@renderer/context/layout.zustand'
 import { COMPACT_ROW_HEIGHT, ROW_HEIGHT } from './rowHeight'
+import { useStepOverHeaders } from './useStepOverHeaders'
 //
 //
 //
@@ -40,13 +55,63 @@ const Footer = meme(() => {
 //
 //
 //
+// Row: the header of a group, or one of its points
+const RegisterGridRow = meme((props: GridRowProps): JSX.Element => {
+  const row = props.row as GridRow
+  if (row.kind === 'point') return <BitMapRow {...props} point={row} />
+
+  const { rowId, index, rowHeight, columnsTotalWidth } = props
+  return (
+    <GroupHeaderRow
+      groupId={row.groupId}
+      rowId={rowId}
+      index={index}
+      rowHeight={rowHeight}
+      columnsTotalWidth={columnsTotalWidth}
+    />
+  )
+})
+
+//
+//
+//
+//
 // DataGrid
+const useRows = (): GridRow[] => {
+  const type = useClientZustand((z) => z.registerConfig.type)
+  const groups = useClientZustand((z) => z.readGroups[z.registerConfig.type])
+  const mapping = useClientZustand((z) => z.registerMapping[z.registerConfig.type])
+  const scanByteOrder = useClientZustand((z) =>
+    isNumberRegister(z.registerConfig.type) ? byteOrderOf(z.registerConfig) : undefined
+  )
+  const statuses = useDataZustand((z) => z.groupStatuses)
+  const rowsByGroup = useDataZustand((z) => z.groupRows)
+  const scanRows = useDataZustand((z) => z.scanRows)
+  const mappedPointsOnly = useLayoutZustand((z) => z.mappedPointsOnly)
+
+  const groupGridRows = useMemo(
+    () => buildGridRows({ type, groups, statuses, rowsByGroup, mapping, mappedPointsOnly }),
+    [type, groups, statuses, rowsByGroup, mapping, mappedPointsOnly]
+  )
+  return useMemo(
+    () => [...buildScanRows(scanRows, scanByteOrder), ...groupGridRows],
+    [scanRows, scanByteOrder, groupGridRows]
+  )
+}
+
+/**
+ * A point as an edit hands it over: the edited cell sits on it under the
+ * column's name. `isCellEditable` takes no header.
+ */
+type EditedPoint = GridPointRow & Pick<RegisterMapValue, 'dataType' | 'scalingFactor' | 'comment'>
+
 const RegisterGridContent = meme((): JSX.Element => {
-  const registerData = useDataZustand((z) => z.registerData)
+  const rows = useRows()
   const registerMapping = useClientZustand((z) => z.registerMapping[z.registerConfig.type])
   const columns = useRegisterGridColumns()
 
   const apiRef = useGridApiRef()
+  useStepOverHeaders(apiRef)
 
   // While a scan fills the grid, the rows are there to watch, not to work on:
   // a cell put into edit mode or a column menu opened over data that is still
@@ -60,12 +125,14 @@ const RegisterGridContent = meme((): JSX.Element => {
   // editable, the register type switches, a config loads over it. `BitMapRow`
   // takes its fast path then and draws no panel, so the height has to go with
   // it or an empty gap is left where no control remains to close it.
-  const expandedAddress = useBitMapZustand((z) => z.expandedAddress)
+  const expandedRowId = useBitMapZustand((z) => z.expandedRowId)
   const detailHeight = useBitMapZustand((z) => z.detailHeight)
-  const expandedBitmap =
-    expandedAddress !== null && registerMapping[expandedAddress]?.dataType === BITMAP_DATATYPE
-      ? expandedAddress
-      : null
+  const expandedBitmap = useMemo(() => {
+    const row = rows.find(({ id }) => id === expandedRowId)
+    const isBitmap =
+      row?.kind === 'point' && registerMapping[row.address]?.dataType === BITMAP_DATATYPE
+    return isBitmap ? expandedRowId : null
+  }, [rows, expandedRowId, registerMapping])
 
   // `null` is the grid's own word for "use rowHeight".
   const getRowHeight = useCallback(
@@ -80,35 +147,51 @@ const RegisterGridContent = meme((): JSX.Element => {
     apiRef.current?.resetRowHeights()
   }, [apiRef, expandedBitmap, detailHeight])
 
-  const handleRowUpdate = useCallback(
-    (newRow: RegisterData, oldRow: RegisterData): RegisterData => {
-      const clientZustand = useClientZustand.getState()
+  // A press on a group in the list. The header goes to the top, so the group
+  // fills the grid below it.
+  const scrollToGroupId = useLayoutZustand((z) => z.scrollToGroupId)
+  useEffect(() => {
+    if (scrollToGroupId === undefined) return
+    useLayoutZustand.getState().requestScrollToGroup(undefined)
 
-      // Update datatype
-      if (newRow['dataType'] && newRow['dataType'] !== oldRow['dataType']) {
-        clientZustand.setRegisterMapping(newRow.id, 'dataType', newRow['dataType'])
-      }
+    const rowIndex = gridExpandedSortedRowIdsSelector(apiRef).indexOf(headerRowId(scrollToGroupId))
+    if (rowIndex === -1) return
+    const pageSize = gridPageSizeSelector(apiRef)
+    const firstOnPage = rowIndex - (rowIndex % pageSize)
+    apiRef.current?.setPage(firstOnPage / pageSize)
 
-      // Update scaling factor
-      // This will ignore zero too, if you don't want to ignore zero compare with undefined
-      if (newRow['scalingFactor'] && newRow['scalingFactor'] !== oldRow['scalingFactor']) {
-        clientZustand.setRegisterMapping(newRow.id, 'scalingFactor', newRow['scalingFactor'])
-      }
+    // The rows of another page have no position until the grid has drawn it.
+    requestAnimationFrame(() => {
+      // The view can be left within the frame.
+      if (!apiRef.current) return
+      const top = gridRowsMetaSelector(apiRef).positions[rowIndex - firstOnPage]
+      apiRef.current.scroll({ top })
+    })
+  }, [apiRef, scrollToGroupId])
 
-      // Update comment
-      if (typeof newRow['comment'] === 'string' && newRow['comment'] !== oldRow['comment']) {
-        clientZustand.setRegisterMapping(newRow.id, 'comment', newRow['comment'])
-      }
+  const handleRowUpdate = useCallback((updated: GridRow, former: GridRow): GridRow => {
+    const newRow = updated as EditedPoint
+    const oldRow = former as EditedPoint
+    const clientZustand = useClientZustand.getState()
 
-      // Update group end
-      if (typeof newRow['groupEnd'] === 'boolean' && newRow['groupEnd'] !== oldRow['groupEnd']) {
-        clientZustand.setRegisterMapping(newRow.id, 'groupEnd', newRow['groupEnd'])
-      }
+    // Update datatype
+    if (newRow['dataType'] && newRow['dataType'] !== oldRow['dataType']) {
+      clientZustand.setRegisterMapping(newRow.address, 'dataType', newRow['dataType'])
+    }
 
-      return newRow
-    },
-    []
-  )
+    // Update scaling factor
+    // This will ignore zero too, if you don't want to ignore zero compare with undefined
+    if (newRow['scalingFactor'] && newRow['scalingFactor'] !== oldRow['scalingFactor']) {
+      clientZustand.setRegisterMapping(newRow.address, 'scalingFactor', newRow['scalingFactor'])
+    }
+
+    // Update comment
+    if (typeof newRow['comment'] === 'string' && newRow['comment'] !== oldRow['comment']) {
+      clientZustand.setRegisterMapping(newRow.address, 'comment', newRow['comment'])
+    }
+
+    return newRow
+  }, [])
 
   return (
     <DataGrid
@@ -117,7 +200,7 @@ const RegisterGridContent = meme((): JSX.Element => {
       // register grid's scroller needs to say which.
       className="register-grid"
       apiRef={apiRef}
-      rows={registerData}
+      rows={rows}
       columns={columns}
       autoHeight={false}
       density="compact"
@@ -127,17 +210,17 @@ const RegisterGridContent = meme((): JSX.Element => {
       hideFooterPagination
       getRowClassName={(params) =>
         [
-          (params.row as RegisterData).error ? 'register-error-row' : '',
+          params.row.kind === 'point' && params.row.data?.error ? 'register-error-row' : '',
           params.id === expandedBitmap ? 'bitmap-expanded-row' : ''
         ]
           .filter(Boolean)
           .join(' ')
       }
       editMode="cell"
-      isCellEditable={({ colDef: { field }, row: { id } }) => {
-        if (scanning) return false
+      isCellEditable={({ colDef: { field }, row }) => {
+        if (scanning || row.kind === 'header') return false
         if (field === 'comment') return true
-        const dataType = registerMapping[id]?.dataType ?? 'none'
+        const dataType = registerMapping[row.address]?.dataType ?? 'none'
 
         if (field === 'scalingFactor' && !scalableDataTypes.includes(dataType)) {
           return false
@@ -177,23 +260,13 @@ const RegisterGridContent = meme((): JSX.Element => {
             backgroundColor: alpha(theme.palette.error.main, 0.12)
           }
         },
-        '& .group-column-even, .group-column-odd': {
-          textAlign: 'center',
-          fontSize: '0.7rem'
-        },
-        '& .group-column-even': {
-          backgroundColor: alpha(theme.palette.primary.main, 0.1)
-        },
-        '& .group-column-odd': {
-          backgroundColor: alpha(theme.palette.primary.main, 0.22)
-        },
         '& .MuiDataGrid-filler > div': {
           borderTop: 'none',
           borderBottom: 'none'
         }
       })}
       localeText={{
-        noRowsLabel: 'Connect and read to see registers'
+        noRowsLabel: 'No read group to show'
       }}
       // Registers are read in address order and that order carries meaning, so
       // nothing here is sortable. Set on the grid rather than per column: the
@@ -203,14 +276,9 @@ const RegisterGridContent = meme((): JSX.Element => {
       // x-data-grid v8 no longer renders the toolbar slot implicitly; without
       // showToolbar the whole RegisterGridToolbar silently disappears.
       showToolbar
-      slots={{ toolbar: RegisterGridToolbar, footer: Footer, row: BitMapRow }}
-      getCellClassName={({ field, row }) =>
-        field === 'groupIndex' && row.groupIndex !== undefined
-          ? row.groupIndex % 2 === 0
-            ? 'group-column-even'
-            : 'group-column-odd'
-          : ''
-      }
+      slots={{ toolbar: RegisterGridToolbar, footer: Footer, row: RegisterGridRow }}
+      // Which columns there are is the View menu's, and it is kept.
+      disableColumnSelector
       //
       //
       // Row update

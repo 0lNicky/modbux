@@ -4,7 +4,13 @@
 // text comes back in as one step to undo. A file that does not parse changes
 // nothing and records nothing.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defaultClientState, emptyReadGroups, MAIN_SERVER_UUID, type ReadGroups } from '@shared'
+import {
+  defaultClientState,
+  emptyReadGroups,
+  getDummyRegisterData,
+  MAIN_SERVER_UUID,
+  type ReadGroups
+} from '@shared'
 import { recordApiCalls, stubRenderer, type ApiCall } from './stubRenderer'
 import { getDefaultServer } from '../server.zustand.helpers'
 
@@ -104,6 +110,24 @@ describe('the client', () => {
     expect(client().name).toBe('other')
     expect(client().registerConfig.littleEndian).toBe(false)
     expect(client().registerMapping.holding_registers[3]).toBeUndefined()
+  })
+
+  // The groups can come back under the ids they had, and the values were read
+  // under another configuration.
+  it('forgets the values on screen', async () => {
+    const { client, file } = await loadClient()
+    const { useDataZustand } = await import('../data.zustand')
+    await client().setReadGroups({
+      ...emptyReadGroups(),
+      holding_registers: [{ id: 'a', name: 'a', address: 7, length: 1, byteOrder: 'ABCD' }]
+    })
+    const saved = file.exportClientConfig()
+    useDataZustand.setState({ groupRows: { a: [getDummyRegisterData(7)] } })
+
+    expect(await file.importClientConfig(saved)).toMatchObject({ ok: true })
+
+    expect(client().readGroups.holding_registers).toHaveLength(1)
+    expect(useDataZustand.getState().groupRows).toEqual({})
   })
 
   it('changes nothing and records nothing for a file that does not parse', async () => {

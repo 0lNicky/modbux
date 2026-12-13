@@ -14,16 +14,26 @@ vi.mock('@renderer/context/client.zustand', () => ({
   useClientZustand: { getState: (): typeof clientState => clientState }
 }))
 
-const aGroup = (address: number, length: number, hidden = false): ReadGroup => ({
+const aGroup = (address: number, length: number): ReadGroup => ({
   id: `${address}`,
   name: '',
   address,
   length,
-  hidden,
   byteOrder: 'ABCD'
 })
 
 import { convertedValueColumn } from '../convertedValue'
+import type { GridPointRow } from '../../gridRows'
+
+/** The grid row that shows `data` under the group of this id. */
+const under = (groupId: string, data: RegisterData | undefined, address = 0): GridPointRow => ({
+  kind: 'point',
+  id: `${groupId}:${address}`,
+  groupId,
+  address,
+  byteOrder: 'ABCD',
+  data
+})
 
 /** A row carrying the utf8 the read buffer holds from this address onward. */
 const rowAt = (address: number, utf8: string): RegisterData => ({
@@ -74,7 +84,7 @@ const numberRowAt = (address: number, value: number): RegisterData => ({
  */
 const shownValue = (
   registerMap: RegisterMapObject,
-  row: RegisterData,
+  row: GridPointRow,
   showRaw = false
 ): unknown => {
   const column = convertedValueColumn(registerMap, showRaw)
@@ -91,28 +101,43 @@ const shownValue = (
 describe('what the value column hands the conversion', () => {
   // The group is [address, address + length), so four registers hold eight
   // characters and the ninth belongs to whatever was read after them.
-  it('cuts a string to the visible group that holds the row', () => {
-    clientState.readGroups.holding_registers = [aGroup(0, 2, true), aGroup(4, 2), aGroup(0, 4)]
+  it('cuts a string to the group the row is in, not to another that holds it', () => {
+    clientState.readGroups.holding_registers = [
+      { ...aGroup(0, 2), id: 'short' },
+      { ...aGroup(0, 4), id: 'long' }
+    ]
+    const map = { 0: { dataType: 'utf8' as const } }
+    const data = rowAt(0, 'ABCDEFGHIJKL')
 
-    expect(shownValue({ 0: { dataType: 'utf8' } }, rowAt(0, 'ABCDEFGHIJKL'))).toBe('ABCDEFGH')
+    expect(shownValue(map, under('short', data))).toBe('ABCD')
+    expect(shownValue(map, under('long', data))).toBe('ABCDEFGH')
   })
 
-  it('shows nothing for a string no group of the type holds', () => {
-    clientState.readGroups.holding_registers = [aGroup(1, 4)]
-    clientState.readGroups.input_registers = [aGroup(0, 4)]
+  it('shows nothing for a string of no group, which is a row a scan found', () => {
+    clientState.readGroups.holding_registers = [aGroup(0, 4)]
 
-    expect(shownValue({ 0: { dataType: 'utf8' } }, rowAt(0, 'ABCDEFGHIJKL'))).toBe(undefined)
-  })
-
-  it('scales the word when the toolbar does not ask for raw', () => {
-    expect(shownValue({ 0: { dataType: 'uint16', scalingFactor: 0.1 } }, numberRowAt(0, 123))).toBe(
-      12.3
-    )
-  })
-
-  it('shows the word itself when the toolbar asks for raw', () => {
     expect(
-      shownValue({ 0: { dataType: 'uint16', scalingFactor: 0.1 } }, numberRowAt(0, 123), true)
+      shownValue({ 0: { dataType: 'utf8' } }, under('scan', rowAt(0, 'ABCDEFGHIJKL')))
+    ).toBeUndefined()
+  })
+
+  it('shows nothing for a row with no data', () => {
+    expect(shownValue({ 0: { dataType: 'uint16' } }, under('0', undefined))).toBeUndefined()
+  })
+
+  it('scales the word when the View menu does not ask for raw', () => {
+    expect(
+      shownValue({ 0: { dataType: 'uint16', scalingFactor: 0.1 } }, under('0', numberRowAt(0, 123)))
+    ).toBe(12.3)
+  })
+
+  it('shows the word itself when the View menu asks for raw', () => {
+    expect(
+      shownValue(
+        { 0: { dataType: 'uint16', scalingFactor: 0.1 } },
+        under('0', numberRowAt(0, 123)),
+        true
+      )
     ).toBe(123)
   })
 })

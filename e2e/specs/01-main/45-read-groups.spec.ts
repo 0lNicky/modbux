@@ -2,11 +2,14 @@ import { test, expect, resetApp } from '../../fixtures/electron-app'
 import {
   addReadGroup,
   cleanServerState,
+  closeViewMenu,
   connectClient,
   disconnectClient,
   groupRows,
   loadServerConfig,
   navigateToClient,
+  openViewMenu,
+  rowLocator,
   selectRegisterType
 } from '../../fixtures/helpers'
 import { evaluateMain, launchElectron, ownProfileDir } from '../../fixtures/launch'
@@ -86,12 +89,14 @@ test.describe.serial('Read groups: the list, the tabs and the connection indicat
     await expect(mainPage.getByTestId('group-show-all-btn')).toHaveCount(0)
   })
 
-  test('the address base of the toolbar is the one the list counts in', async ({ mainPage }) => {
-    await mainPage.getByTestId('reg-base-1-btn').click()
+  test('the address base of the View menu is the one the list counts in', async ({ mainPage }) => {
+    await openViewMenu(mainPage)
+    await mainPage.getByTestId('view-address-base-1-btn').click()
     await expect(mainPage.getByTestId('group-row-1')).toContainText('11 to 18')
 
-    await mainPage.getByTestId('reg-base-0-btn').click()
+    await mainPage.getByTestId('view-address-base-0-btn').click()
     await expect(mainPage.getByTestId('group-row-1')).toContainText('10 to 17')
+    await closeViewMenu(mainPage)
   })
 
   test('another tab has its own list, which is empty', async ({ mainPage }) => {
@@ -128,8 +133,10 @@ test.describe.serial('Read groups: the list, the tabs and the connection indicat
   })
 
   test('a hidden group is read, and counted, all the same', async ({ mainPage }) => {
+    await expect(mainPage.getByTestId('group-header-1')).toHaveCount(1)
     await mainPage.getByTestId('group-hide-1').click()
-    await expect(mainPage.locator('.MuiDataGrid-row[data-id="10"]')).toHaveCount(0)
+    await expect(mainPage.getByTestId('group-header-1')).toHaveCount(0)
+    await expect(rowLocator(mainPage, 10, 1)).toHaveCount(0)
 
     await mainPage.getByTestId('read-btn').click()
 

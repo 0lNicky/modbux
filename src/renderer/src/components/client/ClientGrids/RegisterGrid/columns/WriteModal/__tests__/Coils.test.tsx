@@ -11,7 +11,7 @@ vi.mock('@renderer/context/client.zustand', () => ({
     selector({ readGroups })
 }))
 vi.mock('@renderer/context/data.zustand', () => ({
-  useDataZustand: Object.assign(() => undefined, { getState: () => ({ registerData: [] }) })
+  useDataZustand: Object.assign(() => undefined, { getState: () => ({ groupRows: {} }) })
 }))
 
 import { Coils } from '../WriteModal'

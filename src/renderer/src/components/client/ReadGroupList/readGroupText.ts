@@ -1,5 +1,15 @@
 import { isNumberRegister, ReadGroup, ReadGroupStatus, RegisterConfig, RegisterType } from '@shared'
 import { DateTime } from 'luxon'
+import type { ReadGroupMark } from './ReadGroupStatusIcon'
+
+/** The colour of a status text, as `sx` takes it. The `color` prop knows no such path. */
+export const READ_GROUP_STATUS_COLORS: Record<ReadGroupMark, string> = {
+  ok: 'text.secondary',
+  unread: 'text.secondary',
+  timeout: 'warning.main',
+  exception: 'error.light',
+  error: 'error.light'
+}
 
 const clock = (at: number): string => DateTime.fromMillis(at).toFormat('HH:mm:ss')
 

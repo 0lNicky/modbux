@@ -14,20 +14,12 @@ import { ReadGroup, RegisterType } from '@shared'
 import { MouseEvent, useCallback } from 'react'
 import { useReadGroupDialogZustand } from './readGroupDialog.zustand'
 import ReadGroupStatusIcon, { ReadGroupMark } from './ReadGroupStatusIcon'
-import { readGroupRangeText, readGroupStatusText } from './readGroupText'
+import { READ_GROUP_STATUS_COLORS, readGroupRangeText, readGroupStatusText } from './readGroupText'
 
 interface ReadGroupRowProps {
   type: RegisterType
   group: ReadGroup
   index: number
-}
-
-const STATUS_COLORS: Record<ReadGroupMark, string> = {
-  ok: 'text.secondary',
-  unread: 'text.secondary',
-  timeout: 'warning.main',
-  exception: 'error.light',
-  error: 'error.light'
 }
 
 //
@@ -140,7 +132,7 @@ const ReadGroupRow = meme(({ type, group, index }: ReadGroupRowProps) => {
           <Typography
             component="span"
             variant="caption"
-            color="text.secondary"
+            color="textSecondary"
             sx={{ display: 'block' }}
           >
             {readGroupRangeText(type, group, addressBase)}
@@ -150,8 +142,7 @@ const ReadGroupRow = meme(({ type, group, index }: ReadGroupRowProps) => {
         <Typography
           component="span"
           variant="caption"
-          sx={{ display: 'block' }}
-          color={STATUS_COLORS[mark]}
+          sx={{ display: 'block', color: READ_GROUP_STATUS_COLORS[mark] }}
           title={status?.message}
           data-testid={`group-status-${index}`}
         >

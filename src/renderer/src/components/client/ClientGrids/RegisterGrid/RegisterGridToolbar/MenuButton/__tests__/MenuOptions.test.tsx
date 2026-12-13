@@ -18,13 +18,10 @@ import { userEvent } from '@testing-library/user-event'
 import { useClientZustand } from '@renderer/context/client.zustand'
 import { useDataZustand } from '@renderer/context/data.zustand'
 import { useLayoutZustand } from '@renderer/context/layout.zustand'
-import MenuRegisterOptions from '../MenuRegisterOptions'
 import MenuConnectionOptions from '../MenuConnectionOptions'
 
-// The options menu groups register options / connection options / actions,
-// each section carrying its own trailing divider so empty sections never
-// leave a stray separator. These tests guard that null-behaviour and the
-// RTU-over-TCP toggle without needing a real Modbus server.
+// The connection options carry their own trailing divider, so a menu without
+// them has no stray separator.
 
 const seed = (partial: Parameters<typeof useClientZustand.setState>[0]): void => {
   useClientZustand.setState(partial as never)
@@ -43,29 +40,6 @@ beforeEach(() => {
       scanningRegisters: false
     }
   } as never)
-})
-
-describe('MenuRegisterOptions', () => {
-  it('renders advanced/64-bit options with a trailing divider for 16-bit register types', () => {
-    seed({
-      registerConfig: { ...useClientZustand.getState().registerConfig, type: 'holding_registers' }
-    })
-
-    const { container } = render(<MenuRegisterOptions />)
-
-    expect(screen.getByTestId('advanced-mode-checkbox')).toBeInTheDocument()
-    expect(screen.getByTestId('show-64bit-checkbox')).toBeInTheDocument()
-    expect(container.querySelectorAll('hr')).toHaveLength(1)
-  })
-
-  it('renders nothing (no options, no divider) for non-16-bit register types', () => {
-    seed({ registerConfig: { ...useClientZustand.getState().registerConfig, type: 'coils' } })
-
-    const { container } = render(<MenuRegisterOptions />)
-
-    expect(screen.queryByTestId('advanced-mode-checkbox')).not.toBeInTheDocument()
-    expect(container.querySelectorAll('hr')).toHaveLength(0)
-  })
 })
 
 describe('MenuConnectionOptions', () => {
