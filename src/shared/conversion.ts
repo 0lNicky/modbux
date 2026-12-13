@@ -58,14 +58,15 @@ const parseIEC870Words = (word1: number, word2: number, word3: number, word4: nu
 }
 
 /** The IEC 870-5 datetime the four registers at an offset hold. */
-export const parseIEC870DateTime = (buf: Buffer): string => {
-  if (buf.length !== 8) return ''
+export const parseIEC870DateTime = (bytes: Uint8Array): string => {
+  if (bytes.length !== 8) return ''
 
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   return parseIEC870Words(
-    buf.readUInt16BE(0),
-    buf.readUInt16BE(2),
-    buf.readUInt16BE(4),
-    buf.readUInt16BE(6)
+    view.getUint16(0),
+    view.getUint16(2),
+    view.getUint16(4),
+    view.getUint16(6)
   )
 }
 

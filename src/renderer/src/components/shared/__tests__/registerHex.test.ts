@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { byteOrderFlags, ByteOrderSchema, createRegisters } from '@shared'
-import { floatInHex, registersInHex } from '../registerHex'
+import { afterEach, expect, it, vi } from 'vitest'
+import { ByteOrderSchema } from '@shared'
+import { valueInHex } from '../registerHex'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -11,7 +11,7 @@ afterEach(() => {
 it('works where there is no Buffer', () => {
   vi.stubGlobal('Buffer', undefined)
 
-  expect(ByteOrderSchema.options.map((order) => floatInHex(1, order))).toEqual([
+  expect(ByteOrderSchema.options.map((order) => valueInHex('float', 1, order))).toEqual([
     '3F80 0000',
     '0000 3F80',
     '803F 0000',
@@ -19,19 +19,10 @@ it('works where there is no Buffer', () => {
   ])
 })
 
-describe('the registers it shows', () => {
-  it.each(ByteOrderSchema.options)('are the ones createRegisters sends in %s', (order) => {
-    const sent = createRegisters('float', -12.375, byteOrderFlags(order))
-      .map((register) => register.toString(16).toUpperCase().padStart(4, '0'))
-      .join(' ')
-
-    expect(floatInHex(-12.375, order)).toBe(sent)
-  })
-
-  it.each([
-    [[0x00, 0x0a], '000A'],
-    [[1, 2, 3, 4, 5, 6, 7, 8], '0102 0304 0506 0708']
-  ])('are four digits each for %j', (bytes, hex) => {
-    expect(registersInHex(new Uint8Array(bytes), 'ABCD')).toBe(hex)
-  })
+it.each([
+  ['int16', 10, '000A'],
+  ['int32', -250, 'FFFF FF06'],
+  ['uint64', 0x0001_0002_0003, '0000 0001 0002 0003']
+] as const)('shows an %s of %d as four digits a register', (dataType, value, hex) => {
+  expect(valueInHex(dataType, value, 'ABCD')).toBe(hex)
 })

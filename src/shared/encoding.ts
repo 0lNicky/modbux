@@ -112,54 +112,88 @@ export const reorderBytes = (
   return reordered
 }
 
+/**
+ * Throws on a value outside the range, which `DataView` would wrap into another
+ * one. NaN passes, and `DataView` writes it as 0.
+ */
+const assertInRange = <T extends number | bigint>(value: T, min: T, max: T): void => {
+  if (value >= min && value <= max) return
+  if (Number.isNaN(value)) return
+  throw new RangeError(
+    `The value is out of range. It must be >= ${min} and <= ${max}. Received ${value}`
+  )
+}
+
+/**
+ * A number as the 64 bit integer it goes out as. The range is the type's own,
+ * where `getMinMaxValues` stops at the safe integers.
+ */
+const toWholeNumber = (value: number, min: bigint, max: bigint): bigint => {
+  if (!Number.isInteger(value)) throw new RangeError(`${value} is not a whole number`)
+  const whole = BigInt(value)
+  assertInRange(whole, min, max)
+  return whole
+}
+
+/**
+ * The registers a value goes out as.
+ *
+ * Without `Buffer`, because the renderer has none and the write dialog shows
+ * what this answers before main sends it.
+ */
 export const createRegisters = (
   dataType: EncodableDataType,
   value: number,
   order: ByteOrderFlags
 ): [number, ...number[]] => {
-  let buffer = Buffer.alloc(registerWidth(dataType) * 2)
+  let bytes = new Uint8Array(registerWidth(dataType) * 2)
+  const view = new DataView(bytes.buffer)
 
   switch (dataType) {
     case 'int16':
-      buffer.writeInt16BE(value, 0)
+      assertInRange(value, -(2 ** 15), 2 ** 15 - 1)
+      view.setInt16(0, value)
       break
     case 'uint16':
     case 'bitmap':
-      buffer.writeUInt16BE(value, 0)
+      assertInRange(value, 0, 2 ** 16 - 1)
+      view.setUint16(0, value)
       break
     case 'int32':
-      buffer.writeInt32BE(value, 0)
+      assertInRange(value, -(2 ** 31), 2 ** 31 - 1)
+      view.setInt32(0, value)
       break
     case 'uint32':
-      buffer.writeUInt32BE(value, 0)
+      assertInRange(value, 0, 2 ** 32 - 1)
+      view.setUint32(0, value)
       break
     case 'float':
-      buffer.writeFloatBE(value, 0)
+      view.setFloat32(0, value)
       break
     case 'int64':
-      buffer.writeBigInt64BE(BigInt(value), 0)
+      view.setBigInt64(0, toWholeNumber(value, -(2n ** 63n), 2n ** 63n - 1n))
       break
     case 'uint64':
-      buffer.writeBigUInt64BE(BigInt(value), 0)
+      view.setBigUint64(0, toWholeNumber(value, 0n, 2n ** 64n - 1n))
       break
     case 'double':
-      buffer.writeDoubleBE(value, 0)
+      view.setFloat64(0, value)
       break
     case 'unix':
-      buffer.writeUInt32BE(value >>> 0, 0)
+      view.setUint32(0, value)
       break
     case 'datetime':
-      buffer = encodeIEC870DateTime(value)
+      bytes = encodeIEC870DateTime(value)
       break
   }
 
   // Convert bytes to array of 16-bit words. `registerWidth` is one at its
   // smallest over this type, so the first word is always there and the return
   // type says so: `_writeRegister` sends registers[0] to FC6.
-  const ordered = Buffer.from(reorderBytes(buffer, order).buffer)
-  const registers: [number, ...number[]] = [ordered.readUInt16BE(0)]
-  for (let i = 2; i < ordered.length; i += 2) {
-    registers.push(ordered.readUInt16BE(i))
+  const ordered = new DataView(reorderBytes(bytes, order).buffer)
+  const registers: [number, ...number[]] = [ordered.getUint16(0)]
+  for (let i = 2; i < ordered.byteLength; i += 2) {
+    registers.push(ordered.getUint16(i))
   }
 
   return registers
@@ -185,14 +219,15 @@ const IEC870_MAX_MS = Date.UTC(2127, 11, 31, 23, 59, 59, 999)
  * Only the low end clamped, and the decoder masks the year to seven bits, so
  * 2200 came back as 2072 with nothing to say it had moved.
  */
-export const encodeIEC870DateTime = (timestampMs: number): Buffer<ArrayBuffer> => {
+export const encodeIEC870DateTime = (timestampMs: number): Uint8Array<ArrayBuffer> => {
   const dt = new Date(Math.min(Math.max(timestampMs, IEC870_MIN_MS), IEC870_MAX_MS))
-  const buf = Buffer.alloc(8)
-  buf.writeUInt16BE(dt.getUTCFullYear() - 2000, 0)
-  buf.writeUInt16BE(((dt.getUTCMonth() + 1) << 8) | dt.getUTCDate(), 2)
-  buf.writeUInt16BE((dt.getUTCHours() << 8) | dt.getUTCMinutes(), 4)
-  buf.writeUInt16BE(dt.getUTCSeconds() * 1000 + dt.getUTCMilliseconds(), 6)
-  return buf
+  const bytes = new Uint8Array(8)
+  const view = new DataView(bytes.buffer)
+  view.setUint16(0, dt.getUTCFullYear() - 2000)
+  view.setUint16(2, ((dt.getUTCMonth() + 1) << 8) | dt.getUTCDate())
+  view.setUint16(4, (dt.getUTCHours() << 8) | dt.getUTCMinutes())
+  view.setUint16(6, dt.getUTCSeconds() * 1000 + dt.getUTCMilliseconds())
+  return bytes
 }
 
 /**
@@ -290,13 +325,10 @@ export const toExact64Bits = (value: ServerRegisterValue | bigint): bigint | und
 /**
  * The types `createRegisters` throws on for a value outside their range.
  *
- * Measured against the writers it calls. `writeUInt16BE(1.5)` and
- * `writeInt32BE(1.5)` truncate, `writeFloatBE(1e300)` and `writeDoubleBE` take
- * anything, `unix` is written through `value >>> 0` and `datetime` through
- * `encodeIEC870DateTime`, which clamps to the format's own window. What is left
- * is the seven below, where `writeUInt32BE(-1)` and
- * `writeBigUInt64BE(2n ** 64n)` both answer ERR_OUT_OF_RANGE. `none` and `utf8`
- * are not `EncodableDataType` and never reach the encoder at all.
+ * The others take anything: a `float` past its range becomes Infinity, `unix`
+ * wraps at 32 bits and `datetime` goes through `encodeIEC870DateTime`, which
+ * clamps to the format's own window. `none` and `utf8` are not
+ * `EncodableDataType` and never reach the encoder at all.
  */
 const RANGE_CHECKED_TYPES: readonly DataType[] = [
   'int16',
@@ -319,13 +351,13 @@ export const isIntegerDataType = (dataType: DataType): boolean =>
  * Why `createRegisters` cannot encode `value` as `dataType`, or nothing.
  *
  * `RegisterParamsSchema` bounded the address and left the value bare, so a
- * config file carrying `{ dataType: 'uint16', value: 70000 }` reached
- * `writeUInt16BE` and threw out of `addRegister`. The ranges are
+ * config file carrying `{ dataType: 'uint16', value: 70000 }` threw out of
+ * `addRegister`. The ranges are
  * `getMinMaxValues`, which the add dialog's mask already reads, so the file and
  * the field now answer the same question.
  *
- * A 64 bit value also has to be a whole number, because `BigInt(1.5)` throws
- * where `writeUInt16BE(1.5)` truncates.
+ * A 64 bit value also has to be a whole number: `createRegisters` refuses a
+ * fraction for one, and cuts it off for the narrower types.
  */
 export const getValueRangeError = (dataType: DataType, value: number): string | undefined => {
   if (!RANGE_CHECKED_TYPES.includes(dataType)) return undefined
@@ -342,7 +374,7 @@ export const getValueRangeError = (dataType: DataType, value: number): string | 
   return undefined
 }
 
-/** The largest finite float32, which `writeFloatBE` turns anything above into Infinity. */
+/** The largest finite float32. `createRegisters` writes anything above it as Infinity. */
 export const FLOAT32_MAX = 3.4028234663852886e38
 
 /** The decimals a float or double ramp holds, and its fields in the add dialog keep. */
@@ -386,7 +418,7 @@ export const getRampStepError = (dataType: DataType, step: number): string | und
  * Why `value` is not a ramp start, min or max on `dataType` that the add
  * dialog shows as it is and the register can hold, or nothing.
  *
- * `writeFloatBE` writes a float past `FLOAT32_MAX` as Infinity, and the
+ * `createRegisters` writes a float past `FLOAT32_MAX` as Infinity, and the
  * fields keep `RAMP_DECIMALS` decimals. A whole number of any size is shown
  * in full by `formatRampValue`.
  */

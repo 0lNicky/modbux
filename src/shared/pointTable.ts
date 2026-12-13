@@ -416,7 +416,7 @@ export const engineeringToRaw = (
         reason: `Engineering value ${value} is raw ${raw}, and a ${dataType} holds whole numbers`
       }
     }
-    // `+ 0` turns a -0 into 0, which `writeUInt16BE` takes and JSON prints the same.
+    // `+ 0` turns a -0 into 0, which `createRegisters` encodes and JSON prints the same.
     raw = Math.round(raw) + 0
   }
 

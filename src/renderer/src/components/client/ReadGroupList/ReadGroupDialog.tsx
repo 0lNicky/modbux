@@ -19,7 +19,7 @@ import LengthInput from '@renderer/components/shared/inputs/LengthInput'
 import { meme } from '@renderer/components/shared/inputs/meme'
 import { maskInputProps } from '@renderer/components/shared/inputs/types'
 import UIntInput from '@renderer/components/shared/inputs/UintInput'
-import { floatInHex } from '@renderer/components/shared/registerHex'
+import { valueInHex } from '@renderer/components/shared/registerHex'
 import { useClientZustand } from '@renderer/context/client.zustand'
 import {
   ByteOrder,
@@ -139,7 +139,7 @@ const ByteOrderField = meme(() => {
             <MenuItem key={order} value={order} title={title} sx={{ fontFamily: 'monospace' }}>
               {order}
               <Box component="span" sx={{ ml: 2, color: 'text.secondary' }}>
-                {floatInHex(1, order)}
+                {valueInHex('float', 1, order)}
               </Box>
             </MenuItem>
           ))}

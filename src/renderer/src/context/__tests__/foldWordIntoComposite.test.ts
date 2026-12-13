@@ -20,7 +20,9 @@ const storedValue = (
   dataType: 'int32' | 'uint32' | 'float' | 'unix' | 'int64' | 'uint64' | 'double' | 'datetime',
   value: number
 ): ServerRegisterValue => {
-  if (dataType === 'datetime') return encodeIEC870DateTime(value).readBigUInt64BE(0).toString()
+  if (dataType === 'datetime') {
+    return new DataView(encodeIEC870DateTime(value).buffer).getBigUint64(0).toString()
+  }
   if (dataType === 'int64' || dataType === 'uint64') return String(value)
   return value
 }
