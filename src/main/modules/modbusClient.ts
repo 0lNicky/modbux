@@ -33,6 +33,7 @@ import {
   WriteParameters
 } from '@shared'
 import { Windows } from '../windows'
+import { discardReceived } from './modbusClient/portBuffer'
 import * as serialPorts from './modbusClient/serialPorts'
 import { LoggedTransaction, TransactionLog, TransactionQuery } from './modbusClient/transactionLog'
 import {
@@ -258,9 +259,15 @@ export class ModbusClient {
       windows
     })
 
-    appState.watchReadGroups(this._forgetChangedGroups)
-    // A status describes the unit it was read from.
-    appState.watchUnitId(() => this._groupStatuses.clear())
+    appState.watchReadGroups((before, after) => {
+      this._forgetChangedGroups(before, after)
+      this._recheckDrain()
+    })
+    appState.watchUnitId(() => {
+      // A status describes the unit it was read from.
+      this._groupStatuses.clear()
+      this._recheckDrain()
+    })
     this._attachClientHandlers()
   }
 
@@ -501,6 +508,7 @@ export class ModbusClient {
         (error) => {
           if (!this._requestsOut.delete(reject)) return
           if (isModbusException(error)) this._setLastResponseAt(Date.now())
+          if (isTimeout(error)) this._startDrain()
           reject(error)
         }
       )
@@ -542,6 +550,70 @@ export class ModbusClient {
       if (next) next()
       else this._wireHeld = false
     }
+  }
+
+  /**
+   * Whether the connection carries RTU frames, which name their unit and their
+   * function code and not their request. A Modbus TCP frame has a transaction id.
+   */
+  private _isRtuFramed = false
+
+  /** The request that is out, or the last one that was. */
+  private _asked = { unitId: 0, timeout: 0 }
+
+  /** The units whose last request timed out, until the drain after it is over. */
+  private _drains = new Map<number, NodeJS.Timeout>()
+
+  /** Has the request that waits for a drain ask again. There is one, because it holds the wire. */
+  private _recheckDrain: () => void = () => {}
+
+  private _startDrain = (): void => {
+    if (!this._isRtuFramed) return
+    const { unitId, timeout } = this._asked
+    clearTimeout(this._drains.get(unitId))
+    this._drains.set(
+      unitId,
+      setTimeout(() => {
+        this._drains.delete(unitId)
+        this._recheckDrain()
+      }, timeout)
+    )
+  }
+
+  /**
+   * Send a request to `unitId` with `ask` once the line is ready for it, or
+   * answer undefined where `isOver` says that it need not go out any more. The
+   * caller holds the wire.
+   *
+   * On RTU framing an answer that comes after its timeout fits the next request
+   * with the same unit id, function code and length. So a unit that timed out is
+   * asked nothing for as long again as that timeout, and what the port received
+   * before a request is discarded. A silent device costs up to twice the timeout
+   * per request. An answer later than that can still be taken for another one.
+   *
+   * `isOver` ends the wait and not the drain, so the next request to that unit
+   * waits for the rest of it. A request to another unit does not wait, because
+   * the late answer names the unit it comes from.
+   *
+   * `drain` is false for a caller that asks with another function code than the
+   * request that timed out, which the late answer names as well.
+   */
+  private _askWhenReady = async <T>(
+    { unitId, timeout, drain = true }: { unitId: number; timeout: number; drain?: boolean },
+    isOver: () => boolean,
+    ask: () => Promise<T>
+  ): Promise<T | undefined> => {
+    if (this._isRtuFramed && drain) {
+      while (this._drains.has(unitId) && !isOver()) {
+        await new Promise<void>((resolve) => (this._recheckDrain = resolve))
+      }
+    }
+    if (isOver()) return undefined
+    if (this._isRtuFramed) discardReceived(this._client)
+    this._asked = { unitId, timeout }
+    this._client.setID(unitId)
+    this._client.setTimeout(timeout)
+    return ask()
   }
 
   //
@@ -639,6 +711,7 @@ export class ModbusClient {
 
     // Enables storing transaction requests and responses for logging purposes
     this._client['isDebugEnabled'] = true
+    this._isRtuFramed = protocol !== 'ModbusTcp'
 
     this._connectInFlight = true
     try {
@@ -910,14 +983,13 @@ export class ModbusClient {
 
     const results: ReadGroupResult[] = []
     for (const target of targets) {
-      const ask = async (): Promise<ReadGroupResult | undefined> => {
-        // Asked again here, because a write can have held the wire in between.
-        if (isOver() || isSuperseded()) return undefined
-        // Set with the wire held, because a write reads back under its own unit id.
-        this._client.setID(unitId)
-        this._client.setTimeout(this._appState.registerConfig.timeout)
-        return this._readGroup(target)
-      }
+      const ask = (): Promise<ReadGroupResult | undefined> =>
+        this._askWhenReady(
+          { unitId, timeout: this._appState.registerConfig.timeout },
+          // Asked again here, because a write can have held the wire in between.
+          () => isOver() || isSuperseded(),
+          () => this._readGroup(target)
+        )
       const result = await (holdsWire ? ask() : this._holdingTheWire(ask))
 
       // A reply carries no group and no unit id, so only main knows that this
@@ -1017,6 +1089,7 @@ export class ModbusClient {
     clearTimeout(this._reconnectResumePollingTimeout)
     clearTimeout(this._pollTimeout)
     this._pollGeneration++
+    this._recheckDrain()
     this._clientState.polling = false
     this._sendClientState()
   }
@@ -1194,8 +1267,8 @@ export class ModbusClient {
    * next group. A scan, a read and another write refuse it.
    *
    * The unit id is taken here, before the wait, because it is the one the user
-   * confirmed. The timeout is taken when the write goes out: it says how long to
-   * wait for an answer, and nothing about what is written or where.
+   * confirmed. The timeout is taken once the write holds the wire: it says how
+   * long to wait for an answer, and nothing about what is written or where.
    */
   private _writeOwningTheClient = async (
     written: WrittenRange,
@@ -1224,12 +1297,16 @@ export class ModbusClient {
     written: WrittenRange,
     send: (unitId: number) => Promise<WriteAttempt>
   ): Promise<WriteOutcome> => {
-    // Asked again, because the connection can go while the write waits.
-    if (!this._requireConnected('write')) return { written: false, reason: 'not_connected' }
-
-    // A scan leaves its own timeout on the client, and a connect leaves 3000.
-    this._client.setTimeout(this._appState.registerConfig.timeout)
-    const attempt = await send(unitId)
+    const attempt = await this._askWhenReady(
+      { unitId, timeout: this._appState.registerConfig.timeout },
+      // Asked again, because the connection can go while the write waits.
+      () => this._clientState.connectState !== 'connected' || !this._client.isOpen,
+      () => send(unitId)
+    )
+    if (!attempt) {
+      this._requireConnected('write')
+      return { written: false, reason: 'not_connected' }
+    }
 
     // A refused write has nothing to log and nothing to read back: every
     // `sent: false` emitted its own warning and put no request on the wire,
@@ -1418,6 +1495,7 @@ export class ModbusClient {
     if (!this._clientState[flag]) return
     this._clientState[flag] = false
     this._scanGeneration++
+    this._recheckDrain()
   }
 
   /** The end of a scan's loop, which frees the client only where the scan still holds it. */
@@ -1500,12 +1578,8 @@ export class ModbusClient {
       }
     }
 
-    for (const registerType of registerTypes) {
-      const asked = await this._holdingTheWire(async () => {
-        // Asked with the wire held, because the scan can end while it waits for it.
-        if (!this._mayScan(scan)) return false
-        this._client.setID(id)
-        this._client.setTimeout(timeout)
+    for (const [index, registerType] of registerTypes.entries()) {
+      const ask = async (): Promise<true> => {
         let errorMessage: string | undefined
         const transactionIdKey = this._transactionLog.nextTransactionIdKey()
         try {
@@ -1518,7 +1592,17 @@ export class ModbusClient {
         }
         this._transactionLog.log(transactionIdKey, errorMessage)
         return true
-      })
+      }
+      const asked = await this._holdingTheWire(() =>
+        this._askWhenReady(
+          // Every type has a function code of its own, so only what came before the
+          // scan can leave an answer that fits, and most units of a scan are silent.
+          { unitId: id, timeout, drain: index === 0 },
+          // Asked with the wire held, because the scan can end while it waits for it.
+          () => !this._mayScan(scan),
+          ask
+        )
+      )
       if (!asked || this._isStopped(scan)) return undefined
 
       this._countScanStep()
@@ -1560,13 +1644,14 @@ export class ModbusClient {
     const errors: string[] = []
     let stopped = false
     for (let address = addressRange[0]; address <= addressRange[1]; address += length) {
-      const chunk = await this._holdingTheWire(async () => {
-        // Asked with the wire held, because the scan can end while it waits for it.
-        if (!this._mayScan(scan)) return undefined
-        this._client.setID(unitId)
-        this._client.setTimeout(timeout)
-        return this._scanRegister(scan, address, length, type)
-      })
+      const chunk = await this._holdingTheWire(() =>
+        this._askWhenReady(
+          { unitId, timeout },
+          // Asked with the wire held, because the scan can end while it waits for it.
+          () => !this._mayScan(scan),
+          () => this._scanRegister(scan, address, length, type)
+        )
+      )
       if (!chunk) {
         stopped = true
         break
