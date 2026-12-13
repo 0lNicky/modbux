@@ -87,31 +87,36 @@
   - 有 exception 的群組：紅色圖示加群組數。
   - 有 timeout 的群組：橘色圖示加群組數。
   - 兩種失敗同時存在時，兩個都顯示。exception 代表通訊正常但點位有問題，timeout 代表設備或線路沒有回應，合併顯示就分不出是哪一種。
-  - 沒有失敗：綠色勾勾加群組數。
+  - 全部群組都成功：綠色勾勾加群組數。
+  - 沒有失敗但仍有尚未讀取的群組：中性灰色圓圈加群組數（避免剛開檔還沒讀就誤判為全部成功）。
   - 沒有群組：不標示。
 
 ### 群組清單（左側，只列出目前選的類型）
 
-- 每一列依序顯示：狀態圖示、顯示或隱藏的切換、名稱、範圍、狀態說明、編輯、刪除。
-  - 狀態說明：成功時顯示回應時間和時間戳；失敗時顯示 exception 代碼或 timeout，以及連續失敗次數。
-- 點一下某一列，表格就捲到該群組的第一個位址。
-- 清單下方有三個按鈕：新增群組、隱藏所有失敗的群組、依點位自動分組（按下後會先問要取代現有群組，還是加在後面）。
+- 左側面板可收合，避免在 Split View 或窄視窗下過度壓縮右側表格寬度。
+- 每一列依序顯示：狀態圖示、名稱（register 群組旁附 byte order 標籤）、操作按鈕（顯示或隱藏、編輯、刪除；Coils 群組另有 Write multiple 入口）、範圍、狀態說明。
+  - 狀態說明：成功時顯示回應時間和時間戳；失敗時顯示 exception 代碼（紅色）或 timeout（橘色），以及連續失敗次數。
+- 點一下可見群組列，表格就捲到該群組的第一個位址；點擊已隱藏群組時，先取消隱藏再捲到該群組。
+- 清單下方有操作按鈕：新增群組、隱藏所有失敗的群組（有群組被隱藏時提供「Show all」可一鍵恢復顯示）、依點位自動分組（按下後會先問要取代現有群組，還是加在後面）。
 - 被隱藏的群組不會出現在表格裡。
+- 當某個 Type 分頁完全沒有群組時，顯示空狀態引導，直接提供新增群組與依點位自動分組按鈕。
 
 ### 表格（右側）
 
-- 目前類型的所有可見群組全部展開，依清單順序排列。每個群組上方有一列標題，顯示名稱、範圍和狀態。讀取失敗的群組，標題列是紅色的。
-- 讀取失敗的群組，數值欄位一律留白。
+- 目前類型的所有可見群組全部展開，依清單順序排列。每個群組上方有一列標題，顯示名稱、範圍和狀態（Coils 群組標題列亦提供 Write multiple 入口）。Exception 失敗的群組標題列為紅色，Timeout 的群組標題列為橘色。
+- 讀取失敗或 Timeout 的群組，數值欄位一律留白，但寫入操作欄（Coils 的 `Control`、Holding registers 的 `Write`）仍保留，支援 write-only 暫存器與現場寫入測試。
 - 群組可以重疊。同一個位址如果屬於兩個群組，就在兩個群組底下各出現一次，各自顯示該群組讀到的值。
+- 表格預設顯示套用 Scaling 後的工程值（切換 `Raw values` 才顯示未縮放原始值）。多暫存器型別（如 float32、uint32）的 `Hex` 欄顯示完整的多 word 內容（依該群組 byte order 排列），避免摺疊列時只看到單一 word 造成誤判。
+- 寫入結果顯示在群組標題列的最後面，與讀取狀態分開，並附關閉按鈕（`×`）或於一段時間後淡化清除，避免舊寫入訊息長期殘留。
 
 ### View 選單
 
-- 工具列上原本的 `0|1` 和「欄位」按鈕，合併成一個 View 選單。
-- 最上面是位址基準（0-based / 1-based），也就是現在的 `registerConfig.addressBase`，一樣存在 config 檔裡。所有顯示或輸入位址的地方都套用它：群組清單、群組標題、表格、編輯框。
-- 表格的位址欄標題寫成 `Address (0-based)` 或 `Address (1-based)`，群組編輯框的起始位址底下也會註明，避免位址差 1 的錯誤。
-- 接著是「新群組的預設 byte order」，只用在 register 群組。
-- 下面是欄位勾選，每個 register 類型分開設定，存在 `useLayoutZustand`，重開 app 也會保留。
-- 最下面是全域選項「只顯示有設定的點」：打開後，沒有設定 data type 的列會被藏起來，每個點只占一列。現在這個過濾寫在 `RegisterGrid.tsx`，而且只在 read configuration 打開時生效。
+- 工具列上原本的 `0|1`、「欄位」按鈕，以及齒輪選單裡與表格欄位相關的 `Advanced mode` / `Show 64 bit values`（與 `Raw values`），統一整合進 View 選單，讓所有表格顯示設定集中在一處：
+  - **Address base**：位址基準（0-based / 1-based），也就是現在的 `registerConfig.addressBase`，一樣存在 config 檔裡。所有顯示或輸入位址的地方都套用它：群組清單、群組標題、表格、編輯框。表格的位址欄標題寫成 `Address (0-based)` 或 `Address (1-based)`，群組編輯框的起始位址底下也會註明，避免位址差 1 的錯誤。
+  - **Default byte order**：新群組的預設 byte order（ABCD / CDAB / BADC / DCBA），只用在 register 群組（Coils / DI 隱藏）。
+  - **Columns**：欄位勾選，每個 register 類型分開設定，存在 `useLayoutZustand`，重開 app 也會保留。Register 類型固定顯示 `Address` 和 `Value`，可勾選 `Data type`、`Scaling`、`Interpolation`、`Hex`、`Binary`、`Comment`（Holding registers 另可勾選 `Write` 欄）；Coils / DI 固定顯示 `Address` 和 `Bit`，可勾選 `Comment`（Coils 另可勾選 `Control` 欄）。可寫入的類型都能隱藏寫入欄，方便純監看時避免誤觸。
+  - **Decoded columns（Advanced mode）**：僅 register 類型顯示（Coils / DI 隱藏），提供 `Show all 16/32-bit types`（一次顯示 int16 / uint16 / int32 / uint32 / float）與子選項 `Include 64-bit types`（int64 / uint64 / double）。沿用現有 config 的 `advancedMode` / `show64BitValues` 欄位，`ScanRegisters` 開始掃描時仍自動開啟。
+  - **Display options**：`Raw values`（僅 register 類型顯示，切換顯示原始值或工程值）與全域選項 `Mapped points only`（打開後，register 類型只顯示有設定 data type 的點、每個點只占一列；Coils / DI 則只顯示有填寫 Comment 的點）。
 
 ### 圖示
 
@@ -119,7 +124,7 @@
 
 ### 掃描暫存器的結果
 
-- 掃描找到的點會組成一個臨時的掃描群組，固定在該類型的最上方，清單和表格都一樣，並用不同顏色標示。
+- 掃描找到的點會組成一個臨時的掃描群組，固定在該類型的最上方，清單和表格都一樣，並用獨立的**藍／青色**標示（與橘色的 Timeout 狀態明確區分）。
 - 掃描群組不會被輪詢。
 - 掃描群組的標題列和清單列都顯示掃描範圍、找到幾個點、掃描時間，並提供兩個操作：
   - 轉成群組：用 `groupAddressInfos` 把找到的點切成一般群組。
@@ -132,11 +137,18 @@
 - 每一輪讀取所有類型的所有群組，被隱藏的群組也照讀。
 - 每個群組各自記錄自己的狀態。
 
+### 寫入控制（Coils 與 Holding registers）
+
+- 輪詢中也可以寫入；讀取失敗或 Timeout 的群組同樣保留寫入入口。
+- **Coils 單點控制（FC5）**：每列 `Control` 欄提供 `ON / OFF` 按鈕，區分三態：`Bit = 1` 時 `ON` 高亮、`Bit = 0` 時 `OFF` 高亮、讀取失敗或未讀時兩者皆為中性灰（不預選）。按下後跳確認框，確認後用 FC5 寫入並立刻重讀該群組。
+- **Coils 多點寫入（FC15）**：可從 Coils 群組標題列或群組清單操作區的 `Write multiple` 進入。範圍限定在該群組內，預設為整個群組，但受 Modbus FC15 單次上限 **1968 coils** 限制（若群組長度超過 1968，開啟時預設截斷為前 1968 點並提示使用者可調整 `From / To` 範圍）。方格區設定最大高度可捲動，並提供 `Set all ON`、`Set all OFF`、`Reset` 快捷按鈕。若該群組尚無成功讀取紀錄，不預填任何值（顯示 `?`），並要求使用者設定範圍內所有點位後才允許送出。
+- **Holding registers 寫入（FC6 / FC16）**：每列 `Write` 欄點擊筆圖示打開寫入視窗。視窗顯示所屬群組的 byte order、data type、scaling 以及實際會送出的 register hex，寫入前即可核對。
+
 ### 群組編輯框
 
 - 欄位有名稱、起始位址、長度。類型就是畫面上目前選的類型。
 - 新增群組時，名稱預先填「類型加範圍」，例如 `Coils 5–6`，位址照 View 選單的位址基準顯示。使用者改過名稱之前，改起始位址或長度，名稱會跟著更新。名稱留空就按下新增，會用自動產生的名稱。編輯既有群組時，不會改它的名稱。
-- 長度如果超過該類型的 `maxReadQuantity`，編輯框會直接擋下，並顯示上限是多少。
+- 長度超過該類型的 `maxReadQuantity`（Coils/DI 2000、Registers 125），或 `start + length` 超出 16-bit Modbus 位址上限（0-based 為 `65536`）時，編輯框會直接擋下並顯示錯誤說明。
 - Input registers 和 holding registers 的群組多一個 Byte order 欄位，選項是 `ByteOrderSchema` 的四種（ABCD、CDAB、BADC、DCBA），每個選項旁邊列出 float32 1.0 在該排序下的 hex。新群組預設帶入 View 選單的預設值。
 
 ### Byte order
