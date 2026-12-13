@@ -78,7 +78,7 @@ claude mcp add --transport http modkit http://127.0.0.1:15502/mcp --header "Auth
 兩個掃描工具皆標記為 `readOnlyHint`，掃描期間 ModKit 視窗會即時顯示進度與結果。輪詢、讀取、寫入或另一個掃描進行中時皆會拒絕執行。若執行超過 120 秒會自動停止並回傳目前已找到的結果（`stopped: true`）。
 
 - `client_scan_registers`：參數包含 `startAddress`（PDU 位址）、`count`（`1`–`10000`）、`registerType`（省略時用 Client 畫面上的類型）、`chunkSize`（預設 `100`）、`timeoutMs`（`100`–`5000`，預設 `500`）。回傳非零的 word（或為 `1` / `TRUE` 的 bit）。RTU 與 RTU over TCP 下，逾時的請求最多佔用兩倍的 `timeoutMs`，並計入 120 秒上限。
-- `client_scan_unit_ids`：參數包含 `startUnitId`、`endUnitId`、`registerTypes`（預設 `holding_registers`）、`address`（預設 `0`）、`length`（預設 `1`）、`timeoutMs`。掃描的 Unit ID 數量乘以暫存器類型數量最多為 `1000`。回傳所有有回應的 Unit ID（包含回傳 Modbus 例外碼者）。
+- `client_scan_unit_ids`：參數包含 `startUnitId`、`endUnitId`、`registerTypes`（預設 `holding_registers`）、`address`（預設 `0`）、`length`（預設 `1`）、`timeoutMs`。掃描的 Unit ID 數量乘以暫存器類型數量最多為 `1000`。回傳所有有回應的 Unit ID（包含回傳 Modbus 例外碼者）。RTU 與 RTU over TCP 下，沒有回應的請求同樣最多佔用兩倍的 `timeoutMs`，並計入 120 秒上限。
 
 ## Client 除錯工具
 

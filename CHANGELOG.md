@@ -85,14 +85,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Over RTU, a late answer no longer shows up as another group's values.** An
   RTU frame does not say which request it answers, so an answer that came after
   its timeout was taken by the next group, and every group after it could show
-  the values of the one before. After a timeout the client now waits as long
-  again and discards what arrives before it asks the same unit anything else. A
-  group that stays silent takes up to twice the timeout, and so does a silent
-  chunk of a register scan. Stopping, disconnecting and editing a group or the
-  unit ID do not wait for it. An answer slower than twice the timeout can still
-  land on another group, so set the timeout above your slowest device. This
-  holds for serial RTU and RTU over TCP. A unit ID scan and Modbus TCP are as
-  fast as before.
+  the values of the one before. A request that is not answered now holds the
+  line until twice its timeout after it went out: the client sends nothing to
+  any unit in that time and discards what arrives. The same goes for an answer
+  with a wrong checksum, and for a request cut off by a disconnect when you
+  connect to the same port or host again. A silent group, a silent chunk of a
+  register scan and a silent unit of a unit ID scan take up to twice the
+  timeout. Stopping, disconnecting and editing a group or the unit ID do not
+  wait for it, and the next request does. An answer slower than twice the
+  timeout can still land on another group, so set the timeout above your slowest
+  device. This holds for serial RTU and RTU over TCP. Modbus TCP is as fast as
+  before.
 - **Exception 11 no longer tells you to retry later.** A gateway or a server
   answering exception 11 read "retry request again later", while the Modbus
   specification says the target device is usually not there, and Modbux's own
