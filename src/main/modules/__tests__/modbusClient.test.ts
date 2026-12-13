@@ -2295,6 +2295,140 @@ describe('ModbusClient', () => {
       })
     })
 
+    /** Requests in the order they went out, each with the unit id it went to. */
+    describe('a unit id that changes while a write waits for the wire', () => {
+      const wire: string[] = []
+
+      /** A poll with its one read of unit 1 out, and reads answered by the test. */
+      const pollUnitOne = async () => {
+        wire.length = 0
+        await connectClient()
+        holding(aGroup('a', 0, 2))
+        const gates: Array<() => void> = []
+        mockModbusRTU.readHoldingRegisters.mockImplementation(
+          (address: number) =>
+            new Promise((resolve) => {
+              const unitId = mockModbusRTU.setID.mock.calls.at(-1)?.[0]
+              wire.push(`read ${address} of unit ${unitId}`)
+              gates.push(() => resolve({ data: [7, 7], buffer: Buffer.from([0, 7, 0, 7]) }))
+            })
+        )
+        for (const method of ['writeFC5', 'writeFC6', 'writeFC15', 'writeFC16'] as const) {
+          mockModbusRTU[method].mockImplementation(
+            (unitId: number, address: number, _value: unknown, next: (error: null) => void) => {
+              wire.push(`${method} ${address} of unit ${unitId}`)
+              next(null)
+            }
+          )
+        }
+        client.startPolling()
+        await vi.advanceTimersByTimeAsync(0)
+        return async (index: number): Promise<void> => {
+          const gate = gates[index]
+          if (!gate) throw new Error(`read ${index} never went out`)
+          gate()
+          await vi.advanceTimersByTimeAsync(0)
+        }
+      }
+
+      const words = { address: 0, type: 'holding_registers', value: 1, dataType: 'uint16' } as const
+
+      it.each<[string, WriteParameters, string[]]>([
+        ['writeFC5', { address: 5, type: 'coils', value: [true], single: true }, []],
+        ['writeFC15', { address: 5, type: 'coils', value: [true, false], single: false }, []],
+        ['writeFC6', { ...words, single: true }, ['read 0 of unit 1']],
+        ['writeFC16', { ...words, single: false }, ['read 0 of unit 1']]
+      ])('sends %s and its read back to the unit it was asked for', async (method, write, back) => {
+        const answer = await pollUnitOne()
+
+        const written = client.write(write)
+        appState.updateConnectionConfig({ unitId: 2 })
+        await answer(0)
+        if (back.length > 0) await answer(1)
+
+        expect(await written).toEqual({ written: true })
+        expect(wire).toEqual(['read 0 of unit 1', `${method} ${write.address} of unit 1`, ...back])
+        client.stopPolling()
+      })
+
+      it('sends the words of a raw write to the unit it was asked for', async () => {
+        const answer = await pollUnitOne()
+
+        void client.writeRaw({ type: 'holding_registers', address: 9, words: [1], single: false })
+        appState.updateConnectionConfig({ unitId: 2 })
+        await answer(0)
+
+        expect(wire).toEqual(['read 0 of unit 1', 'writeFC16 9 of unit 1'])
+        client.stopPolling()
+      })
+
+      it('shows no value the read back got from the unit before', async () => {
+        const answer = await pollUnitOne()
+
+        const written = client.write({ ...words, single: true })
+        appState.updateConnectionConfig({ unitId: 2 })
+        await answer(0)
+        await answer(1)
+        await written
+
+        expect(wire.at(-1)).toBe('read 0 of unit 1')
+        expect(results()).toEqual([])
+        expect(client.groupStatuses).toEqual({})
+        client.stopPolling()
+      })
+
+      // The round comes due while the read back has the client on unit 1.
+      it('polls the new unit after the read back of the old one', async () => {
+        const answer = await pollUnitOne()
+
+        const written = client.write({ ...words, single: true })
+        appState.updateConnectionConfig({ unitId: 2 })
+        await answer(0)
+        await vi.advanceTimersByTimeAsync(1500)
+        await answer(1)
+        await written
+        await answer(2)
+
+        expect(wire).toEqual([
+          'read 0 of unit 1',
+          'writeFC6 0 of unit 1',
+          'read 0 of unit 1',
+          'read 0 of unit 2'
+        ])
+        expect(outcomes()).toEqual([['a', 'ok']])
+        client.stopPolling()
+      })
+
+      // The byte order is part of what is written, and the timeout is not.
+      it('keeps the byte order it was asked in, and takes the timeout of the moment', async () => {
+        const answer = await pollUnitOne()
+
+        const { address, type, value } = words
+        void client.write({ address, type, value, dataType: 'int32', single: false })
+        appState.updateRegisterConfig({ littleEndian: true, timeout: 1234 })
+        await answer(0)
+
+        expect(mockModbusRTU.writeFC16.mock.calls[0]?.[2]).toEqual([0, 1])
+        expect(mockModbusRTU.setTimeout.mock.calls.at(-1)).toEqual([1234])
+        client.stopPolling()
+      })
+
+      it('shows the read back where the unit id stayed', async () => {
+        const answer = await pollUnitOne()
+
+        const written = client.write({ ...words, single: true })
+        await answer(0)
+        await answer(1)
+        await written
+
+        expect(outcomes()).toEqual([
+          ['a', 'ok'],
+          ['a', 'ok']
+        ])
+        client.stopPolling()
+      })
+    })
+
     // `destroy` clears modbus-serial's own timers, so nothing else would ever
     // settle the request, and the next connection would wait behind it.
     it('reads again after a disconnect that destroyed a port with a request out', async () => {

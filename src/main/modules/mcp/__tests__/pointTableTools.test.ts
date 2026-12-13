@@ -331,6 +331,23 @@ describe('client_write', () => {
     expect(context.writeRaw).not.toHaveBeenCalled()
   })
 
+  it('names the unit the write went to, where the unit id changed during it', async () => {
+    const context = writable()
+    const asked = context.appState.connectionConfig.unitId
+    context.writeRaw.mockImplementation(async () => {
+      context.appState.connectionConfig.unitId = asked + 1
+      return { written: true }
+    })
+    const client = await connectInMemory(context)
+
+    const result = await client.callTool({
+      name: 'client_write',
+      arguments: { address: 0, registerType: 'holding_registers', words: [1] }
+    })
+
+    expect(jsonOf(result)).toMatchObject({ unitId: asked })
+  })
+
   it('is refused while the client is not connected', async () => {
     const context = writable()
     context.setClientState({ connectState: 'disconnected' })

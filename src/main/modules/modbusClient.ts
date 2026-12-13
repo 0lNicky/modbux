@@ -73,6 +73,8 @@ interface ReadRound {
   pollGeneration?: number
   /** The caller holds the wire already, so the round does not wait for it. */
   holdsWire?: boolean
+  /** The unit a write went to, which its read back asks. The client's own where it is left out. */
+  unitId?: number
 }
 
 /** The registers or coils a write reaches, which are the ones it reads back. */
@@ -874,7 +876,8 @@ export class ModbusClient {
   private _read = async ({
     groupIds,
     pollGeneration,
-    holdsWire = false
+    holdsWire = false,
+    unitId = this._appState.connectionConfig.unitId
   }: ReadRound): Promise<ReadOutcome> => {
     if (!this._requireConnected('read', this._clientState.polling)) {
       return { read: false, reason: 'not_connected' }
@@ -893,22 +896,24 @@ export class ModbusClient {
       this._clientState.connectState !== 'connected' ||
       (pollGeneration !== undefined && pollGeneration !== this._pollGeneration)
 
-    // Set unit id before reading (in case of TCP)
-    const { unitId } = this._appState.connectionConfig
-    this._client.setID(unitId)
-    this._client.setTimeout(this._appState.registerConfig.timeout)
-
     const results: ReadGroupResult[] = []
     for (const target of targets) {
-      // Asked again here, because a write can have held the wire in between.
-      const ask = async (): Promise<ReadGroupResult | undefined> =>
-        isOver() || isSuperseded() ? undefined : this._readGroup(target)
+      const ask = async (): Promise<ReadGroupResult | undefined> => {
+        // Asked again here, because a write can have held the wire in between.
+        if (isOver() || isSuperseded()) return undefined
+        // Set with the wire held, because a write reads back under its own unit id.
+        this._client.setID(unitId)
+        this._client.setTimeout(this._appState.registerConfig.timeout)
+        return this._readGroup(target)
+      }
       const result = await (holdsWire ? ask() : this._holdingTheWire(ask))
 
       // A reply carries no group and no unit id, so only main knows that this
       // one answers for a configuration that is gone.
       if (isSuperseded()) return { read: false, reason: 'superseded' }
       if (!result) break
+      // The read back of a write to the unit before. The groups show another one now.
+      if (unitId !== this._appState.connectionConfig.unitId) continue
 
       this._groupStatuses.set(result.groupId, result.status)
       this._windows.send('read_group_result', result, 'main')
@@ -1141,14 +1146,16 @@ export class ModbusClient {
     const { address, single } = parameters
     if (parameters.type === 'coils') {
       const { type, value } = parameters
-      return this._writeOwningTheClient({ type, address, length: single ? 1 : value.length }, () =>
-        this._writeCoil(address, value, single)
+      return this._writeOwningTheClient(
+        { type, address, length: single ? 1 : value.length },
+        (unitId) => this._writeCoil(unitId, address, value, single)
       )
     }
     const { type, value, dataType, byteOrder } = parameters
     const order = byteOrder ? byteOrderFlags(byteOrder) : this._appState.registerConfig
-    return this._writeOwningTheClient({ type, address, length: registerWidth(dataType) }, () =>
-      this._writeRegister(address, value, dataType, single, order)
+    return this._writeOwningTheClient(
+      { type, address, length: registerWidth(dataType) },
+      (unitId) => this._writeRegister(unitId, address, value, dataType, single, order)
     )
   }
 
@@ -1164,10 +1171,10 @@ export class ModbusClient {
   public writeRaw = (request: RawWriteRequest): Promise<WriteOutcome> => {
     const { type, address, single } = request
     const length = request.type === 'coils' ? request.values.length : request.words.length
-    return this._writeOwningTheClient({ type, address, length }, () =>
+    return this._writeOwningTheClient({ type, address, length }, (unitId) =>
       request.type === 'coils'
-        ? this._writeCoil(address, request.values, single)
-        : this._writeWords(address, request.words, single)
+        ? this._writeCoil(unitId, address, request.values, single)
+        : this._writeWords(unitId, address, request.words, single)
     )
   }
 
@@ -1176,10 +1183,14 @@ export class ModbusClient {
    *
    * During a poll it waits for the request on the wire and goes out before the
    * next group. A scan, a read and another write refuse it.
+   *
+   * The unit id is taken here, before the wait, because it is the one the user
+   * confirmed. The timeout is taken when the write goes out: it says how long to
+   * wait for an answer, and nothing about what is written or where.
    */
   private _writeOwningTheClient = async (
     written: WrittenRange,
-    send: () => Promise<WriteAttempt>
+    send: (unitId: number) => Promise<WriteAttempt>
   ): Promise<WriteOutcome> => {
     // `writeFC5`, `writeFC6`, `writeFC15` and `writeFC16` answer a closed port
     // with a `PortNotOpenError` before they file a transaction, so a write down
@@ -1188,10 +1199,11 @@ export class ModbusClient {
 
     if (!this._requireClient('write', true)) return { written: false, reason: 'busy' }
 
+    const { unitId } = this._appState.connectionConfig
     this._clientState.writing = true
     this._sendClientState()
     try {
-      return await this._holdingTheWire(() => this._writeAndReadBack(written, send))
+      return await this._holdingTheWire(() => this._writeAndReadBack(unitId, written, send))
     } finally {
       this._clientState.writing = false
       this._sendClientState()
@@ -1199,15 +1211,16 @@ export class ModbusClient {
   }
 
   private _writeAndReadBack = async (
+    unitId: number,
     written: WrittenRange,
-    send: () => Promise<WriteAttempt>
+    send: (unitId: number) => Promise<WriteAttempt>
   ): Promise<WriteOutcome> => {
     // Asked again, because the connection can go while the write waits.
     if (!this._requireConnected('write')) return { written: false, reason: 'not_connected' }
 
     // A scan leaves its own timeout on the client, and a connect leaves 3000.
     this._client.setTimeout(this._appState.registerConfig.timeout)
-    const attempt = await send()
+    const attempt = await send(unitId)
 
     // A refused write has nothing to log and nothing to read back: every
     // `sent: false` emitted its own warning and put no request on the wire,
@@ -1221,7 +1234,7 @@ export class ModbusClient {
           address < written.address + written.length && written.address < address + length
       )
       .map(({ id }) => id)
-    if (groupIds.length > 0) await this._readOwningTheClient({ groupIds, holdsWire: true })
+    if (groupIds.length > 0) await this._readOwningTheClient({ groupIds, holdsWire: true, unitId })
 
     return attempt.errorMessage === undefined
       ? { written: true }
@@ -1252,12 +1265,11 @@ export class ModbusClient {
     )
 
   private _writeCoil = async (
+    unitId: number,
     address: number,
     value: boolean[],
     single: boolean
   ): Promise<WriteAttempt> => {
-    const { unitId } = this._appState.connectionConfig
-
     // The schema accepts an empty list, and neither function code can carry
     // one. FC5 writes the first coil, which would be `undefined` on the wire.
     // FC15 writes `array.length` into the frame as the quantity of coils, so
@@ -1294,6 +1306,7 @@ export class ModbusClient {
   }
 
   private _writeRegister = async (
+    unitId: number,
     address: number,
     value: number,
     dataType: BaseDataType,
@@ -1321,10 +1334,11 @@ export class ModbusClient {
       return { sent: false }
     }
 
-    return this._writeWords(address, createRegisters(dataType, value, order), single)
+    return this._writeWords(unitId, address, createRegisters(dataType, value, order), single)
   }
 
   private _writeWords = async (
+    unitId: number,
     address: number,
     registers: number[],
     single: boolean
@@ -1341,7 +1355,6 @@ export class ModbusClient {
       return { sent: false }
     }
 
-    const { unitId } = this._appState.connectionConfig
     const transactionIdKey = this._transactionLog.nextTransactionIdKey()
 
     try {

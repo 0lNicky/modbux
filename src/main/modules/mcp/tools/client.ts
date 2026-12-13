@@ -570,12 +570,13 @@ const clientWrite = defineTool({
     }
 
     const mark = context.client.transactionMark()
+    const { unitId } = context.appState.connectionConfig
     const outcome = await context.client.writeRaw(request.write)
     if (!outcome.written) return toolError(WRITE_REFUSALS[outcome.reason])
     const answer = {
       registerType: request.write.type,
       address: request.write.address,
-      unitId: context.appState.connectionConfig.unitId,
+      unitId,
       ...(request.write.type === 'coils'
         ? { coils: request.write.values }
         : { words: request.write.words }),
