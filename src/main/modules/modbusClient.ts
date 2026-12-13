@@ -37,8 +37,6 @@ import * as serialPorts from './modbusClient/serialPorts'
 import { LoggedTransaction, TransactionLog, TransactionQuery } from './modbusClient/transactionLog'
 import {
   NodeStyleCallback,
-  ReadCoilResult,
-  ReadRegisterResult,
   WriteCoilResult,
   WriteMultipleResult,
   WriteRegisterResult
@@ -48,7 +46,8 @@ import round from 'lodash/round'
 type ReadRegisters = (
   address: number,
   length: number,
-  order: ByteOrderFlags
+  order: ByteOrderFlags,
+  isScanned: boolean
 ) => Promise<RegisterData[]>
 
 /** A read group with the register type it is filed under. */
@@ -88,10 +87,9 @@ type ScanUnitIdFn = ({
   id,
   address,
   length,
-  registerTypes
-}: Omit<ScanUnitIDParameters, 'range' | 'timeout'> & { id: number }) => Promise<
-  ScanUnitIDResult | undefined
->
+  registerTypes,
+  timeout
+}: Omit<ScanUnitIDParameters, 'range'> & { id: number }) => Promise<ScanUnitIDResult | undefined>
 
 /**
  * What a write did with the port.
@@ -514,8 +512,9 @@ export class ModbusClient {
    * A write may arrive during a poll, and two requests out at once collide on a
    * serial port, where both file under transaction key 1. A round holds the wire
    * for one group at a time, so a write goes out between two groups, and the
-   * write holds it through its read back. Free, the wire is taken without
-   * waiting.
+   * write holds it through its read back. A scan holds it for one request at a
+   * time, because a stop gives the client up with the last one still out. Free,
+   * the wire is taken without waiting.
    */
   private _holdingTheWire = async <T>(task: () => Promise<T>): Promise<T> => {
     if (this._wireHeld) await new Promise<void>((resolve) => this._wireQueue.push(resolve))
@@ -933,7 +932,7 @@ export class ModbusClient {
     const attemptedAt = Date.now()
     let errorMessage: string | undefined
     try {
-      const rows = await this._readers[type](group.address, group.length, order)
+      const rows = await this._readers[type](group.address, group.length, order, false)
       const answeredAt = Date.now()
       return {
         groupId: group.id,
@@ -1097,45 +1096,40 @@ export class ModbusClient {
    * same four functions and reads only whether the call threw. Each entry reaches
    * `this._client` when it runs rather than closing over it, because a
    * disconnect that times out replaces the client.
-   */
-  private _readers: Record<RegisterType, ReadRegisters> = {
-    coils: async (address, length) =>
-      this._toBits(await this._answered(this._client.readCoils(address, length)), address, length),
-    discrete_inputs: async (address, length) =>
-      this._toBits(
-        await this._answered(this._client.readDiscreteInputs(address, length)),
-        address,
-        length
-      ),
-    input_registers: async (address, length, order) =>
-      this._toRegisters(
-        await this._answered(this._client.readInputRegisters(address, length)),
-        address,
-        order
-      ),
-    holding_registers: async (address, length, order) =>
-      this._toRegisters(
-        await this._answered(this._client.readHoldingRegisters(address, length)),
-        address,
-        order
-      )
-  }
-
-  /**
-   * One row per bit that was asked for.
    *
    * modbus-serial answers a bit read with eight booleans per byte, so a read of
    * three comes back as eight and the row count has to come from the request.
    */
-  private _toBits = (result: ReadCoilResult, address: number, length: number): RegisterData[] =>
-    convertBitData(result, address, length, this._clientState.scanningRegisters)
-
-  private _toRegisters = (
-    result: ReadRegisterResult,
-    address: number,
-    order: ByteOrderFlags
-  ): RegisterData[] =>
-    convertRegisterData(result, address, order, this._clientState.scanningRegisters)
+  private _readers: Record<RegisterType, ReadRegisters> = {
+    coils: async (address, length, _order, isScanned) =>
+      convertBitData(
+        await this._answered(this._client.readCoils(address, length)),
+        address,
+        length,
+        isScanned
+      ),
+    discrete_inputs: async (address, length, _order, isScanned) =>
+      convertBitData(
+        await this._answered(this._client.readDiscreteInputs(address, length)),
+        address,
+        length,
+        isScanned
+      ),
+    input_registers: async (address, length, order, isScanned) =>
+      convertRegisterData(
+        await this._answered(this._client.readInputRegisters(address, length)),
+        address,
+        order,
+        isScanned
+      ),
+    holding_registers: async (address, length, order, isScanned) =>
+      convertRegisterData(
+        await this._answered(this._client.readHoldingRegisters(address, length)),
+        address,
+        order,
+        isScanned
+      )
+  }
 
   //
   //
@@ -1383,17 +1377,29 @@ export class ModbusClient {
   // Polling and scanning are two read loops over one port, so starting a scan
   // stops the poll. That is a consequence of scanning rather than something the
   // user asked for, so it is taken here and neither dialog does it.
-  //
-  // Scan Unit ID
-  public scanUnitIds = async (params: ScanUnitIDParameters): Promise<ScanUnitIdsOutcome> => {
-    if (!this._requireConnected('scan')) return { scanned: false, reason: 'not_connected' }
-    if (!this._requireClient('scan', true)) return { scanned: false, reason: 'busy' }
+  /**
+   * Take the client for a scan once the poll has let go of it, or answer why not.
+   *
+   * The scan holds the client from before the wait. Set after it, the flag
+   * leaves the client without an owner for as long as the poll's last read
+   * takes, and a write asked for in that time goes out beside the scan.
+   */
+  private _claimForScan = async (
+    flag: 'scanningRegisters' | 'scanningUnitIds'
+  ): Promise<'busy' | 'not_connected' | undefined> => {
+    if (!this._requireConnected('scan')) return 'not_connected'
+    if (!this._requireClient('scan', true)) return 'busy'
+    this._clientState[flag] = true
     this.stopPolling()
     await this._pollReadsSettled()
+    // Asked again, because the connection can go while the scan waits.
+    return this._requireConnected('scan') ? undefined : 'not_connected'
+  }
 
-    this._client.setTimeout(params.timeout)
-    this._clientState.scanningUnitIds = true
-    this._sendClientState()
+  // Scan Unit ID
+  public scanUnitIds = async (params: ScanUnitIDParameters): Promise<ScanUnitIdsOutcome> => {
+    const refused = await this._claimForScan('scanningUnitIds')
+    if (refused) return { scanned: false, reason: refused }
 
     const { range } = params
 
@@ -1404,12 +1410,14 @@ export class ModbusClient {
     const results: ScanUnitIDResult[] = []
     let stopped = false
     for (let id = range[0]; id <= range[1]; id++) {
-      const result = await this._scanUnitIds({ id, ...params })
-      if (result) results.push(result)
-      if (!this._clientState.scanningUnitIds || this._clientState.connectState !== 'connected') {
-        stopped = result === undefined || id < range[1]
+      const isOver =
+        !this._clientState.scanningUnitIds || this._clientState.connectState !== 'connected'
+      const result = isOver ? undefined : await this._scanUnitIds({ id, ...params })
+      if (!result) {
+        stopped = true
         break
       }
+      results.push(result)
     }
 
     this._clientState.scanningUnitIds = false
@@ -1423,9 +1431,7 @@ export class ModbusClient {
     this._clientState.scanningUnitIds = false
   }
 
-  private _scanUnitIds: ScanUnitIdFn = async ({ address, id, length, registerTypes }) => {
-    this._client.setID(id)
-
+  private _scanUnitIds: ScanUnitIdFn = async ({ address, id, length, registerTypes, timeout }) => {
     const result: ScanUnitIDResult = {
       id,
       registerTypes: [],
@@ -1445,17 +1451,21 @@ export class ModbusClient {
         return undefined
       }
 
-      let errorMessage: string | undefined
-      const transactionIdKey = this._transactionLog.nextTransactionIdKey()
-      try {
-        await this._readers[registerType](address, length, this._appState.registerConfig)
-        result.registerTypes.push(registerType)
-      } catch (error) {
-        errorMessage = errorText(error)
-        result.errorMessage[registerType] = errorMessage
-        if (isModbusException(error)) result.refusedRegisterTypes.push(registerType)
-      }
-      this._transactionLog.log(transactionIdKey, errorMessage)
+      await this._holdingTheWire(async () => {
+        this._client.setID(id)
+        this._client.setTimeout(timeout)
+        let errorMessage: string | undefined
+        const transactionIdKey = this._transactionLog.nextTransactionIdKey()
+        try {
+          await this._readers[registerType](address, length, this._appState.registerConfig, true)
+          result.registerTypes.push(registerType)
+        } catch (error) {
+          errorMessage = errorText(error)
+          result.errorMessage[registerType] = errorMessage
+          if (isModbusException(error)) result.refusedRegisterTypes.push(registerType)
+        }
+        this._transactionLog.log(transactionIdKey, errorMessage)
+      })
 
       this._countScanStep()
     }
@@ -1475,22 +1485,19 @@ export class ModbusClient {
   //
   // Scan Registers
   public scanRegisters = async (params: ScanRegistersParameters): Promise<ScanRegistersOutcome> => {
-    if (!this._requireConnected('scan')) return { scanned: false, reason: 'not_connected' }
-    if (!this._requireClient('scan', true)) return { scanned: false, reason: 'busy' }
-    this.stopPolling()
-    await this._pollReadsSettled()
-
+    // Taken before the wait, because this is what the user asked to scan.
     const { unitId } = this._appState.connectionConfig
-    this._client.setID(unitId)
-    this._client.setTimeout(params.timeout)
+    const type = params.registerType ?? this._appState.registerConfig.type
+
+    const refused = await this._claimForScan('scanningRegisters')
+    if (refused) return { scanned: false, reason: refused }
 
     // The chunk is the stride, the divisor of the progress and the quantity of
     // every request, so it is one number here. `ScanRegistersParametersSchema`
     // takes any positive chunk size, and `ChunkSizeField`'s mask reads the
     // register type selected, so a chunk of 2000 typed under coils reaches this
     // with holding registers selected.
-    const { addressRange } = params
-    const type = params.registerType ?? this._appState.registerConfig.type
+    const { addressRange, timeout } = params
     const length = Math.min(params.length, maxReadQuantity([type]))
 
     this._totalScans = Math.ceil((addressRange[1] - addressRange[0] + 1) / length)
@@ -1498,21 +1505,23 @@ export class ModbusClient {
     this._scanProgressSentAt = 0
 
     this._sendScanStart({ type, range: addressRange })
-    this._clientState.scanningRegisters = true
-    this._sendClientState()
 
     const found: RegisterData[] = []
     const errors: string[] = []
     let stopped = false
     for (let address = addressRange[0]; address <= addressRange[1]; address += length) {
-      const chunk = await this._scanRegister(address, length, type)
+      if (!this._clientState.scanningRegisters || this._clientState.connectState !== 'connected') {
+        stopped = true
+        break
+      }
+      const chunk = await this._holdingTheWire(() => {
+        this._client.setID(unitId)
+        this._client.setTimeout(timeout)
+        return this._scanRegister(address, length, type)
+      })
       found.push(...chunk.rows)
       if (chunk.error) errors.push(chunk.error)
       this._countScanStep()
-      if (!this._clientState.scanningRegisters || this._clientState.connectState !== 'connected') {
-        stopped = address + length <= addressRange[1]
-        break
-      }
     }
 
     this._clientState.scanningRegisters = false
@@ -1535,7 +1544,7 @@ export class ModbusClient {
 
     const transactionIdKey = this._transactionLog.nextTransactionIdKey()
     try {
-      data = await this._readers[type](address, length, this._appState.registerConfig)
+      data = await this._readers[type](address, length, this._appState.registerConfig, true)
     } catch (error) {
       const readError = error as Error
       errorMessage = errorText(readError)

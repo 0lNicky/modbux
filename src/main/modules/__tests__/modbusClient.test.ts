@@ -3738,6 +3738,173 @@ describe('ModbusClient', () => {
         expect(mockModbusRTU.readHoldingRegisters.mock.calls.length).toBeGreaterThan(1)
       })
 
+      describe.each([
+        {
+          scan: 'register scan',
+          flag: 'scanningRegisters' as const,
+          start: () => client.scanRegisters({ addressRange: [50, 51], length: 1, timeout: 1000 }),
+          stop: () => client.stopScanningRegisters(),
+          stoppedOutcome: { scanned: true, stopped: true, found: [], errors: [] },
+          firstRequest: 'read 50'
+        },
+        {
+          scan: 'unit id scan',
+          flag: 'scanningUnitIds' as const,
+          start: () =>
+            client.scanUnitIds({
+              range: [5, 6],
+              address: 60,
+              length: 1,
+              registerTypes: ['holding_registers'],
+              timeout: 1000
+            }),
+          stop: () => client.stopScanningUnitIds(),
+          stoppedOutcome: { scanned: true, stopped: true, results: [] },
+          firstRequest: 'read 60'
+        }
+      ])('the requests of a $scan', ({ scan, flag, start, stop, stoppedOutcome, firstRequest }) => {
+        const aWrite: WriteParameters = { address: 5, type: 'coils', value: [true], single: true }
+        let wire: string[]
+        let out: number
+        let mostOut: number
+        let answers: Array<() => void>
+
+        /** Every request stays out until the test answers it, the oldest first. */
+        const answerNext = async (): Promise<void> => {
+          const answer = answers.shift()
+          if (!answer) throw new Error('no request is out')
+          answer()
+          await vi.advanceTimersByTimeAsync(0)
+        }
+
+        const sent = (request: string, answer: () => void): void => {
+          wire.push(request)
+          mostOut = Math.max(mostOut, ++out)
+          answers.push(() => {
+            out--
+            answer()
+          })
+        }
+
+        beforeEach(async () => {
+          wire = []
+          out = 0
+          mostOut = 0
+          answers = []
+          mockModbusRTU.readHoldingRegisters.mockImplementation(
+            (address: number) =>
+              new Promise((resolve) =>
+                sent(`read ${address}`, () =>
+                  resolve({ data: [1], buffer: Buffer.from([0x00, 0x01]) })
+                )
+              )
+          )
+          mockModbusRTU.writeFC5.mockImplementation(
+            (_uid: number, address: number, _value: boolean, next: (error: null) => void) =>
+              sent(`write ${address}`, () => next(null))
+          )
+          await connectClient()
+        })
+
+        const poll = async (): Promise<void> => {
+          client.startPolling()
+          await vi.advanceTimersByTimeAsync(0)
+          expect(wire).toEqual(['read 0'])
+        }
+
+        it('keep out a write that comes while it waits for the last read of the poll', async () => {
+          await poll()
+
+          const scanned = start()
+          const written = client.write(aWrite)
+          while (answers.length > 0) await answerNext()
+
+          expect(mostOut).toBe(1)
+          expect(await written).toEqual({ written: false, reason: 'busy' })
+          expect(getWindowCalls('backend_message').map((m) => m[1].message)).toContain(
+            `Cannot write during a ${scan}`
+          )
+          expect(await scanned).toMatchObject({ scanned: true, stopped: false })
+          expect(wire.slice(0, 2)).toEqual(['read 0', firstRequest])
+        })
+
+        it('do not go out while a write waits behind the poll', async () => {
+          await poll()
+
+          const written = client.write(aWrite)
+          const scanned = start()
+          expect(await scanned).toEqual({ scanned: false, reason: 'busy' })
+          await answerNext()
+          await answerNext()
+
+          expect(await written).toEqual({ written: true })
+          expect(wire.slice(0, 2)).toEqual(['read 0', 'write 5'])
+          expect(mostOut).toBe(1)
+          expect(client.state.polling).toBe(true)
+          client.stopPolling()
+        })
+
+        // Stopping gives the client up at once, with the last request still out.
+        it('hold back a write that comes after a stop', async () => {
+          const scanned = start()
+          await vi.advanceTimersByTimeAsync(0)
+          stop()
+          const written = client.write(aWrite)
+          await vi.advanceTimersByTimeAsync(0)
+          expect(wire).toEqual([firstRequest])
+
+          await answerNext()
+          await answerNext()
+
+          expect(await scanned).toMatchObject({ scanned: true, stopped: true })
+          expect(await written).toEqual({ written: true })
+          expect(wire).toEqual([firstRequest, 'write 5'])
+          expect(mostOut).toBe(1)
+        })
+
+        it('never go out where it is stopped while it waits for the poll', async () => {
+          await poll()
+
+          const scanned = start()
+          stop()
+          await answerNext()
+
+          expect(await scanned).toEqual(stoppedOutcome)
+          expect(wire).toEqual(['read 0'])
+          expect(client.state[flag]).toBe(false)
+        })
+
+        it('never go out where the connection goes while it waits for the poll', async () => {
+          await poll()
+
+          const scanned = start()
+          mockModbusRTU.isOpen = false
+          fireClientEvent('close')
+
+          expect(await scanned).toEqual({ scanned: false, reason: 'not_connected' })
+          expect(wire).toEqual(['read 0'])
+          expect(client.state[flag]).toBe(false)
+        })
+      })
+
+      // The poll's last read belongs to its group, whoever waits for it.
+      it('leaves the last read of the poll a read of its group', async () => {
+        await connectClient()
+        const gated = gateTheReads()
+        client.startPolling()
+        await vi.advanceTimersByTimeAsync(0)
+
+        const scan = client.scanRegisters({ addressRange: [50, 50], length: 1, timeout: 1000 })
+        setupHoldingRegisterReadMock([100])
+        gated.resolveAll()
+        await scan
+
+        const [result] = getWindowCalls('read_group_result').map((call) => call[1])
+        expect(result.rows[0]).toMatchObject({ id: 0, isScanned: false })
+        const [found] = getWindowCalls('register_data').map((call) => call[1])
+        expect(found[0]).toMatchObject({ id: 50, isScanned: true })
+      })
+
       // A poll starting twice is two callers arriving at once rather than a
       // mistake, so it stays the silent no-op it was.
       it('says nothing when a poll is started while polling', async () => {
@@ -4376,6 +4543,26 @@ describe('ModbusClient', () => {
       await scanPromise
 
       expect(mockModbusRTU.setID).toHaveBeenCalledWith(42)
+    })
+
+    // The answer of `client_scan_registers` names the unit and the type it was
+    // asked for, and both can change while the poll's last read is out.
+    it('scans the unit and the type it was asked for', async () => {
+      await connectClient()
+      const gated = gateTheReads()
+      client.startPolling()
+      await vi.advanceTimersByTimeAsync(0)
+
+      const scan = client.scanRegisters({ addressRange: [50, 50], length: 1, timeout: 1000 })
+      appState.updateConnectionConfig({ unitId: 42 })
+      appState.updateRegisterConfig({ type: 'coils' })
+      setupHoldingRegisterReadMock([100])
+      gated.resolveAll()
+      await scan
+
+      expect(mockModbusRTU.setID.mock.calls.at(-1)).toEqual([1])
+      expect(mockModbusRTU.readHoldingRegisters.mock.calls.at(-1)).toEqual([50, 1])
+      expect(mockModbusRTU.readCoils).not.toHaveBeenCalled()
     })
 
     it('calls setID before the first read operation', async () => {
