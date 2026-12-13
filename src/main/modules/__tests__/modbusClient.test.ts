@@ -673,6 +673,7 @@ describe('ModbusClient', () => {
         new Set([
           'backend_message',
           'client_state',
+          'scan_started',
           'register_data',
           'transaction',
           'scan_unit_id_result',
@@ -4281,6 +4282,47 @@ describe('ModbusClient', () => {
       const dataCalls = getWindowCalls('register_data')
       expect(dataCalls.length).toBeGreaterThan(0)
       expect(client.state.scanningRegisters).toBe(false)
+    })
+
+    it.each([
+      ['the type it names', 'coils' as const, 'coils'],
+      ['the type of the client when it names none', undefined, 'holding_registers']
+    ])('says what it scans, with %s', async (_case, registerType, type) => {
+      await connectClient()
+      setupHoldingRegisterReadMock([100])
+      const scanPromise = client.scanRegisters({
+        addressRange: [5, 20],
+        length: 10,
+        timeout: 1000,
+        registerType
+      })
+      await vi.advanceTimersByTimeAsync(1000)
+      await scanPromise
+
+      expect(getWindowCalls('scan_started').map((call) => call[1])).toEqual([
+        { type, range: [5, 20] }
+      ])
+    })
+
+    it('says what it scans before its first request', async () => {
+      await connectClient()
+      let sentBefore: unknown[] = []
+      mockModbusRTU.readHoldingRegisters.mockImplementationOnce(async () => {
+        sentBefore = getWindowCalls('scan_started').map((call) => call[1])
+        return { data: [0], buffer: Buffer.alloc(2) }
+      })
+
+      const scanPromise = client.scanRegisters({ addressRange: [5, 5], length: 1, timeout: 1000 })
+      await vi.advanceTimersByTimeAsync(1000)
+      await scanPromise
+
+      expect(sentBefore).toEqual([{ type: 'holding_registers', range: [5, 5] }])
+    })
+
+    it('says nothing of a scan it refuses', async () => {
+      await client.scanRegisters({ addressRange: [5, 20], length: 10, timeout: 1000 })
+
+      expect(getWindowCalls('scan_started')).toEqual([])
     })
 
     it('filters out zero-value registers during scan', async () => {

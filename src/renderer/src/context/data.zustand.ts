@@ -1,17 +1,8 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
 import { create } from 'zustand'
-import { DataZustand } from './data.zustand.types'
+import { DataZustand, ScanGroup } from './data.zustand.types'
 import { mutative } from 'zustand-mutative'
 import { DateTime } from 'luxon'
-// This import closes a cycle: `client.zustand.ts` imports this module for
-// `dropScanRows` and for the store its guards read `connectState` out of. Both
-// sides hold because every name either side reaches across the cycle is
-// reached from inside a function body, which runs after both modules have
-// evaluated. Neither tail may name one: `useClientZustand.getState()` beside
-// the `create` call below threw "Cannot read properties of undefined (reading
-// 'getState')" before `client.zustand.test.ts` ran a single case, and at
-// startup there is no React render behind that to catch it.
-import { useClientZustand } from './client.zustand'
 import { onEvent } from '@renderer/events'
 import {
   ClientState,
@@ -19,10 +10,19 @@ import {
   MAX_TRANSACTIONS,
   ReadGroupState,
   RegisterData,
+  RegisterType,
   ScanUnitIDResult,
   Transaction,
   defaultClientState
 } from '@shared'
+
+/** Built fresh at each call, because the store writes into it. */
+const noScanGroups = (): Record<RegisterType, ScanGroup | undefined> => ({
+  coils: undefined,
+  discrete_inputs: undefined,
+  input_registers: undefined,
+  holding_registers: undefined
+})
 
 /**
  * What main pushes about the client, held for as long as the window lives.
@@ -43,26 +43,38 @@ import {
  */
 export const useDataZustand = create<DataZustand, [['zustand/mutative', never]]>(
   mutative((set) => ({
-    // Rows of a register scan
-    scanRows: [],
-    appendScanRows: (rows) =>
+    // Register scans
+    scanGroups: noScanGroups(),
+    startScanGroup: ({ type, range }) =>
       set((state) => {
-        state.scanRows.push(...rows)
+        state.scanGroups[type] = { type, range, scannedAt: DateTime.now().toMillis(), rows: [] }
       }),
-    clearScanRows: () =>
+    addScanRows: (type, rows) =>
       set((state) => {
-        if (state.scanRows.length > 0) state.scanRows = []
+        const scanGroup = state.scanGroups[type]
+        if (!scanGroup) return
+        // Main reads whole chunks, so the last one can reach past the range.
+        const [first, last] = scanGroup.range
+        scanGroup.rows.push(...rows.filter(({ id }) => id >= first && id <= last))
+      }),
+    clearScanGroup: (type) =>
+      set((state) => {
+        state.scanGroups[type] = undefined
       }),
 
     clearRegisterData: () =>
       set((state) => {
-        state.scanRows = []
+        state.scanGroups = noScanGroups()
         state.groupRows = {}
       }),
 
     // Read groups
     groupStatuses: {},
     groupRows: {},
+    clearGroupRows: () =>
+      set((state) => {
+        state.groupRows = {}
+      }),
     setGroupResult: ({ groupId, status, rows }) =>
       set((state) => {
         state.groupStatuses[groupId] = status
@@ -156,20 +168,16 @@ const SCAN_FLUSH_MS = 100
 let pendingScanRows: RegisterData[] = []
 let scanFlushTimeout: NodeJS.Timeout | undefined
 
+/** The type of the scan that started last, which is the one rows arrive from. */
+let scannedType: RegisterType | undefined
+
 const flushScanRows = (): void => {
   clearTimeout(scanFlushTimeout)
   scanFlushTimeout = undefined
-  if (pendingScanRows.length === 0) return
-  useDataZustand.getState().appendScanRows(pendingScanRows)
+  if (scannedType && pendingScanRows.length > 0) {
+    useDataZustand.getState().addScanRows(scannedType, pendingScanRows)
+  }
   pendingScanRows = []
-}
-
-/** Takes what a scan found off the grid, the rows still held back included. */
-export const dropScanRows = (): void => {
-  clearTimeout(scanFlushTimeout)
-  scanFlushTimeout = undefined
-  pendingScanRows = []
-  useDataZustand.getState().clearScanRows()
 }
 
 /**
@@ -250,10 +258,7 @@ const adoptReadGroupState = ({ statuses, health }: ReadGroupState): void => {
  * Main pushes `client_state` on a change, so a window opened after the last
  * one starts on the literal above: on macos the app outlives its windows, and
  * the window that comes back showed Connect over a client that was connected
- * and polling. The ask sits here rather than in `client.zustand`'s `init`
- * because these two modules import each other, and a name reached across that
- * cycle while the other half is still evaluating is a name in its temporal
- * dead zone. It threw into `init`'s catch, which reported nothing.
+ * and polling.
  *
  * `get_read_group_state` is asked for the same reason: a group already read came
  * back as unread in a window that reloaded.
@@ -272,6 +277,13 @@ if (!window.api.isServerWindow) {
     .catch((error) => console.error('The read group state main holds was not read:', error))
 }
 
+// A register scan starts. The rows still held back are of the one before it.
+onEvent('scan_started', (scan) => {
+  flushScanRows()
+  scannedType = scan.type
+  useDataZustand.getState().startScanGroup(scan)
+})
+
 // Rows a register scan found
 onEvent('register_data', (registerData) => {
   pendingScanRows.push(...registerData)
@@ -286,9 +298,6 @@ onEvent('read_group_result', (result) => {
   if (result.status.outcome === 'ok') {
     dataZustand.setLastSuccessfulTransactionMillis(DateTime.now().toMillis())
   }
-  if (result.type !== useClientZustand.getState().registerConfig.type) return
-  // The grid shows what was read last, so the rows of a scan go.
-  dropScanRows()
 })
 
 // A scan sends one per request, so those wait for the timer its rows wait for.

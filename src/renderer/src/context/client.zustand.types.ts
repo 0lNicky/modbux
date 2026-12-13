@@ -123,6 +123,12 @@ export type ClientZustand = {
   ) => Promise<boolean>
   /** Makes the groups from the points the mapping holds for `type`. */
   autoGroupFromMapping: (type: RegisterType, mode: ReadGroupsMode) => Promise<boolean>
+  /**
+   * Adds read groups over what the last scan of `type` found, after the ones
+   * there are, and takes the scan group away. Answers false and keeps it when
+   * the scan found nothing or main refuses the groups.
+   */
+  convertScanGroup: (type: RegisterType) => Promise<boolean>
   // Version
 
   // Serial port discovery

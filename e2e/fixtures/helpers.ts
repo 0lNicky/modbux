@@ -390,6 +390,55 @@ export async function readRegisters(
   await expect(p.getByTestId('group-header-0')).not.toHaveAttribute('data-outcome', 'unread')
 }
 
+/** The `groupIndex` of the rows a register scan found, which are in no read group. */
+export const SCAN_ROWS = -1
+
+/** The rows a register scan found, in the register grid */
+export const scanRows = (p: Page): Locator =>
+  p.locator(`.register-grid .MuiDataGrid-row[data-group-index="${SCAN_ROWS}"]`)
+
+/** Fill in the open register scan dialog */
+export async function fillScanDialog(
+  p: Page,
+  { address, length, chunkSize }: { address: number; length: number; chunkSize: number }
+): Promise<void> {
+  await p.getByTestId('scan-address-input').locator('input').fill(String(address))
+  await p.getByTestId('scan-length-input').locator('input').fill(String(length))
+  await p.getByTestId('scan-chunk-size-input').locator('input').fill(String(chunkSize))
+  await p.getByTestId('scan-timeout-input').locator('input').fill('500')
+}
+
+/** Open the register scan dialog for the type on screen */
+export async function openScanDialog(p: Page): Promise<void> {
+  await p.getByTestId('menu-btn').click()
+  await p.getByTestId('scan-registers-btn').click()
+  await expect(p.getByTestId('scan-address-input')).toBeVisible()
+}
+
+/** Start the scan in the open dialog, wait for its end and close the dialog */
+export async function runScan(p: Page): Promise<void> {
+  await p.getByTestId('scan-start-stop-btn').click()
+  // The group is there before the first request, and the button says when the
+  // scan is done.
+  await expect(p.getByTestId('scan-group-row')).toBeVisible()
+  await expect(p.getByTestId('scan-start-stop-btn')).toContainText('Start Scanning', {
+    timeout: 30000
+  })
+  // The dialog covers the toolbar.
+  await p.getByTestId('scan-registers-close-btn').click()
+  await expect(p.getByTestId('scan-start-stop-btn')).toHaveCount(0)
+}
+
+/** Scan a range of the type on screen */
+export async function scanRange(
+  p: Page,
+  range: { address: number; length: number; chunkSize: number }
+): Promise<void> {
+  await openScanDialog(p)
+  await fillScanDialog(p, range)
+  await runScan(p)
+}
+
 /** Clear the client data grid */
 export async function clearData(p: Page): Promise<void> {
   await p.getByTestId('clear-data-btn').click()

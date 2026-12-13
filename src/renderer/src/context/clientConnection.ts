@@ -42,7 +42,8 @@ export const connectClient = async (): Promise<ClientConnectOutcome> => {
  * Ask main to disconnect, or to cancel a connect still opening, and resolve
  * once it has answered.
  *
- * The grid is emptied as the request goes out.
+ * The read groups are emptied as the request goes out. What a scan found stays,
+ * so it can still be made into read groups.
  */
 export const disconnectClient = async (): Promise<ClientDisconnectOutcome> => {
   const connectState = useDataZustand.getState().clientState.connectState
@@ -51,7 +52,7 @@ export const disconnectClient = async (): Promise<ClientDisconnectOutcome> => {
   }
 
   const disconnecting = window.api.disconnect()
-  useDataZustand.getState().clearRegisterData()
+  useDataZustand.getState().clearGroupRows()
   await disconnecting
   return { outcome: 'requested' }
 }

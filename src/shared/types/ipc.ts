@@ -4,6 +4,7 @@ import type {
   RegisterConfig,
   RemoveRegisterParams,
   ScanRegistersParameters,
+  ScanStart,
   ScanUnitIDParameters,
   SetBooleanParameters,
   SyncBoolsParameters,
@@ -495,6 +496,7 @@ export type IpcHandlerMap = {
 export const EVENTS_TO_RENDERER = [
   'backend_message',
   'client_state',
+  'scan_started',
   'register_data',
   'read_group_result',
   'connection_health',
@@ -518,7 +520,9 @@ export type EventToMain = (typeof EVENTS_TO_MAIN)[number]
 export interface IpcEventPayloadMap {
   ['backend_message']: [BackendMessage]
   ['client_state']: [ClientState]
-  /** The rows a register scan found. */
+  /** Before the first request of a register scan, whoever asked for it. */
+  ['scan_started']: [ScanStart]
+  /** The rows the scan that started last found. */
   ['register_data']: [RegisterData[]]
   /** One read group, read. */
   ['read_group_result']: [ReadGroupResult]

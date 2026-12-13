@@ -19,6 +19,7 @@ import AutoGroupDialog from './AutoGroupDialog'
 import ReadGroupDialog from './ReadGroupDialog'
 import { useReadGroupDialogZustand } from './readGroupDialog.zustand'
 import ReadGroupRow from './ReadGroupRow'
+import ScanGroupRow from './ScanGroupRow'
 
 //
 //
@@ -238,6 +239,7 @@ const ReadGroupList = meme(() => {
             })
           })}
         >
+          <ScanGroupRow />
           <Groups />
         </Box>
       )}

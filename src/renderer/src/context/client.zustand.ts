@@ -24,6 +24,7 @@ import {
   dropUnreadableReadGroups,
   emptyReadGroups,
   emptyRegisterMapping,
+  groupsFromAddresses,
   groupsFromMapping,
   isConnectionAddressGiven,
   isNumberRegister,
@@ -36,7 +37,7 @@ import {
   RegisterType,
   SerialPortOptions
 } from '@shared'
-import { dropScanRows, useDataZustand } from './data.zustand'
+import { useDataZustand } from './data.zustand'
 import { loadSerialPorts } from './serialPorts'
 import { repairPersistedStore } from './repairPersistedStore'
 import { useUndoZustand } from './undo.zustand'
@@ -79,7 +80,7 @@ export const flushRegisterMappingToMain = async (
   return (await window.api.setRegisterMapping(registerMapping)) ?? false
 }
 
-/** Drops what another unit id answered: every group status and every row. */
+/** Drops what another unit id answered: every group status, every row and every scan. */
 const forgetFormerUnit = (): void => {
   const { clearGroupStatuses, clearRegisterData } = useDataZustand.getState()
   clearGroupStatuses()
@@ -308,7 +309,6 @@ export const useClientZustand = create<
         useDataZustand
           .getState()
           .forgetGroups(changedReadGroupIds(before, next, ['address', 'length', 'byteOrder']))
-        dropScanRows()
         return true
       },
       addReadGroup: async (type, { name, address, length, byteOrder }) => {
@@ -383,6 +383,24 @@ export const useClientZustand = create<
           createId: () => v4()
         })
         return replaceReadGroups(type, groups, mode)
+      },
+      convertScanGroup: async (type) => {
+        const { registerConfig, replaceReadGroups } = get()
+        const found = useDataZustand.getState().scanGroups[type]?.rows ?? []
+        if (found.length === 0) return false
+
+        const groups = groupsFromAddresses(
+          type,
+          found.map(({ id }) => id),
+          {
+            byteOrder: byteOrderOf(registerConfig),
+            addressBase: registerConfig.addressBase,
+            createId: () => v4()
+          }
+        )
+        if (!(await replaceReadGroups(type, groups, 'append'))) return false
+        useDataZustand.getState().clearScanGroup(type)
+        return true
       },
 
       // Configuration actions
@@ -537,7 +555,6 @@ export const useClientZustand = create<
           state.registerConfig.type = type
         })
         recordField('type', before, type)
-        dropScanRows()
         return true
       },
       setByteOrder: async (byteOrder) => {

@@ -4,21 +4,38 @@ import {
   ReadGroupResult,
   ReadGroupStatus,
   RegisterData,
+  RegisterType,
+  ScanStart,
   ScanUnitIDResult,
   Transaction
 } from '@shared'
 
+/** What the last register scan of a type found. It is no read group, so nothing polls it. */
+export interface ScanGroup {
+  type: RegisterType
+  /** The first and the last address scanned. */
+  range: [number, number]
+  scannedAt: number
+  rows: RegisterData[]
+}
+
 export interface DataZustand {
-  /** What a register scan found. Temporary: Task 6 replaces it with `scanGroups`. */
-  scanRows: RegisterData[]
-  appendScanRows: (rows: RegisterData[]) => void
-  clearScanRows: () => void
-  /** Forgets every value on screen, those a scan found included. */
+  // Register scans
+  scanGroups: Record<RegisterType, ScanGroup | undefined>
+  /** Puts an empty scan group in the place of the last one of its type. */
+  startScanGroup: (scan: ScanStart) => void
+  /** Adds what the scan of `type` found, unless its group was cleared since. */
+  addScanRows: (type: RegisterType, rows: RegisterData[]) => void
+  clearScanGroup: (type: RegisterType) => void
+
+  /** Forgets every value there is, those the scans found included. */
   clearRegisterData: () => void
 
   // Read groups, by group id
   groupStatuses: Record<string, ReadGroupStatus>
   groupRows: Record<string, RegisterData[]>
+  /** Forgets the values of the read groups, and keeps what the scans found. */
+  clearGroupRows: () => void
   setGroupResult: (result: ReadGroupResult) => void
   /** Drops what is known about these groups, as if they were never read. */
   forgetGroups: (ids: readonly string[]) => void

@@ -28,6 +28,21 @@ const rows: RegisterData[] = [
   }
 ]
 
+const held = {
+  groupRows: { a: rows },
+  scanGroups: {
+    coils: undefined,
+    discrete_inputs: undefined,
+    input_registers: undefined,
+    holding_registers: {
+      type: 'holding_registers' as const,
+      range: [0, 9] as [number, number],
+      scannedAt: 1,
+      rows
+    }
+  }
+}
+
 beforeEach(() => {
   vi.resetModules()
   localStorage.clear()
@@ -40,14 +55,11 @@ describe('a payload the boundary refuses', () => {
     const { useClientZustand } = clientZustand
 
     await useClientZustand.getState().setUnitId('7')
-    dataZustand.useDataZustand.setState({ groupRows: { a: rows }, scanRows: rows })
+    dataZustand.useDataZustand.setState(held)
     await useClientZustand.getState().setUnitId('1,5')
 
     expect(useClientZustand.getState().connectionConfig.unitId).toBe(7)
-    expect(dataZustand.useDataZustand.getState()).toMatchObject({
-      groupRows: { a: rows },
-      scanRows: rows
-    })
+    expect(dataZustand.useDataZustand.getState()).toMatchObject(held)
   })
 })
 
@@ -56,13 +68,13 @@ describe('a payload the boundary takes', () => {
   // are about another device.
   it('writes the unit id and drops the rows the old one answered', async () => {
     const { clientZustand, dataZustand } = await load()
-    dataZustand.useDataZustand.setState({ groupRows: { a: rows }, scanRows: rows })
+    dataZustand.useDataZustand.setState(held)
 
     await clientZustand.useClientZustand.getState().setUnitId('7')
 
     expect(clientZustand.useClientZustand.getState().connectionConfig.unitId).toBe(7)
     expect(dataZustand.useDataZustand.getState().groupRows).toEqual({})
-    expect(dataZustand.useDataZustand.getState().scanRows).toEqual([])
+    expect(dataZustand.useDataZustand.getState().scanGroups.holding_registers).toBeUndefined()
   })
 
   // A mount of the masked field hands the setter the id the store already
@@ -72,23 +84,20 @@ describe('a payload the boundary takes', () => {
     const { clientZustand, dataZustand } = await load()
     const { useClientZustand } = clientZustand
     await useClientZustand.getState().setUnitId('7')
-    dataZustand.useDataZustand.setState({ groupRows: { a: rows }, scanRows: rows })
+    dataZustand.useDataZustand.setState(held)
     const calls: ApiCall[] = []
     recordApiCalls(calls)
 
     await useClientZustand.getState().setUnitId('7')
 
-    expect(dataZustand.useDataZustand.getState()).toMatchObject({
-      groupRows: { a: rows },
-      scanRows: rows
-    })
+    expect(dataZustand.useDataZustand.getState()).toMatchObject(held)
     expect(calls).toEqual([])
   })
 
   it('drops the rows while a poll is running as well', async () => {
     const { clientZustand, dataZustand } = await load()
     const { useClientZustand } = clientZustand
-    dataZustand.useDataZustand.setState({ groupRows: { a: rows }, scanRows: rows })
+    dataZustand.useDataZustand.setState(held)
     dataZustand.useDataZustand.getState().setClientState({
       ...defaultClientState,
       connectState: 'connected',

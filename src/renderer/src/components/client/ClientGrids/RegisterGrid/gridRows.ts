@@ -1,3 +1,4 @@
+import type { ScanGroup } from '@renderer/context/data.zustand.types'
 import {
   isNumberRegister,
   type ByteOrder,
@@ -28,6 +29,9 @@ export interface GridPointRow {
 
 export type GridRow = GridHeaderRow | GridPointRow
 
+/** The group id of the rows a scan found, which are in no read group. */
+export const SCAN_GROUP_ID = 'scan'
+
 /** The id of a group's header row, which is what the grid scrolls to. */
 export const headerRowId = (groupId: string): string => `header:${groupId}`
 
@@ -40,14 +44,34 @@ const isPoint = (type: RegisterType, entry: RegisterMapValue | undefined): boole
     ? entry?.dataType !== undefined && entry.dataType !== 'none'
     : Boolean(entry?.comment?.trim())
 
+const scanRows = (scanGroup: ScanGroup | undefined, byteOrder: ByteOrder | undefined): GridRow[] =>
+  scanGroup
+    ? [
+        { kind: 'header', id: headerRowId(SCAN_GROUP_ID), groupId: SCAN_GROUP_ID },
+        ...scanGroup.rows.map(
+          (data): GridPointRow => ({
+            kind: 'point',
+            id: pointRowId(SCAN_GROUP_ID, data.id),
+            groupId: SCAN_GROUP_ID,
+            address: data.id,
+            byteOrder,
+            data
+          })
+        )
+      ]
+    : []
+
 /**
  * The visible groups as grid rows, in the order of the list, each under a
- * header.
+ * header, after what the last scan found.
  *
  * Every address of a group has a row, read or not, so a point can be mapped or
  * written before a read and after a failed one. Only the status says whether
  * the rows held for a group are its last answer, so nothing else lets a value
  * through.
+ *
+ * `mappedPointsOnly` leaves the rows of a scan alone: a scan looks for the
+ * addresses that are not mapped yet.
  */
 export const buildGridRows = ({
   type,
@@ -55,7 +79,9 @@ export const buildGridRows = ({
   statuses,
   rowsByGroup,
   mapping,
-  mappedPointsOnly
+  mappedPointsOnly,
+  scanGroup,
+  scanByteOrder
 }: {
   type: RegisterType
   groups: readonly ReadGroup[]
@@ -63,8 +89,11 @@ export const buildGridRows = ({
   rowsByGroup: Record<string, RegisterData[] | undefined>
   mapping: RegisterMapObject
   mappedPointsOnly: boolean
-}): GridRow[] =>
-  groups
+  scanGroup?: ScanGroup
+  scanByteOrder?: ByteOrder
+}): GridRow[] => [
+  ...scanRows(scanGroup, scanByteOrder),
+  ...groups
     .filter(({ hidden }) => !hidden)
     .flatMap(({ id: groupId, address: start, length, byteOrder }): GridRow[] => {
       const answered = statuses[groupId]?.outcome === 'ok' ? (rowsByGroup[groupId] ?? []) : []
@@ -85,17 +114,4 @@ export const buildGridRows = ({
 
       return [{ kind: 'header', id: headerRowId(groupId), groupId }, ...points]
     })
-
-/** What a scan found, as rows. Temporary: Task 6 gives a scan a group of its own. */
-export const buildScanRows = (
-  found: readonly RegisterData[],
-  byteOrder: ByteOrder | undefined
-): GridPointRow[] =>
-  found.map((data) => ({
-    kind: 'point',
-    id: pointRowId('scan', data.id),
-    groupId: 'scan',
-    address: data.id,
-    byteOrder,
-    data
-  }))
+]

@@ -1,3 +1,6 @@
+import { cyan } from '@mui/material/colors'
+import { alpha } from '@mui/material/styles'
+import type { ScanGroup } from '@renderer/context/data.zustand.types'
 import { isNumberRegister, ReadGroup, ReadGroupStatus, RegisterConfig, RegisterType } from '@shared'
 import { DateTime } from 'luxon'
 import type { ReadGroupMark } from './ReadGroupStatusIcon'
@@ -11,7 +14,20 @@ export const READ_GROUP_STATUS_COLORS: Record<ReadGroupMark, string> = {
   error: 'error.light'
 }
 
+/** What a scan found, apart from the green, orange and red of a read group. */
+export const SCAN_COLOR = cyan[300]
+export const SCAN_BACKGROUND = alpha(cyan[500], 0.16)
+
 const clock = (at: number): string => DateTime.fromMillis(at).toFormat('HH:mm:ss')
+
+const spanText = (
+  first: number,
+  last: number,
+  addressBase: RegisterConfig['addressBase']
+): string => {
+  const shown = (address: number): number => address + Number(addressBase)
+  return last > first ? `${shown(first)} to ${shown(last)}` : `${shown(first)}`
+}
 
 /** The addresses a group covers, such as `0 to 10 · 11 bits`. */
 export const readGroupRangeText = (
@@ -19,10 +35,8 @@ export const readGroupRangeText = (
   { address, length }: Pick<ReadGroup, 'address' | 'length'>,
   addressBase: RegisterConfig['addressBase']
 ): string => {
-  const first = address + Number(addressBase)
-  const range = length > 1 ? `${first} to ${first + length - 1}` : `${first}`
   const unit = isNumberRegister(type) ? 'register' : 'bit'
-  return `${range} · ${length} ${unit}${length === 1 ? '' : 's'}`
+  return `${spanText(address, address + length - 1, addressBase)} · ${length} ${unit}${length === 1 ? '' : 's'}`
 }
 
 const failureText = ({ outcome, exceptionCode, message, durationMs }: ReadGroupStatus): string => {
@@ -43,3 +57,9 @@ export const readGroupStatusText = (status: ReadGroupStatus | undefined): string
     ...(lastSuccessAt !== undefined ? [`last OK ${clock(lastSuccessAt)}`] : [])
   ].join(' · ')
 }
+
+/** What a scan walked, what it found and when, such as `0 to 999 · 5 found · 12:10:22`. */
+export const scanGroupText = (
+  { range: [first, last], rows, scannedAt }: ScanGroup,
+  addressBase: RegisterConfig['addressBase']
+): string => `${spanText(first, last, addressBase)} · ${rows.length} found · ${clock(scannedAt)}`

@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 // The client store registers IPC listeners and calls main at import time, and
 // `isServerWindow` is a boolean the preload exposes rather than a channel.
-vi.hoisted(async () => {
+await vi.hoisted(async () => {
   ;(globalThis as { window?: unknown }).window ??= globalThis
   const { stubRenderer } = await import('@renderer/context/__tests__/stubRenderer')
   stubRenderer()

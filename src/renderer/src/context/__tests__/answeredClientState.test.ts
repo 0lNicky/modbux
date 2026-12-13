@@ -4,14 +4,6 @@
 // push starts on the initial literal. `data.zustand` asks once at import time
 // for what main holds now, and a push that lands while that answer is in
 // flight is the newer of the two.
-//
-// The ask sits there rather than in `client.zustand`'s `init` because the two
-// modules import each other: entered through `data.zustand`, `client.zustand`
-// runs to the end of its tail while `data.zustand` is still evaluating, and a
-// name reached back across the cycle at that moment is in its temporal dead
-// zone. `init` named one and the throw went into its catch, so on macos the
-// window that came back after the last one closed read Connect over a client
-// that was connected and polling.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultClientState } from '@shared'
 import type { ClientState, ReadGroupState, ReadGroupStatus } from '@shared'
@@ -97,8 +89,7 @@ beforeEach(() => {
 })
 
 describe('the client state main answers with', () => {
-  // Both halves of the cycle, because which one a window enters through is the
-  // bundler's to decide and the answer reached the store through only one.
+  // Which of the two stores a window enters through is the bundler's to decide.
   it.each(['../data.zustand', '../client.zustand'])(
     'reaches the store through %s',
     async (entry) => {

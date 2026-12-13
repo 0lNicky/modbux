@@ -10,7 +10,7 @@ import { maskInputProps } from '@renderer/components/shared/inputs/types'
 import UIntInput from '@renderer/components/shared/inputs/UintInput'
 import UnitIdInput from '@renderer/components/shared/inputs/UnitIdInput'
 import AddressBaseInput from '@renderer/components/shared/inputs/AddressBaseInput'
-import { dropScanRows, useDataZustand } from '@renderer/context/data.zustand'
+import { useDataZustand } from '@renderer/context/data.zustand'
 import ScanCloseButton from '../scan/ScanCloseButton'
 import ScanFoundCount from '../scan/ScanFoundCount'
 import ScanGridToggle from '../scan/ScanGridToggle'
@@ -176,7 +176,8 @@ const TimeoutField = meme((): JSX.Element => {
 // zero. So the number of rows is the count of what the scan turned up.
 const FoundCount = meme((): JSX.Element | null => {
   const scanning = useDataZustand((z) => z.clientState.scanningRegisters)
-  const count = useDataZustand((z) => z.scanRows.length)
+  const type = useClientZustand((z) => z.registerConfig.type)
+  const count = useDataZustand((z) => z.scanGroups[type]?.rows.length ?? 0)
 
   if (!scanning) return null
 
@@ -216,14 +217,12 @@ const ScanButton = meme((): JSX.Element => {
     // the rows land in a grid you are now watching fill.
     if (!clientZustand.registerConfig.advancedMode) clientZustand.setAdvancedMode(true)
     dataZustand.setScanProgress(0)
-    dropScanRows()
 
     const { address, scanLength, chunkSize, timeout } = scanRegistersZustand
 
-    // Clamped where the request is built rather than left to the boundary. Read
-    // configuration is off and the grid is empty by the time the boundary
-    // answers, and `advancedMode` is persisted, so that write outlives the
-    // launch.
+    // Clamped where the request is built rather than left to the boundary.
+    // `advancedMode` is on by the time the boundary answers, and it is
+    // persisted, so that write outlives the launch.
     //
     // Address and Length each stop at 65535, so 60000 and 10000 name address
     // 69999, which `RegisterAddressSchema` refuses.

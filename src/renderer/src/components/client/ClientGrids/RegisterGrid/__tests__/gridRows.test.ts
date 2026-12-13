@@ -4,9 +4,10 @@ import {
   type ReadGroup,
   type ReadGroupOutcome,
   type ReadGroupStatus,
-  type RegisterData
+  type RegisterData,
+  type RegisterType
 } from '@shared'
-import { buildGridRows, buildScanRows, type GridPointRow, type GridRow } from '../gridRows'
+import { buildGridRows, type GridPointRow, type GridRow } from '../gridRows'
 
 type Input = Parameters<typeof buildGridRows>[0]
 
@@ -179,10 +180,41 @@ describe('mapped points only', () => {
   })
 })
 
-it('gives what a scan found rows of their own, in the byte order they were read in', () => {
-  const found = getDummyRegisterData(7)
+describe('what a scan found', () => {
+  const scanOf = (type: RegisterType, ...addresses: number[]): Input['scanGroup'] => ({
+    type,
+    range: [0, 99],
+    scannedAt: 1,
+    rows: addresses.map(getDummyRegisterData)
+  })
 
-  expect(buildScanRows([found], 'CDAB')).toEqual([
-    { kind: 'point', id: 'scan:7', groupId: 'scan', address: 7, byteOrder: 'CDAB', data: found }
-  ])
+  it('comes before every read group, under a header of its own', () => {
+    const scanGroup = scanOf('holding_registers', 7, 40)
+
+    const rows = build({ groups: [a], scanGroup, scanByteOrder: 'CDAB' })
+
+    expect(ids(rows)).toEqual(['header:scan', 'scan:7', 'scan:40', 'header:a', 'a:0', 'a:1'])
+    expect(rows.slice(0, 2)).toEqual([
+      { kind: 'header', id: 'header:scan', groupId: 'scan' },
+      {
+        kind: 'point',
+        id: 'scan:7',
+        groupId: 'scan',
+        address: 7,
+        byteOrder: 'CDAB',
+        data: scanGroup?.rows[0]
+      }
+    ])
+  })
+
+  it('has a header when it found nothing', () => {
+    expect(ids(build({ scanGroup: scanOf('holding_registers') }))).toEqual(['header:scan'])
+  })
+
+  // A scan is there to find the addresses nothing is mapped at.
+  it('is all there with mapped points only', () => {
+    const rows = build({ scanGroup: scanOf('holding_registers', 7), mappedPointsOnly: true })
+
+    expect(ids(rows)).toEqual(['header:scan', 'scan:7'])
+  })
 })

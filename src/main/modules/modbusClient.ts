@@ -26,6 +26,7 @@ import {
   RegisterType,
   registerWidth,
   ScanRegistersParameters,
+  ScanStart,
   ScanUnitIDParameters,
   ScanUnitIDResult,
   WriteOutcome,
@@ -338,6 +339,9 @@ export class ModbusClient {
   }
   private _sendClientState = (): void => {
     this._windows.send('client_state', this._clientState, 'main')
+  }
+  private _sendScanStart = (scan: ScanStart): void => {
+    this._windows.send('scan_started', scan, 'main')
   }
   private _sendData = (data: RegisterData[]): void => {
     this._windows.send('register_data', data, 'main')
@@ -1480,6 +1484,7 @@ export class ModbusClient {
     this._scansDone = 0
     this._scanProgressSentAt = 0
 
+    this._sendScanStart({ type, range: addressRange })
     this._clientState.scanningRegisters = true
     this._sendClientState()
 

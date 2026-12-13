@@ -25,8 +25,8 @@ import {
 } from '@shared'
 import { alpha } from '@mui/material/styles'
 import BitMapRow from './BitMapRow'
-import GroupHeaderRow from './GroupHeaderRow'
-import { buildGridRows, buildScanRows, GridPointRow, GridRow, headerRowId } from './gridRows'
+import GroupHeaderRow, { ScanGroupHeaderRow } from './GroupHeaderRow'
+import { buildGridRows, GridPointRow, GridRow, headerRowId, SCAN_GROUP_ID } from './gridRows'
 import { useBitMapZustand } from '@renderer/context/bitmap.zustand'
 import { useLayoutZustand } from '@renderer/context/layout.zustand'
 import { COMPACT_ROW_HEIGHT, ROW_HEIGHT } from './rowHeight'
@@ -55,21 +55,15 @@ const Footer = meme(() => {
 //
 //
 //
-// Row: the header of a group, or one of its points
+// Row: the header of a read group or of a scan, or one of its points
 const RegisterGridRow = meme((props: GridRowProps): JSX.Element => {
   const row = props.row as GridRow
   if (row.kind === 'point') return <BitMapRow {...props} point={row} />
 
   const { rowId, index, rowHeight, columnsTotalWidth } = props
-  return (
-    <GroupHeaderRow
-      groupId={row.groupId}
-      rowId={rowId}
-      index={index}
-      rowHeight={rowHeight}
-      columnsTotalWidth={columnsTotalWidth}
-    />
-  )
+  const place = { rowId, index, rowHeight, columnsTotalWidth }
+  if (row.groupId === SCAN_GROUP_ID) return <ScanGroupHeaderRow {...place} />
+  return <GroupHeaderRow {...place} groupId={row.groupId} />
 })
 
 //
@@ -86,16 +80,22 @@ const useRows = (): GridRow[] => {
   )
   const statuses = useDataZustand((z) => z.groupStatuses)
   const rowsByGroup = useDataZustand((z) => z.groupRows)
-  const scanRows = useDataZustand((z) => z.scanRows)
+  const scanGroup = useDataZustand((z) => z.scanGroups[type])
   const mappedPointsOnly = useLayoutZustand((z) => z.mappedPointsOnly)
 
-  const groupGridRows = useMemo(
-    () => buildGridRows({ type, groups, statuses, rowsByGroup, mapping, mappedPointsOnly }),
-    [type, groups, statuses, rowsByGroup, mapping, mappedPointsOnly]
-  )
   return useMemo(
-    () => [...buildScanRows(scanRows, scanByteOrder), ...groupGridRows],
-    [scanRows, scanByteOrder, groupGridRows]
+    () =>
+      buildGridRows({
+        type,
+        groups,
+        statuses,
+        rowsByGroup,
+        mapping,
+        mappedPointsOnly,
+        scanGroup,
+        scanByteOrder
+      }),
+    [type, groups, statuses, rowsByGroup, mapping, mappedPointsOnly, scanGroup, scanByteOrder]
   )
 }
 
