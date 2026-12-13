@@ -186,7 +186,8 @@ interface PointRow {
    * What the grid's Value column shows: the data type decoded from this word
    * and the ones after it, in its group's byte order, then scaled. An
    * unscaled int64 or uint64 is its decimal string, because a double holds
-   * integers exactly only up to 2^53.
+   * integers exactly only up to 2^53. Left out where the group ends before the
+   * last register of the value.
    */
   value?: number | string
   error?: string
@@ -201,7 +202,7 @@ const exactInteger = (
   if (dataType !== 'int64' && dataType !== 'uint64') return undefined
   if ((mapValue?.scalingFactor ?? 1) !== 1 || mapValue?.interpolate) return undefined
   if (row.error) return undefined
-  return row.words?.[dataType].toString()
+  return row.words?.[dataType]?.toString()
 }
 
 const pointRow = (
@@ -299,7 +300,7 @@ const clientReadPoints = defineTool({
   name: 'client_read_points',
   title: 'Read the client points',
   description:
-    'Read once from the connected device and answer the read groups of one register type (`registerType`, default the one the client shows), each with its id, name, start address, length, byte order, status (`ok`, `exception` with `exceptionCode`, `timeout` or `error`) and rows. A row has the raw 16-bit word (or the bit), and for an address the mapping gives a data type: its comment, scaling factor and the engineering value as the ModKit grid shows it. An unscaled int64 or uint64 value is a decimal string, so it keeps every digit. A group that failed has no rows. Every read group of every register type is read. `unread` names the mapped addresses of the register type that got no row. The result is an error where the register type has read groups and none of them is `ok`. Compare the words with the expected value to check the byte order and scaling.',
+    'Read once from the connected device and answer the read groups of one register type (`registerType`, default the one the client shows), each with its id, name, start address, length, byte order, status (`ok`, `exception` with `exceptionCode`, `timeout` or `error`) and rows. A row has the raw 16-bit word (or the bit), and for an address the mapping gives a data type: its comment, scaling factor and the engineering value as the ModKit grid shows it. An unscaled int64 or uint64 value is a decimal string, so it keeps every digit. A row has no `value` where its group ends before the last register of the data type: make the group longer. A group that failed has no rows. Every read group of every register type is read. `unread` names the mapped addresses of the register type that got no row. The result is an error where the register type has read groups and none of them is `ok`. Compare the words with the expected value to check the byte order and scaling.',
   inputSchema: { registerType: RegisterTypeSchema.optional() },
   annotations: { readOnlyHint: true, openWorldHint: true },
   run: async (input, context) => {

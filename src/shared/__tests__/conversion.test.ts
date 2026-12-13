@@ -313,22 +313,19 @@ describe('convertRegisterData', () => {
     expect(data[0]?.words?.double).toBe(1.0)
   })
 
-  it('returns 0 for 32-bit fields on the last register', () => {
-    const result = makeResult([1234])
-    const data = convertRegisterData(result, 0, ABCD, false)
+  // A 0 here reads as a measurement of 0.
+  it.each([
+    [1, []],
+    [2, ['int32', 'uint32', 'float', 'unix']],
+    [3, ['int32', 'uint32', 'float', 'unix']],
+    [4, ['int32', 'uint32', 'float', 'unix', 'int64', 'uint64', 'double', 'datetime']]
+  ] as const)('has of %i registers the types they hold whole', (length, held) => {
+    const wide = ['int32', 'uint32', 'float', 'unix', 'int64', 'uint64', 'double', 'datetime']
+    const [row] = convertRegisterData(makeResult(Array(length).fill(0)), 0, ABCD, false)
+    const words: Record<string, unknown> = { ...row?.words }
 
-    // Only 1 register, so 32-bit values should default to 0
-    expect(data[0]?.words?.int32).toBe(0)
-    expect(data[0]?.words?.float).toBe(0)
-  })
-
-  it('returns 0 / BigInt(0) for 64-bit fields with fewer than 4 registers', () => {
-    const result = makeResult([1, 2])
-    const data = convertRegisterData(result, 0, ABCD, false)
-
-    expect(data[0]?.words?.int64).toBe(BigInt(0))
-    expect(data[0]?.words?.uint64).toBe(BigInt(0))
-    expect(data[0]?.words?.double).toBe(0)
+    expect(words).toMatchObject({ int16: 0, uint16: 0 })
+    expect(wide.filter((dataType) => words[dataType] !== undefined)).toEqual(held)
   })
 
   it('produces correct hex representation', () => {

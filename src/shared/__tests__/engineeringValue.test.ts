@@ -467,3 +467,48 @@ describe('isScaled', () => {
     expect(isScaled(scaling)).toBe(answer)
   })
 })
+
+describe('a value some of whose registers the read does not hold', () => {
+  const firstOf = (words: number[]): RegisterData => {
+    const buffer = Buffer.alloc(words.length * 2)
+    words.forEach((word, index) => buffer.writeUInt16BE(word, index * 2))
+    const [row] = convertRegisterData({ data: words, buffer }, 0, byteOrderFlags('ABCD'), false)
+    if (!row) throw new Error('the read holds no register')
+    return row
+  }
+
+  it.each<[DataType, number[], number | string]>([
+    ['int32', [0xffff, 0xfffe], -2],
+    ['uint32', [0x0001, 0x0000], 65536],
+    ['float', [0x3f80, 0x0000], 1],
+    ['unix', [0x0000, 0x0000], '1970/01/01 00:00:00'],
+    ['int64', [0xffff, 0xffff, 0xffff, 0xfffe], -2],
+    ['uint64', [0, 0, 1, 0], 65536],
+    ['double', [0x3ff0, 0, 0, 0], 1],
+    ['datetime', [0x0018, 0x0101, 0x0c1e, 0x0000], '2024/01/01 12:30:00']
+  ])('is shown for a whole %s and for no shorter read', (dataType, words, whole) => {
+    const registerMap = { 0: { dataType } }
+    const shownFor = (length: number, showRaw: boolean): number | string | undefined =>
+      shown(registerMap, firstOf(words.slice(0, length)), [0, length], showRaw)
+
+    for (const showRaw of [false, true]) {
+      expect(shownFor(words.length, showRaw)).toBe(whole)
+      for (let length = 1; length < words.length; length++) {
+        expect(shownFor(length, showRaw)).toBeUndefined()
+      }
+    }
+  })
+
+  // An interpolation answers y1 for a 0, which looks even less like a gap.
+  it('is not scaled either', () => {
+    const registerMap: RegisterMapObject = {
+      0: { dataType: 'float', interpolate: { x1: '0', x2: '10', y1: '4', y2: '20' } }
+    }
+
+    expect(shown(registerMap, firstOf([0x3f80]), [0, 1])).toBeUndefined()
+  })
+
+  it('is still shown where the registers hold a 0', () => {
+    expect(shown({ 0: { dataType: 'float' } }, firstOf([0, 0]), [0, 2])).toBe(0)
+  })
+})

@@ -119,8 +119,9 @@ export const nearestRawValue = (value: number, dataType: DataType, scaling?: Sca
  * that read as one.
  *
  * `undefined` is "nothing to show": a row that failed, an address the mapping
- * gives no type, a row that carries no words, a word that is not a number, or
- * a utf8 address outside the group.
+ * gives no type, a row that carries no words, a value whose last register is
+ * past the read, a word that is not a number, or a utf8 address outside the
+ * group.
  *
  * `group` is the range the row was read in, because a utf8 string runs to the
  * next typed register or to the end of its group, whichever is first. A row no

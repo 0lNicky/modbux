@@ -5,6 +5,8 @@ import type { GridActionsColDef, GridColDef } from '@mui/x-data-grid/models'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  byteOrderFlags,
+  convertRegisterData,
   emptyRegisterMapping,
   getDummyRegisterData,
   RegisterTypeSchema,
@@ -90,6 +92,43 @@ describe('a row of a group that has no good read', () => {
     expect(valueAt(columnOf(columns, 'dataType'), unread)).toBe('uint16')
     expect(valueAt(columnOf(columns, 'scalingFactor'), unread)).toBe(0.1)
     expect(valueAt(columnOf(columns, 'comment'), unread)).toBe('Pump')
+  })
+})
+
+describe('a row at the end of its group', () => {
+  const FIELDS = [
+    'word_int16',
+    'word_uint16',
+    'word_int32',
+    'word_uint32',
+    'word_float',
+    'word_int64',
+    'word_uint64',
+    'word_double'
+  ]
+
+  /** What the row of address 5 shows where its group holds `length` zeros from there on. */
+  const shownOver = (length: number, dataType: 'float' | 'double'): (string | null)[] => {
+    const read = { data: Array(length).fill(0), buffer: Buffer.alloc(length * 2) }
+    const [data] = convertRegisterData(read, 5, byteOrderFlags('ABCD'), false)
+    show('holding_registers', true)
+    useClientZustand.setState({
+      registerMapping: { ...emptyRegisterMapping(), holding_registers: { 5: { dataType } } }
+    })
+    const columns = renderHook(() => useRegisterGridColumns()).result.current
+    return ['value', ...FIELDS].map((field) =>
+      textAt(columnOf(columns, field), { ...unread, data })
+    )
+  }
+
+  it('shows its register, and no value that runs past the group', () => {
+    expect(shownOver(1, 'float')).toEqual(['', '0', '0', '', '', '', '', '', ''])
+    expect(shownOver(3, 'double')).toEqual(['', '0', '0', '0', '0', '0', '', '', ''])
+  })
+
+  it('shows a 0 the registers hold', () => {
+    expect(shownOver(2, 'float')).toEqual(['0', '0', '0', '0', '0', '0', '', '', ''])
+    expect(shownOver(4, 'double')).toEqual(Array(9).fill('0'))
   })
 })
 

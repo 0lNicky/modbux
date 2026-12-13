@@ -353,6 +353,37 @@ describe('client_read_points', () => {
     expect((rowsOf(answer) as { value?: unknown }[])[0]?.value).toBe(expected)
   })
 
+  it.each([
+    ['float', [0x3f80]],
+    ['uint32', [1]],
+    ['uint64', [1, 2, 3]],
+    ['int64', [1]],
+    ['double', [0x3ff0, 0, 0]],
+    ['unix', [1]],
+    ['datetime', [0x0018, 0x0101, 0x0c1e]]
+  ] as const)(
+    'answers the word and no value for a %s its group cuts short',
+    async (dataType, words) => {
+      const context = connected()
+      const mapping = emptyRegisterMapping()
+      mapping.holding_registers[0] = { dataType }
+      context.setMapping(mapping)
+      readAnswers(context, 'holding_registers', [[0, words.length, holdingRows(0, [...words])]])
+      const client = await connectInMemory(context)
+
+      const answer = jsonOf(await client.callTool({ name: 'client_read_points', arguments: {} }))
+
+      const [word] = words
+      expect(rowsOf(answer)[0]).toEqual({
+        address: 0,
+        displayAddress: 0,
+        word,
+        hex: word.toString(16).padStart(4, '0'),
+        dataType
+      })
+    }
+  )
+
   it('answers a scaled uint64 as the number the grid shows', async () => {
     const context = connected()
     const mapping = emptyRegisterMapping()

@@ -142,16 +142,16 @@ export const convertRegisterData = (
         uint16: buffer.readUInt16BE(offset),
 
         // 32 bits
-        int32: buf32 ? buf32.readInt32BE(0) : 0,
-        uint32: buf32 ? buf32.readUInt32BE(0) : 0,
-        float: buf32 ? round(buf32.readFloatBE(0), 5) : 0,
-        unix: buf32 ? formatUnixSeconds(buf32.readUInt32BE(0)) : '',
+        int32: buf32?.readInt32BE(0),
+        uint32: buf32?.readUInt32BE(0),
+        float: buf32 && round(buf32.readFloatBE(0), 5),
+        unix: buf32 && formatUnixSeconds(buf32.readUInt32BE(0)),
 
         // 64 bits
-        int64: buf64 ? buf64.readBigInt64BE(0) : BigInt(0),
-        uint64: buf64 ? buf64.readBigUInt64BE(0) : BigInt(0),
-        double: buf64 ? round(buf64.readDoubleBE(0), 10) : 0,
-        datetime: buf64 ? parseIEC870DateTime(buf64) : '',
+        int64: buf64?.readBigInt64BE(0),
+        uint64: buf64?.readBigUInt64BE(0),
+        double: buf64 && round(buf64.readDoubleBE(0), 10),
+        datetime: buf64 && parseIEC870DateTime(buf64),
         // Null bytes as spaces, from this register's offset, so a point is
         // cut by byte position. Not decoded here: `engineeringValue` decodes
         // the bytes of one point, so a byte that is not UTF-8 cannot change

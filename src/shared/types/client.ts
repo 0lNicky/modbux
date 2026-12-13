@@ -330,17 +330,22 @@ export interface RegisterData {
   error?: string
 }
 
+/**
+ * What the registers from one address on stand for, by data type.
+ *
+ * A type is undefined where the read ended before its last register.
+ */
 export interface RegisterDataWords {
   ['int16']: number
   ['uint16']: number
-  ['int32']: number
-  ['uint32']: number
-  ['unix']: string
-  ['float']: number
-  ['int64']: bigint
-  ['uint64']: bigint
-  ['double']: number
-  ['datetime']: string
+  ['int32']: number | undefined
+  ['uint32']: number | undefined
+  ['unix']: string | undefined
+  ['float']: number | undefined
+  ['int64']: bigint | undefined
+  ['uint64']: bigint | undefined
+  ['double']: number | undefined
+  ['datetime']: string | undefined
   /**
    * The raw bytes from this register to the end of the read, each null as a
    * space. Bytes rather than a string, because decoding the whole read at once
