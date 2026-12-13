@@ -222,6 +222,10 @@ RTU 序列埠沒有這個指示，請由讀取群組的結果判斷：全部逾�
 ![時間設定滑桿](./images/client-time-settings.png)
 
 - 某個群組失敗不會影響其他群組，也不會彈出通知。失敗的群組不顯示任何數值，表格中的列仍會保留。
+- **RTU 與 RTU over TCP 的逾時**：RTU 封包不帶請求編號，遲到的回應無法與下一筆請求的回應區分。因此請求逾時後，Client 會再等一段與 `Timeout` 相同的時間，丟棄這段期間收到的資料，才向同一個 Unit ID 送出下一筆請求。讀取、寫入與暫存器掃描都適用；Modbus TCP 不受影響。
+  - 一個沒有回應的群組最多佔用兩倍的 `Timeout`。
+  - 停止輪詢、停止掃描、斷線、修改 Unit ID 或修改群組都不必等這段時間結束。停止後立刻再次讀取同一個 Unit ID，會先等完剩餘的時間。
+  - 回應時間超過兩倍 `Timeout` 的資料仍可能被當成另一個群組的值。請把 `Timeout` 設得比最慢的設備（含閘道器）的回應時間長。
 - 四種類型都沒有群組時，按 **Read** 或 **Poll** 不會送出請求，並顯示 `There are no read groups to read` 或 `There are no read groups to poll`。
 
 ![連續輪詢畫面](./images/client-polling.png)
@@ -453,6 +457,8 @@ Client 已連線時即可寫入，輪詢期間也可以。讀取失敗的群組�
 - **EXCEPTION**（橘底，滑鼠懸停顯示原始例外訊息）：設備回傳 Modbus 例外碼，代表該 Unit ID 存在於匯流排上但拒絕該位址或功能碼。
 - **NO REPLY**（灰字）：請求逾時無回應。
 
+在 RTU 與 RTU over TCP 下，Unit ID 掃描逾時後不會額外等待：遲到的回應帶有它自己的 Unit ID 與功能碼，不會算到另一個 Unit ID 上。
+
 #### Scan Registers / Scan TRUE Bits（掃描非零暫存器或 TRUE 位元）
 
 點擊齒輪選單的 **Scan Registers**（當類型為 `Coils` 或 `Discrete Inputs` 時按鈕名稱為 **Scan TRUE Bits**）會在工具列上方展開掃描控制列：
@@ -465,7 +471,7 @@ Client 已連線時即可寫入，輪詢期間也可以。讀取失敗的群組�
 | **Address** | `0`–`65535`（預設 `0`） | 掃描起始 PDU 位址。 |
 | **Length** | 預設 `10000`（`Address + Length <= 65536`） | 掃描位址總數。 |
 | **Chunk Size** | Coils/DI：`1`–`2000`<br>Registers：`1`–`125`（預設 `100`） | 單筆 Modbus 讀取請求涵蓋的位址數。 |
-| **Timeout (ms)** | `100`–`10000` ms（預設 `500`） | 單筆請求逾時毫秒數。 |
+| **Timeout (ms)** | `100`–`10000` ms（預設 `500`） | 單筆請求逾時毫秒數。RTU 與 RTU over TCP 下，逾時的請求最多佔用兩倍時間，見[讀取與輪詢](#讀取與輪詢)。 |
 | **隱藏/顯示表格按鈕**（眼睛圖示） | 預設開啟 | 掃描期間是否即時渲染下方表格；關閉可降低大量命中時的畫面更新負載。 |
 | **Start Scanning / Stop Scanning** | — | 啟動或停止掃描。掃描進行期間，眼睛圖示左側會即時顯示已發現的非零暫存器或 `TRUE` 位元數量（`Found: N`）。 |
 
