@@ -10,11 +10,11 @@
 2. [視窗與版面配置](#2-視窗與版面配置)
 3. [Client 模式（Master 主站）](#3-client-模式master-主站)
    - [3.1 連線設定（TCP、RTU、RTU over TCP）](#31-連線設定tcprturtu-over-tcp)
-   - [3.2 讀取設定與輪詢（Read / Poll）](#32-讀取設定與輪詢read--poll)
-   - [3.3 暫存器表格（Register Grid）](#33-暫存器表格register-grid)
+   - [3.2 讀取群組與輪詢（Read Groups / Read / Poll）](#32-讀取群組與輪詢read-groups--read--poll)
+   - [3.3 暫存器表格與 View 選單](#33-暫存器表格與-view-選單)
    - [3.4 資料型別、位元組順序與工程值換算](#34-資料型別位元組順序與工程值換算)
    - [3.5 BITMAP 位元面板與燈號設定](#35-bitmap-位元面板與燈號設定)
-   - [3.6 Read Configuration 模式與自動分組](#36-read-configuration-模式與自動分組)
+   - [3.6 依點位對應自動分組（Group from mapping）](#36-依點位對應自動分組group-from-mapping)
    - [3.7 寫入操作（Write Coils / Holding Registers）](#37-寫入操作write-coils--holding-registers)
    - [3.8 掃描工具（Scan Unit ID's / Scan Registers）](#38-掃描工具scan-unit-ids--scan-registers)
    - [3.9 通訊紀錄（Transactions）](#39-通訊紀錄transactions)
@@ -114,8 +114,20 @@ Client 頂部第一列為連線設定列。未處於斷線狀態（`disconnected
 | **TCP / RTU** | `ModbusTcp`（或 `ModbusRtuOverTcp`）、`ModbusRtu` | `TCP` | 切換乙太網路或序列埠傳輸。勾選齒輪選單的 **RTU over TCP** 時，**TCP** 按鈕會轉為橘色（warning 色）以提示目前為封裝 RTU 模式。 |
 | **Host** | IPv4 位址或主機名稱（不可空白） | `192.168.1.10`（連線本機 Server 時改填 `127.0.0.1`） | 目標 Modbus TCP 伺服器或閘道器位址。空白時欄位標紅且 **Connect** 按鈕停用。 |
 | **Port** | `0`–`65535` | `502` | 目標 TCP 連接埠。 |
-| **Connect / Disconnect / Cancel** | — | `Connect` | 未連線時顯示 `Connect`；連線建立中顯示橘色 `Cancel`（點擊立即中止連線嘗試）；已連線時顯示紅色外框 `Disconnect`。 |
-| **Unit ID** | `0`–`255` | `1` | 目標從站 Unit ID。連線中可隨時修改；非輪詢狀態下修改 Unit ID 會清除表格舊資料（若開啟 `Read configuration` 則重新讀取新 Unit ID 的點位）。 |
+| **Connect / Disconnect / Cancel** | — | `Connect` | 未連線時顯示 `Connect`；連線建立中顯示橘色 `Cancel`（點擊立即中止連線嘗試）；已連線時顯示橘色 `Disconnect`。 |
+| **Unit ID** | `0`–`255` | `1` | 目標從站 Unit ID。連線中可隨時修改。修改後會清除所有讀取群組的數值與狀態，以及掃描結果；要看新 Unit ID 的數值，再按一次 **Read**。輪詢中則由下一輪讀取帶入。 |
+
+#### TCP 連線狀態指示
+
+協定為 TCP 或 RTU over TCP 時，畫面會顯示連線狀態指示。它只反映 TCP 連線本身：讀取群組回傳例外或逾時，不會改變它。
+
+| 顏色 | 顯示文字 | 意義 |
+| --- | --- | --- |
+| 綠色 | `TCP connected · last reply <N> s ago` | 已連線。任何回應都算，Modbus 例外也算。 |
+| 橘色 | `TCP connected · no reply for <N> s` | 連線仍在，但已超過設定的秒數沒有收到回應。秒數在齒輪選單的 **Warn after no reply for (s)** 設定，預設 `10`，範圍 `1`–`3600`。 |
+| 紅色 | `TCP disconnected` | 未連線。重連期間顯示第幾次嘗試（`reconnecting, attempt <N>`）。 |
+
+RTU 序列埠沒有這個指示，請由讀取群組的結果判斷：全部逾時時，先檢查接線與通訊參數；只要有一個群組回傳例外，就代表匯流排是通的。
 
 #### RTU 序列埠設定
 
@@ -152,66 +164,127 @@ Client 頂部第一列為連線設定列。未處於斷線狀態（`disconnected
 
 ---
 
-### 3.2 讀取設定與輪詢（Read / Poll）
+### 3.2 讀取群組與輪詢（Read Groups / Read / Poll）
 
-Client 頂部第二列左側為讀取與輪詢設定列：
+一個**讀取群組**就是一筆 Modbus 讀取請求：一種暫存器類型、一個起始位址、一個長度。四種類型各有自己的群組清單，每個群組各自顯示讀取結果。
 
-| 欄位 / 按鈕 | 選項 / 範圍 | 預設值 | 說明 |
+![讀取群組：一個成功、一個例外、一個逾時](./images/client-read-groups.png)
+
+#### 暫存器類型分頁
+
+![暫存器類型分頁](./images/client-type-tabs.png)
+
+點擊 **Coils**、**Discrete Inputs**、**Input Registers** 或 **Holding Registers** 分頁（分別對應 FC01、FC02、FC04、FC03），群組清單與表格就切換到該類型。分頁名稱旁的圖示與數字是該類型的群組狀態，隱藏的群組也算在內：
+
+| 圖示顏色 | 意義 |
+| --- | --- |
+| 綠色 | 所有群組都讀取成功。 |
+| 紅色 | 回傳 Modbus 例外，或發生逾時以外錯誤的群組數。 |
+| 橘色 | 逾時的群組數。與紅色同時存在時，兩者都會顯示。 |
+| 灰色 | 沒有失敗，但仍有尚未讀取的群組。 |
+
+#### 群組清單
+
+| 按鈕 | 說明 |
+| --- | --- |
+| **Add group** | 開啟群組編輯框，新增一個目前類型的群組。 |
+| **Group from mapping** | 依點位對應產生群組，見[第 3.6 節](#36-依點位對應自動分組group-from-mapping)。 |
+| **Hide failed** | 把目前類型中讀取失敗的群組從表格隱藏。 |
+| **Show all** | 有群組被隱藏時出現，點擊後全部恢復顯示。 |
+| 群組列上的眼睛、鉛筆、垃圾桶圖示 | 隱藏或顯示、編輯、刪除該群組。Coils 群組另有 **Write multiple (FC15)** 圖示。 |
+| 清單右上角的箭頭 | 收合或展開整個清單。 |
+
+- 點擊群組列，表格會捲到該群組。點擊已隱藏的群組會先恢復顯示。
+- 隱藏只影響表格：隱藏的群組照樣會被讀取。
+- 群組列的最後一行是讀取結果：成功時為回應時間與時刻；失敗時為例外代碼（`Exception <代碼>`）或 `Timeout <毫秒> ms`，並附上連續失敗次數與最後一次成功的時刻。
+
+#### 群組編輯框
+
+![群組編輯框](./images/client-read-group-dialog.png)
+
+| 欄位 | 範圍 | 說明 |
+| --- | --- | --- |
+| **Name** | 字串 | 預先填入類型與範圍，例如 `Holding Registers 0–9`，並隨範圍更新，直到手動修改為止。編輯既有群組時不會改動名稱。 |
+| **Start address** | `0`–`65535`（1-based 時為 `1`–`65536`） | 起始位址，依 View 選單的位址基底輸入。 |
+| **Length** | Coils / Discrete Inputs：`1`–`2000`<br>Input / Holding Registers：`1`–`125` | 一筆請求讀取的數量。範圍不可超過最後一個 Modbus 位址。 |
+| **Byte order** | `ABCD`、`CDAB`、`BADC`、`DCBA` | 僅 Input / Holding Registers 群組有此欄位。每個選項旁列出 float32 `1.0` 在該順序下的十六進位內容。 |
+
+範圍不合法時，編輯框會說明原因並停用送出按鈕。群組可以重疊：同一個位址會在每個涵蓋它的群組底下各出現一次。
+
+#### 讀取與輪詢
+
+| 按鈕 | 選項 / 範圍 | 預設值 | 說明 |
 | --- | --- | --- | --- |
-| **Type**（Register Type） | `Coils`, `Discrete Inputs`, `Input Registers`, `Holding Registers` | `Holding Registers` | 選擇讀取的暫存器類型（分別對應 FC01、FC02、FC04、FC03）。 |
-| **Address** | `0`–`65535`（基底 `1` 時為 `1`–`65536`） | `0` | 讀取起始位址，依位址基底顯示與輸入。開啟 **Read configuration** 時停用。 |
-| **位址基底 `0` / `1`**（Address 欄位內） | `0`, `1` | `0` | 切換位址的顯示與輸入基底：`0` 為 PDU 位址，`1` 為 `PDU 位址 + 1`。工具列 **Address**、掃描工具的 **Address** 與表格 **Addr.** 欄位會同步切換，實際送出的 PDU 位址不變。 |
-| **Length** | Coils / Discrete Inputs：`1`–`2000`<br>Input / Holding Registers：`1`–`125` | `10` | 單次讀取數量。切換暫存器類型時若超出上限會自動調整至上限值；開啟 **Read configuration** 時停用。 |
-| **Read** | — | — | 執行單次讀取。未連線或正在輪詢/掃描時停用。 |
-| **Poll** | — | — | 啟動或停止連續輪詢。輪詢期間按鈕顯示呼吸燈動畫。 |
+| **Read** | — | — | 讀取一次，依序送出四種類型的所有群組。未連線或正在輪詢、掃描時停用。 |
+| **Poll** | — | — | 啟動或停止連續輪詢，每一輪同樣讀取四種類型的所有群組。輪詢期間按鈕轉為橘色。 |
 | **Time settings**（時鐘圖示） | `Poll Rate`：`1000`–`10000` ms（步進 `1000` ms / `1` 秒）<br>`Timeout`：`1000`–`10000` ms（步進 `1000` ms / `1` 秒） | `Poll Rate`: `1000` ms（1s）<br>`Timeout`: `5000` ms（5s） | 點擊開啟滑桿彈出視窗，調整輪詢間隔與請求逾時時間（滑桿右側即時顯示目前秒數）。 |
 
-| 暫存器類型選單 | 輪詢與逾時時間設定 |
-| :---: | :---: |
-| ![暫存器類型選單](./images/register-type-dropdown.png) | ![時間設定滑桿](./images/client-time-settings.png) |
+![時間設定滑桿](./images/client-time-settings.png)
+
+- 某個群組失敗不會影響其他群組，也不會彈出通知。失敗的群組不顯示任何數值，表格中的列仍會保留。
+- 四種類型都沒有群組時，按 **Read** 或 **Poll** 不會送出請求，並顯示 `There are no read groups to read` 或 `There are no read groups to poll`。
 
 ![連續輪詢畫面](./images/client-polling.png)
 
 ---
 
-### 3.3 暫存器表格（Register Grid）
+### 3.3 暫存器表格與 View 選單
 
-暫存器表格根據目前選擇的 **Type**、**Advanced mode** 與 **Show 64 bit values** 動態顯示欄位。後兩者在齒輪選單（More options）中勾選，見[第 5 章](#5-齒輪選單與系統設定settings)；**Show 64 bit values** 需先勾選 **Advanced mode** 才能啟用。
+表格依清單順序列出目前類型的所有可見群組。每個群組上方有一列標題，顯示名稱、範圍、位元組順序與讀取結果；例外的標題列為紅色，逾時為橘色。
 
 ![已解碼的暫存器表格](./images/client-decoded-values.png)
+
+#### View 選單
+
+工具列的 **View** 按鈕集中所有表格顯示設定：
+
+![View 選單](./images/client-view-menu.png)
+
+| 設定 | 說明 |
+| --- | --- |
+| **Address base** | `0` 為 PDU 位址，`1` 為 `PDU 位址 + 1`。群組清單、群組標題、表格、編輯框與掃描工具都會套用，實際送出的 PDU 位址不變。 |
+| **Default byte order (new groups)** | 新群組的位元組順序。既有群組不受影響。 |
+| **<類型> columns** | 勾選要顯示的欄位。每種類型分開設定，重新啟動後仍會保留。 |
+| **Show all 16/32-bit types**（Advanced mode） | 加入 `INT16`、`UINT16`、`INT32`、`UINT32`、`FLOAT` 預覽欄。 |
+| **Include 64-bit types** | 須先勾選上一項。再加入 `INT64`、`UINT64`、`DOUBLE` 預覽欄。 |
+| **Raw values (ignore scaling)** | `Value` 欄改為顯示未縮放的原始值。開啟時 **View** 按鈕轉為橘色。 |
+| **Mapped points only** | 只顯示有設定 `Data Type` 的列；Coils / Discrete Inputs 則只顯示有註解的列。重新啟動後仍會保留。 |
+
+位元組順序、Advanced mode 與 Raw values 只在 Input / Holding Registers 時出現。
 
 #### 表格欄位一覽
 
 | 欄位標題 | 顯示條件 | 內容與操作說明 |
 | --- | --- | --- |
-| **Addr.** | 永遠顯示 | 顯示 `PDU 位址 + Address Base`。 |
-| **G** | 僅於開啟 **Read configuration** 時顯示 | 自動分組的讀取區塊編號（`1`, `2`, `3`…），以深淺交替底色區分同一次 Modbus 請求讀取的位址群組。 |
+| **Address (0-based)** / **Address (1-based)** | 永遠顯示 | 依 View 選單的 **Address base** 顯示的位址。 |
 | **Bit** | `Coils` 或 `Discrete Inputs` | 顯示布林值 `TRUE`（粗體）或 `FALSE`。 |
 | **Data Type** | `Input Registers` 或 `Holding Registers` | 點擊兩下（或選取該儲存格時按空白鍵 / Enter / 下方向鍵）開啟下拉選單，設定該位址的資料型別。未設定時顯示空白。 |
-| **Value** | `Input Registers` 或 `Holding Registers` | 顯示依 **Data Type**、位元組順序、**Scale** 與線性內插計算後的工程值。若選擇 `BITMAP` 則顯示展開按鈕（`> show` / `v hide`）；若該群組讀取失敗則以紅字顯示錯誤訊息。 |
+| **Value** | `Input Registers` 或 `Holding Registers` | 顯示依 **Data Type**、位元組順序、**Scale** 與線性內插計算後的工程值。若選擇 `BITMAP` 則顯示展開按鈕（`> show` / `v hide`）；該群組讀取失敗或尚未讀取時留白。 |
 | **Scale** | `Input Registers` 或 `Holding Registers` | 點擊兩下編輯數值縮放係數（預設視為 `1`）。僅對數值型別（`INT16`、`UINT16`、`INT32`、`UINT32`、`INT64`、`UINT64`、`FLOAT`、`DOUBLE`）生效。 |
 | **Σ**（線性內插欄） | `Input Registers` 或 `Holding Registers` | 點擊 `Σ` 圖示開啟兩點線性內插設定視窗。已設定內插時圖示會以主色高亮顯示。 |
-| **End** | `Input Registers` 或 `Holding Registers` | 勾選後強制在該暫存器結尾處切斷 **Read configuration** 的讀取區塊，使下一個點位另起一筆 Modbus 請求。 |
-| **HEX** | `Input Registers` 或 `Holding Registers` | 該位址 16-bit word 的 4 位十六進位字串（如 `0183`）。 |
+| **HEX** | `Input Registers` 或 `Holding Registers` | 線上收到的 16-bit word，以 4 位十六進位字串表示（如 `0183`）。多暫存器型別會依收到的順序列出整個值的所有 word（如 `3F80 0000`）。 |
 | **BIN** | `Input Registers` 或 `Holding Registers` | 該位址 16-bit word 的 16 位元圓點預覽。 |
-| **INT16** | 開啟 **Advanced mode** | 即時預覽該位址解碼為 `INT16` 的值。 |
-| **UINT16** | 開啟 **Advanced mode** | 即時預覽該位址解碼為 `UINT16` 的值。 |
-| **INT32** | 開啟 **Advanced mode** | 即時預覽從該位址起 2 個暫存器解碼為 `INT32` 的值。 |
-| **UINT32** | 開啟 **Advanced mode** | 即時預覽從該位址起 2 個暫存器解碼為 `UINT32` 的值。 |
-| **FLOAT** | 開啟 **Advanced mode** | 即時預覽從該位址起 2 個暫存器解碼為 `FLOAT` 的值。 |
-| **INT64** | 同時開啟 **Advanced mode** 與 **Show 64 bit values** | 即時預覽從該位址起 4 個暫存器解碼為 `INT64` 的值。 |
-| **UINT64** | 同時開啟 **Advanced mode** 與 **Show 64 bit values** | 即時預覽從該位址起 4 個暫存器解碼為 `UINT64` 的值。 |
-| **DOUBLE** | 同時開啟 **Advanced mode** 與 **Show 64 bit values** | 即時預覽從該位址起 4 個暫存器解碼為 `DOUBLE` 的值。 |
+| **INT16** | 勾選 **Show all 16/32-bit types** | 即時預覽該位址解碼為 `INT16` 的值。 |
+| **UINT16** | 勾選 **Show all 16/32-bit types** | 即時預覽該位址解碼為 `UINT16` 的值。 |
+| **INT32** | 勾選 **Show all 16/32-bit types** | 即時預覽從該位址起 2 個暫存器解碼為 `INT32` 的值。 |
+| **UINT32** | 勾選 **Show all 16/32-bit types** | 即時預覽從該位址起 2 個暫存器解碼為 `UINT32` 的值。 |
+| **FLOAT** | 勾選 **Show all 16/32-bit types** | 即時預覽從該位址起 2 個暫存器解碼為 `FLOAT` 的值。 |
+| **INT64** | 勾選 **Include 64-bit types** | 即時預覽從該位址起 4 個暫存器解碼為 `INT64` 的值。 |
+| **UINT64** | 勾選 **Include 64-bit types** | 即時預覽從該位址起 4 個暫存器解碼為 `UINT64` 的值。 |
+| **DOUBLE** | 勾選 **Include 64-bit types** | 即時預覽從該位址起 4 個暫存器解碼為 `DOUBLE` 的值。 |
 | **Comment** | 永遠顯示 | 點擊兩下輸入該點位的文字註解。 |
-| **寫入欄**（鉛筆圖示） | `Coils` 或 `Holding Registers` | 點擊鉛筆按鈕開啟寫入對話框。未連線或正在輪詢時停用。 |
+| **Control** | `Coils` | **ON** / **OFF** 按鈕，目前狀態的按鈕會高亮；尚未讀取或讀取失敗時兩者皆不高亮。未連線時停用。 |
+| **寫入欄**（鉛筆圖示） | `Holding Registers` | 點擊鉛筆按鈕開啟寫入對話框。未連線時停用，輪詢期間仍可寫入。 |
+
+除了 **Address**、**Bit** 與 **Value**，其他欄位都可在 View 選單中隱藏。
 
 ![Advanced mode 與 64-bit 預覽欄](./images/client-advanced-mode.png)
 
 #### 欄位篩選與工具列操作
 
-- 點擊任一欄位標題右側的選單按鈕並選擇 **Filter**，可依條件篩選顯示列；啟用篩選期間，工具列會出現橘色垃圾桶按鈕 **Clear filters**，點擊即可一鍵清除所有篩選條件。
+- 點擊任一欄位標題右側的選單按鈕並選擇 **Filter**，可依條件篩選顯示列；啟用篩選期間，工具列會出現橘色的 **Clear filters** 按鈕（劃掉的漏斗圖示），點擊即可一鍵清除所有篩選條件。
 - 表格左下角顯示 `Last transaction time:` 及最近一筆成功通訊的時間（`yyyy-MM-dd HH:mm:ss`，尚無紀錄時顯示 `n/a`）。
-- 工具列右側的垃圾桶按鈕 **Clear** 會清空目前表格中的讀取資料（不刪除點位對應設定）。
+- 工具列右側的 **Clear** 按鈕會清空所有類型已讀取的數值與掃描結果，不刪除讀取群組與點位對應。
 
 | 欄位篩選器 | 一鍵清除篩選（Clear filters） |
 | :---: | :---: |
@@ -238,13 +311,13 @@ Client 頂部第二列左側為讀取與輪詢設定列：
 | `DATETIME` | 4（64-bit） | IEC 870-5 CP56Time2a 延伸格式（2000–2127 UTC） | Word 0 為年份（自 2000 起算），Word 1 高位元組為月、低位元組低 5 bits 為日、高 3 bits 為星期，Word 2 高位元組為時、低位元組為分，Word 3 為毫秒（`0`–`59999`）。顯示為 `yyyy/MM/dd HH:mm:ss`（UTC）。受位元組順序影響。 |
 | `UTF-8` | Client：依群組剩餘長度或預設<br>Server：`1`–`124`（預設 `10`） | 每個暫存器存放 2 個位元組（高位元組在前） | 將 `0x00` 轉為空白字元後以 UTF-8 解碼。不受位元組順序影響。 |
 
-> **多暫存器型別佔用規則**：當某位址設定為佔用 2 或 4 個暫存器的型別時，僅需在起始位址設定 `Data Type`，後續被佔用的位址留空即可（開啟 `Read configuration` 時會隱藏未設定型別的列；未開啟時這些列仍會保留各自的 `HEX`、`BIN` 與進階預覽）。讀取時請確保範圍涵蓋該型別所需的完整暫存器數量，否則區塊末端不足時會導致解碼為 `0`（數值型別）或空白（時間戳記）。
+> **多暫存器型別佔用規則**：當某位址設定為佔用 2 或 4 個暫存器的型別時，僅需在起始位址設定 `Data Type`，後續被佔用的位址留空即可（勾選 **Mapped points only** 時會隱藏未設定型別的列；未勾選時這些列仍會保留各自的 `HEX`、`BIN` 與進階預覽）。讀取群組的範圍請涵蓋該型別所需的完整暫存器數量，否則區塊末端不足時會導致解碼為 `0`（數值型別）或空白（時間戳記）。
 
 #### 四種位元組順序（Byte Order：`ABCD` / `CDAB` / `BADC` / `DCBA`）
 
-第二列工具列有 **ABCD**、**CDAB**、**BADC**、**DCBA** 四顆切換按鈕，點擊其中一顆即切換位元組順序。滑鼠在按鈕上停留 1 秒會顯示對照表。暫存器類型為 Coils 或 Discrete Inputs 時，這組按鈕隱藏。
+位元組順序由每個 Input / Holding Registers 群組各自設定，因此同一台閘道器後方不同廠牌的設備可以同時正確顯示。在群組編輯框的 **Byte order** 欄位選擇；滑鼠停留在欄位旁的資訊圖示上會顯示對照表。群組清單與群組標題都會標示該群組的位元組順序。
 
-![位元組順序切換按鈕與對照表](./images/client-endian-table.png)
+![位元組順序對照表](./images/client-endian-table.png)
 
 | 代號 | 名稱 | `littleEndian`（Word Swap） | `byteSwap`（Byte Swap） | 32-bit `0x12345678`（Reg 0, Reg 1） | 64-bit `0x0102030405060708`（Reg 0..3） |
 | --- | --- | --- | --- | --- | --- |
@@ -255,13 +328,13 @@ Client 頂部第二列左側為讀取與輪詢設定列：
 
 - 位元組順序僅套用於 32-bit 與 64-bit 型別（`INT32`、`UINT32`、`FLOAT`、`UNIX`、`INT64`、`UINT64`、`DOUBLE`、`DATETIME`）。
 - 16-bit 型別（`INT16`、`UINT16`、`BITMAP`）與 `UTF-8` 在所有位元組順序下解碼結果相同。
-- 在已連線且表格有資料時切換位元組順序，Client 會自動觸發一次重新讀取以更新解碼值。
+- 修改群組的位元組順序、位址或長度後，該群組的數值會清空，直到下一次讀取。
 
-#### 縮放係數（Scale）、線性內插（Linear Interpolation）與 `RAW` 切換
+#### 縮放係數（Scale）、線性內插（Linear Interpolation）與原始值
 
 工程值的計算順序為：
 
-1. **原始值解碼**：依 `Data Type` 與位元組順序解出原始數值 $v_{\text{raw}}$。
+1. **原始值解碼**：依 `Data Type` 與群組的位元組順序解出原始數值 $v_{\text{raw}}$。
 2. **乘上縮放係數**：$v_{\text{scaled}} = v_{\text{raw}} \times \text{Scale}$（未設定時 $\text{Scale} = 1$）。
 3. **套用兩點線性內插**（若有設定 `x1`, `x2`, `y1`, `y2` 且 $x_1 \neq x_2$）：
    $$v_{\text{eng}} = y_1 + \frac{(v_{\text{scaled}} - x_1) \times (y_2 - y_1)}{x_2 - x_1}$$
@@ -271,7 +344,7 @@ Client 頂部第二列左側為讀取與輪詢設定列：
 ![線性內插設定視窗](./images/client-interpolation.png)
 
 - 四個參數 `x1`、`x2`、`y1`、`y2` 皆填寫完畢後，內插公式立即生效；任一欄留空則不套用內插。
-- 點擊工具列上的 **RAW** 按鈕可暫時略過所有 `Scale` 與線性內插，在 `Value` 欄直接顯示未縮放的原始解碼值。
+- 在 View 選單勾選 **Raw values (ignore scaling)** 可暫時略過所有 `Scale` 與線性內插，在 `Value` 欄直接顯示未縮放的原始解碼值。
 
 ---
 
@@ -284,48 +357,66 @@ Client 頂部第二列左側為讀取與輪詢設定列：
 | 操作項目 | 行為說明 |
 | --- | --- |
 | **檢視位元狀態** | 圓點亮起代表該位元在套用 `Invert` 後為 Active（預設 bit = `1` 為亮起，綠色）。未填寫註解的位元列會半透明淡化顯示。 |
-| **點擊圓點直接寫入位元** | 當暫存器類型為 **Holding Registers**、Client 已連線且未在輪詢時，直接點擊任一位元圓點，Client 會將該位元反轉（XOR）並以 **FC06** 將更新後的 16-bit word 寫回設備。 |
+| **點擊圓點直接寫入位元** | 當暫存器類型為 **Holding Registers**、Client 已連線，且該群組已成功讀取時，輪詢期間也可以直接點擊任一位元圓點，Client 會將該位元反轉（XOR）並以 **FC06** 將更新後的 16-bit word 寫回設備。 |
 | **編輯位元註解** | 點擊位元右側文字（預設顯示 `...`），行內輸入位元說明文字，按 `Enter` 或點擊外部儲存，按 `Escape` 取消。 |
 | **位元燈號顏色與反相設定** | 點擊位元列右側的齒輪圖示，開啟設定彈出視窗：<br>• **Invert**：開啟後 bit = `0` 時亮燈、bit = `1` 時熄燈。<br>• **Color**：選擇亮燈顏色為綠色（`success`，預設）、橘色（`warning`）或紅色（`error`）。 |
 
 ---
 
-### 3.6 Read Configuration 模式與自動分組
+### 3.6 依點位對應自動分組（Group from mapping）
 
-點擊表格工具列的 **Read configuration** 按鈕可切換至點位表讀取模式：
+點擊群組清單的 **Group from mapping**，ModKit 會依目前類型的點位對應產生讀取群組，並先詢問要如何處理既有群組：
 
-![Read Configuration 模式](./images/client-read-config.png)
+- **Replace**：取代目前類型的所有群組。
+- **Add after**：加在既有群組後面。
 
-- 啟用時，工具列的 **Address** 與 **Length** 輸入框會停用；Client 改為只讀取目前暫存器類型中已設定 `Data Type`（非 `none`）的位址。
-- **自動分組演算法**（`addressGrouping.ts`）：
-  1. 依位址由小到大排序所有已設定型別的暫存器，並計算每個點位的結尾位址（`address + width - 1`）。
-  2. 若相鄰點位與目前區塊起點的總跨距不超過 **100 個暫存器**（`MAX_BLOCK_SIZE = 100`），且前一個點位未勾選 **End**（`groupEnd`），也非未指定長度的 `UTF-8`，則合併為同一個讀取區塊（共用同一個 **G** 群組編號與一次 Modbus 請求）。
-  3. 若點位勾選了 **End**，或跨距超過 100 個暫存器，則從下一個點位起建立新的讀取區塊。
-- **單一區塊錯誤隔離**：若某個讀取區塊回傳 Modbus 例外或逾時，僅該區塊內的點位會在 `Value` 欄顯示紅字錯誤訊息，其餘區塊仍正常顯示讀取到的數值。
-- 自動分組只用於 `Input Registers` 與 `Holding Registers`。`Coils` 與 `Discrete Inputs` 開啟 **Read configuration** 時，仍讀取工具列 **Address** 與 **Length** 指定的範圍。若 `Input / Holding Registers` 尚未設定任何點位的 `Data Type`，也會改讀工具列範圍。
+「點位」在 Input / Holding Registers 是設有 `Data Type` 的位址，在 Coils / Discrete Inputs 是有註解的位址。沒有任何點位時，兩個按鈕都會停用。
+
+- **分組規則**（`addressGrouping.ts`）：
+  1. 依位址由小到大排序所有點位，並計算每個點位的結尾位址（`address + width - 1`）。
+  2. 加入下一個點位後，若從區塊起點算起的總跨距不超過 **100 個暫存器**（Coils / Discrete Inputs 為 **2000** 個位元），則合併為同一個群組；否則從該點位起建立新的群組。
+  3. 舊設定檔中標記 `groupEnd`（舊版表格的 **End** 欄）的點位仍有效：群組在該點位結束。
+- 產生的群組使用 View 選單的 **Default byte order**。
+- 分組只在按下按鈕時執行一次。之後修改點位對應，不會改變既有群組。
+- 只想看有設定型別的列，可在 View 選單勾選 **Mapped points only**。
 
 ---
 
 ### 3.7 寫入操作（Write Coils / Holding Registers）
 
-當暫存器類型為 **Coils** 或 **Holding Registers**、Client 已連線且未在輪詢時，點擊列尾的鉛筆按鈕開啟寫入對話框。
+Client 已連線時即可寫入，輪詢期間也可以。讀取失敗的群組同樣保留寫入按鈕，可用於只能寫入的暫存器。
+
+- 寫入後，ModKit 會重新讀取同類型中與寫入範圍重疊的群組。
+- 寫入結果顯示在群組標題列的最後面。點擊 `×` 可關閉，10 秒後也會自動消失。
 
 #### 寫入 Holding Registers（FC06 / FC16）
 
+點擊列尾的鉛筆按鈕開啟寫入對話框：
+
 ![寫入 Holding Register 對話框](./images/client-write-register.png)
 
-- 開啟寫入對話框時，若工具列的 **RAW** 處於關閉狀態，ModKit 會自動將其開啟，使表格顯示未縮放的原始值。關閉對話框後不會自動還原，需手動點擊工具列的 **RAW** 切回。
-- **數值欄位（`Address <N> value`）輸入的是原始值。** 對話框不套用 `Scale`，也不會反向換算線性內插：位址設定 `Scale = 0.1` 時，要寫入工程值 `12.3`，需輸入 `123`。MCP 工具 `client_write` 可帶入 `scalingFactor` 與內插參數，由工程值換算原始值後寫入，見[第 6.3 節](#63-mcp-toolsresources-與-prompts-一覽)。
-- 對話框依目前位元組順序將數值編碼為 1、2 或 4 個 words。`UTF-8` 不能寫入：選擇 `UTF-8` 送出時，ModKit 會顯示 `ModKit cannot write a value as UTF-8` 且不送出請求。
-- 輸入數值後，點擊對話框右側的功能碼按鈕即立即送出，沒有另外的送出按鈕：
-  - **6**（FC6: Write single register）：僅在 `Data Type` 為 `INT16` 或 `UINT16` 時可用。
-  - **16**（FC16: Write multiple registers）：適用於所有可寫入的型別。
-- 寫入完成後，Client 自動讀取一次以更新表格。
+- **數值欄位輸入的是表格顯示的工程值。** 位址設定 `Scale = 0.1` 時，要寫入 `12.3` 就輸入 `12.3`，ModKit 會換算成原始值 `123` 並顯示在對話框中。整數型別換算後若不是整數，會四捨五入。
+- 下列情況欄位標題為 **Raw value**，輸入的是原始值：View 選單已勾選 **Raw values**，或縮放設定無法反向換算。
+- 對話框中選擇的型別與點位對應不同時，不套用縮放，輸入的值會直接送出。
+- 對話框會顯示所屬群組、位元組順序，以及實際送出的暫存器十六進位內容（`Sends …`）。編碼使用該列所屬群組的位元組順序。
+- `UTF-8` 不能寫入。
+- 點擊功能碼按鈕即送出，並關閉對話框：
+  - **Write FC6**（Write single register）：僅在 `Data Type` 為 `INT16` 或 `UINT16` 時可用。
+  - **Write FC16**（Write multiple registers）：適用於所有可寫入的型別。
 
 #### 寫入 Coils（FC05 / FC15）
 
 | FC05 單一 Coil 寫入 | FC15 多筆 Coils 寫入 |
 | :---: | :---: |
+| ![寫入單一 Coil (FC5)](./images/client-write-coil.png) | ![寫入多筆 Coils (FC15)](./images/client-write-coil-fc15.png) |
+
+- **單一 Coil（FC5）**：點擊 **Control** 欄的 **ON** 或 **OFF**，在確認框按下 **Write** 後送出。
+- **多筆 Coils（FC15）**：點擊群組標題列的 **Write multiple**，或群組清單中的對應圖示。
+  - **From** / **To** 設定寫入範圍，必須在該群組內，預設為整個群組。一次最多寫入 **1968** 個；群組更長時，預設為前 1968 個。
+  - 點擊方格切換單一 Coil，或使用 **Set all ON**、**Set all OFF**、**Reset**。
+  - 群組沒有讀取到的數值時，方格顯示 `?`，範圍內的所有 Coils 都設定後才能送出。
+
+---: | :---: |
 | ![寫入單一 Coil (FC5)](./images/client-write-coil.png) | ![寫入多筆 Coils (FC15)](./images/client-write-coil-fc15.png) |
 
 - 對話框以 **5** / **15** 切換功能碼，按鈕上顯示位址號碼的方塊代表各 Coil：實心填滿為 `TRUE`，外框空心為 `FALSE`，點擊切換。設定完成後點擊 **5** / **15** 右側的上傳圖示按鈕（Write coils）送出。
@@ -336,7 +427,7 @@ Client 頂部第二列左側為讀取與輪詢設定列：
 
 ### 3.8 掃描工具（Scan Unit ID's / Scan Registers）
 
-點擊第二列工具列右側的齒輪按鈕 **More options** 可開啟掃描與測試選單：
+點擊工具列右側的齒輪按鈕 **More options** 可開啟掃描工具：
 
 ![Client 齒輪選單](./images/cog-menu.png)
 
@@ -378,6 +469,16 @@ Client 頂部第二列左側為讀取與輪詢設定列：
 | **隱藏/顯示表格按鈕**（眼睛圖示） | 預設開啟 | 掃描期間是否即時渲染下方表格；關閉可降低大量命中時的畫面更新負載。 |
 | **Start Scanning / Stop Scanning** | — | 啟動或停止掃描。掃描進行期間，眼睛圖示左側會即時顯示已發現的非零暫存器或 `TRUE` 位元數量（`Found: N`）。 |
 
+#### 掃描結果
+
+![掃描結果群組](./images/client-scan-group.png)
+
+掃描找到的點會組成一個青色的 **Scan results** 群組，固定在該類型的清單與表格最上方，並顯示掃描範圍、找到的點數與時刻。它不會被 **Read** 或 **Poll** 讀取，表格中也沒有寫入按鈕。
+
+- **To groups**：把找到的位址轉成讀取群組，加在既有群組後面，並移除掃描結果。
+- **Clear**：移除掃描結果。
+- 每種類型只保留一份掃描結果，重新掃描會取代舊的。
+
 ---
 
 ### 3.9 通訊紀錄（Transactions）
@@ -412,9 +513,9 @@ Client 頂部第二列左側為讀取與輪詢設定列：
 | 元件 | 功能說明 |
 | --- | --- |
 | **Client Configuration Name** 文字框 | 設定目前 Client 組態名稱（最多 32 字元），會一併寫入匯出的 JSON 檔名與內容。 |
-| **Save**（磁碟片圖示） | 將目前 Client 名稱、連線設定（`connectionConfig`）、讀取設定（`registerConfig`，含位元組順序）與四種暫存器類型的點位對應表（`registerMapping`）匯出為 `.json` 檔案。 |
-| **Open**（資料夾圖示） | 選擇並載入 Client JSON 設定檔（支援 v0、v1、v2、v3 格式自動遷移）。若 Client 處於連線中且檔案內的連線參數（協定、Host、Port、RTU 參數）與目前不同，系統會拒絕套用那些連線參數並顯示提示。 |
-| **Clear**（垃圾桶圖示） | 彈出 **Clear Client Configuration** 確認對話框；點擊 **Clear** 會清空所有點位對應表與組態名稱，並關閉 **Read configuration**。 |
+| **Save**（磁碟片圖示） | 將目前 Client 名稱、連線設定（`connectionConfig`）、讀取設定（`registerConfig`）、預設位元組順序、四種暫存器類型的讀取群組（`readGroups`）與點位對應表（`registerMapping`）匯出為 `.json` 檔案。 |
+| **Open**（資料夾圖示） | 選擇並載入 Client JSON 設定檔（支援 v0 至 v4 格式；v3 檔案的工具列讀取範圍會轉成一個讀取群組，v2 以前的檔案不含讀取範圍，開啟後保留目前的群組）。若 Client 處於連線中且檔案內的連線參數（協定、Host、Port、RTU 參數）與目前不同，系統會拒絕套用那些連線參數並顯示提示。 |
+| **Clear**（垃圾桶圖示） | 清空所有點位對應表與組態名稱，保留讀取群組。有內容可清除時，會先彈出 **Clear the register configuration?** 確認對話框。 |
 
 ---
 
@@ -601,18 +702,16 @@ Server 頂部工具列左側提供三個檔案管理按鈕：
 
 ### Client 齒輪選單（More options）
 
-在 Client 畫面點擊第二列右側齒輪按鈕（More options）開啟選單，項目由上而下為：
+在 Client 畫面點擊工具列右側齒輪按鈕（More options）開啟選單，項目由上而下為：
 
 | 選單項目 | 顯示 / 啟用條件 | 功能說明 |
 | --- | --- | --- |
-| **Advanced mode** | 暫存器類型為 Input / Holding Registers 時顯示 | 勾選後表格加入 `INT16`、`UINT16`、`INT32`、`UINT32`、`FLOAT` 預覽欄。 |
-| **Show 64 bit values** | 同上；須先勾選 **Advanced mode** | 勾選後表格再加入 `INT64`、`UINT64`、`DOUBLE` 預覽欄。 |
 | **RTU over TCP** | 未連線且協定非純 RTU | 切換 `ModbusTcp` 與 `ModbusRtuOverTcp` 協定。 |
+| **Warn after no reply for (s)** | 協定非純 RTU | 連線狀態指示在多少秒沒有回應後轉為橘色，見[第 3.1 節](#31-連線設定tcprturtu-over-tcp)。 |
 | **Scan Unit ID's** | 已連線且未在輪詢/掃描 | 開啟 Unit ID 掃描對話框。 |
 | **Scan Registers** / **Scan TRUE Bits** | 已連線且未在輪詢/掃描 | 展開非零暫存器或 `TRUE` 位元掃描工具列。 |
-| **Load Dummy Data** | 未連線 | 依工具列目前的 **Address** 與 **Length** 範圍，在表格中填入測試資料，供離線測試資料型別解碼、縮放與篩選。 |
 
-清除欄位篩選的 **Clear filters** 按鈕位於表格工具列，見[第 3.3 節](#33-暫存器表格register-grid)。
+清除欄位篩選的 **Clear filters** 按鈕位於表格工具列；表格顯示設定都在 **View** 選單，見[第 3.3 節](#33-暫存器表格與-view-選單)。
 
 ### 首頁系統設定（Settings — MCP server）
 
@@ -640,7 +739,7 @@ ModKit 的設定檔與專案檔皆為 UTF-8 JSON 格式（通訊紀錄的匯出�
 
 | 檔案類型 | 最新 `version` | 關鍵頂層欄位 | 版本相容與遷移行為 |
 | --- | --- | --- | --- |
-| **Client 設定檔** | `3` | `version`, `modkitVersion`, `name`, `littleEndian`, `byteSwap`, `connectionConfig`, `registerConfig`（讀取設定，不含位元組順序）, `registerMapping` | 自動相容無 `version`（v0）、`version: 1`、`version: 2` 舊檔；若檔案由更新版本的 ModKit 儲存（`version > 3`），仍會提取相容欄位並提示通知。 |
+| **Client 設定檔** | `4` | `version`, `modkitVersion`, `name`, `littleEndian`, `byteSwap`, `connectionConfig`, `registerConfig`（讀取設定，不含位元組順序）, `readGroups`, `registerMapping` | 自動相容無 `version`（v0）及 `version: 1`–`3` 舊檔，v3 的讀取範圍會轉成一個讀取群組；若檔案由更新版本的 ModKit 儲存（`version > 4`），仍會提取相容欄位並提示通知。 |
 | **Server 設定檔** | `4` | `version`, `modkitVersion`, `name`, `port`, `littleEndian`, `byteSwap`, `serverRegistersPerUnit`（依 Unit ID `'0'`–`'255'` 分層，只含有設定的 Unit ID） | 自動相容 v0–v3 舊檔（例如將舊版布林陣列轉為 `{ value, comment }` 對應結構、補齊 `byteSwap` 與 `port`）。 |
 | **Project 專案檔** (`modkit_project.json`) | `1` | `kind: "project"`, `version: 1`, `modkitVersion`, `client`, `servers`（陣列，1–10 台）, `selectedServer`, `serverMode`, `serialConfig` | 載入時第 1 台 Server 放入主伺服器，其餘依序建立新 Server；若某連接埠無法綁定會於結果中回報並繼續載入其餘設定。 |
 
@@ -663,19 +762,23 @@ ModKit 的設定檔與專案檔皆為 UTF-8 JSON 格式（通訊紀錄的匯出�
 
 ### 6.3 MCP Tools、Resources 與 Prompts 一覽
 
-#### MCP Tools（共 29 項）
+#### MCP Tools（共 33 項）
 
 | 分類 | 工具名稱 | 主要參數 | 功能說明 |
 | --- | --- | --- | --- |
-| **Client 連線與狀態** | `client_get_config` | 無 | 取得目前 Client 連線設定、讀取設定、點位對應表、`readConfiguration` 狀態與連線狀態（`connectState`）。 |
+| **Client 連線與狀態** | `client_get_config` | 無 | 取得目前 Client 連線設定、讀取設定、讀取群組、點位對應表與連線狀態（`connectState`）。 |
 | **Client 連線與狀態** | `client_set_connection` | `protocol`, `unitId`, `tcp`, `rtu`（皆選填） | 修改 Client 連線設定（記錄為 1 步 Undo）。連線中僅允許修改 `unitId`。 |
 | **Client 連線與狀態** | `client_connect` | 無 | 依目前設定建立連線，並等待連線完成或回報失敗原因。 |
 | **Client 連線與狀態** | `client_disconnect` | 無 | 中斷目前連線或取消正在進行中的連線嘗試。 |
-| **Client 讀寫與輪詢** | `client_read_points` | 無 | 執行單次讀取並回傳所有讀到的位址、原始 word/hex（或 bit）、解碼並縮放後的工程值（`value`）、尚未讀取到的已設定位址（`unread`）及區塊錯誤（`errors`）。 |
+| **Client 讀取群組** | `client_list_read_groups` | 無 | 列出四種類型的讀取群組與各群組最後一次讀取的狀態。 |
+| **Client 讀取群組** | `client_add_read_group` | `registerType`, `address`, `length`, `name`, `byteOrder`, `notation`（後三項選填） | 新增一個讀取群組。 |
+| **Client 讀取群組** | `client_update_read_group` | `id`, `name`, `address`, `length`, `byteOrder`, `hidden`（除 `id` 外皆選填） | 修改一個讀取群組。 |
+| **Client 讀取群組** | `client_remove_read_group` | `id` | 刪除一個讀取群組。 |
+| **Client 讀寫與輪詢** | `client_read_points` | `registerType`（選填） | 執行單次讀取並回傳一個類型的群組，每個群組含狀態與各位址的原始 word/hex（或 bit）及工程值（`value`），另列出尚未讀取到的已設定位址（`unread`）。 |
 | **Client 讀寫與輪詢** | `client_start_polling` | 無 | 啟動 Client 連續輪詢（輪詢期間 `client_read_points` 會拒絕執行，須先停止輪詢）。 |
 | **Client 讀寫與輪詢** | `client_stop_polling` | 無 | 停止 Client 連續輪詢，並等待最後一筆進行中的讀取完成後才回傳結果。 |
 | **Client 讀寫與輪詢** | `client_write` | `address`, `notation`, `registerType`, `coils` 或 `value`+`dataType` 或 `words`, `single` | 寫入 Coils 或 Holding Registers 並自動回讀（須在 Settings 開啟 **Allow writes to devices**）。 |
-| **Client 點位表與除錯** | `client_apply_point_table` | `points` (1–10000), `notation` (`pdu0`/`one_based`/`modicon`), `byteOrder`, `unitId`, `dryRun` | 將規格書點位表轉換並套用至 Client 點位對應表，並自動開啟 `Read configuration`（支援 `dryRun: true` 試跑驗證）。 |
+| **Client 點位表與除錯** | `client_apply_point_table` | `points` (1–10000), `notation` (`pdu0`/`one_based`/`modicon`), `byteOrder`, `unitId`, `dryRun` | 將規格書點位表轉換並套用至 Client 點位對應表，並把有點位的類型的讀取群組換成涵蓋這些點位的群組（支援 `dryRun: true` 試跑驗證）。 |
 | **Client 點位表與除錯** | `client_get_transactions` | `limit` (1–1000, 預設 50), `sinceTimestamp`, `failedOnly` | 查詢 Client 通訊紀錄（含原始請求/回應 hex、耗時 `durationMs`、逾時旗標與 `exceptionCode`）。 |
 | **Client 掃描** | `client_scan_registers` | `registerType`, `startAddress`, `count` (1–10000), `chunkSize` (預設 100), `timeoutMs` (100–5000, 預設 500) | 掃描位址範圍並回傳非零暫存器或 `TRUE` 位元（單次最長執行 120 秒，最多回傳 2000 筆命中列）。 |
 | **Client 掃描** | `client_scan_unit_ids` | `startUnitId`, `endUnitId`, `registerTypes`, `address`, `length`, `timeoutMs` | 掃描 Unit ID 範圍（單次請求總數上限 `1000`，最長 120 秒），回傳有資料回應與回傳例外的 Unit ID。 |
@@ -697,7 +800,7 @@ ModKit 的設定檔與專案檔皆為 UTF-8 JSON 格式（通訊紀錄的匯出�
 | **Project 專案檔** | `project_export` | 無 | 匯出包含 Client 與所有 Server 的完整專案檔 JSON 字串。 |
 | **Project 專案檔** | `project_import` | `json` | 匯入完整專案檔 JSON 字串，取代目前 Client 與所有 Server。 |
 
-> 註：上表包含 `client`（10 項）、`configFiles`（2 項）、`servers`（5 項）、`project`（2 項）、`scan`（2 項）、`serverPoints`（3 項）、`serverRequests`（1 項）、`serverFaults`（4 項），共計 **29 項**已註冊 MCP 工具。
+> 註：上表包含 `client`（10 項）、`readGroups`（4 項）、`configFiles`（2 項）、`servers`（5 項）、`project`（2 項）、`scan`（2 項）、`serverPoints`（3 項）、`serverRequests`（1 項）、`serverFaults`（4 項），共計 **33 項**已註冊 MCP 工具。
 
 #### MCP Resources（共 7 項）
 
@@ -707,7 +810,7 @@ ModKit 的設定檔與專案檔皆為 UTF-8 JSON 格式（通訊紀錄的匯出�
 | `modkit://client/config` | `application/json` | 目前 Client 的即時設定（同 `client_get_config`）。 |
 | `modkit://server/list` | `application/json` | 目前所有 Server 清單（同 `server_list`）。 |
 | `modkit://server/{uuid}/config` | `application/json` | 指定 `uuid` 之 Server 的完整設定檔 JSON（Resource Template）。 |
-| `modkit://schema/client-config` | `application/schema+json` | Client 設定檔（v3）的 JSON Schema (draft-07)。 |
+| `modkit://schema/client-config` | `application/schema+json` | Client 設定檔（v4）的 JSON Schema (draft-07)。 |
 | `modkit://schema/server-config` | `application/schema+json` | Server 設定檔（v4）的 JSON Schema (draft-07)。 |
 | `modkit://schema/project` | `application/schema+json` | Project 專案檔（v1）的 JSON Schema (draft-07)。 |
 
@@ -730,7 +833,8 @@ ModKit 關閉重開後會自動保留以下設定：
 
 | 儲存位置 | Key / 檔名 | 儲存內容 |
 | --- | --- | --- |
-| `localStorage` | `client.zustand`（v4） | Client 名稱（`name`）、連線設定（`connectionConfig`）、讀取設定（`registerConfig`）與四種暫存器類型的點位對應表（`registerMapping`）。 |
+| `localStorage` | `client.zustand`（v5） | Client 名稱（`name`）、連線設定（`connectionConfig`）、讀取設定（`registerConfig`）、四種暫存器類型的讀取群組（`readGroups`）與點位對應表（`registerMapping`）。 |
+| `localStorage` | `layout.zustand` | 群組清單是否收合、連線狀態指示的秒數、各類型顯示的欄位與 **Mapped points only**。 |
 | `localStorage` | `server.zustand`（v5） | 目前選取的伺服器（`selectedUuid`）、所有伺服器的連接埠/名稱/Unit ID/位元組順序/暫存器（`servers`）、伺服器模式（`serverMode`）與 RTU 序列埠設定（`serialConfig`）。 |
 | `localStorage` | `privilegedPortPromptDismissed` | Linux 特權連接埠 502 提示對話框的「不再詢問」勾選狀態。 |
 | `<userData>/mcp.json` | `mcp.json`（v1，權限 `0600`） | MCP 伺服器的 `enabled`、`allowWrites` 與 `token`。 |
@@ -741,7 +845,7 @@ ModKit 關閉重開後會自動保留以下設定：
 
 以下狀態僅存在於當次執行期間，關閉或重啟程式後會重設：
 
-- Client 的連線狀態（啟動時永遠為 `disconnected`）、輪詢與掃描狀態、`Read configuration` 開關（啟動時預設關閉）、`RAW` 顯示切換、已讀取的暫存器數值與通訊紀錄（Transactions）。
+- Client 的連線狀態（啟動時永遠為 `disconnected`）、輪詢與掃描狀態、**Raw values** 顯示切換、讀取群組的狀態、已讀取的暫存器數值、掃描結果與通訊紀錄（Transactions）。
 - Server 的請求紀錄（Request Log）、故障注入規則（Fault Rules）與面板摺疊狀態。
 - Linux 序列埠群組提示對話框的本次略過狀態（與更新提示列的 `sessionStorage` 鍵值 `updateBannerDismissed` 皆僅於當次執行期間有效）。
 - 復原與重做歷史堆疊（Undo / Redo Stack）。
