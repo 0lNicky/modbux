@@ -57,6 +57,10 @@ interface Plan {
   exception?: number
   /** How often the answer is in what is sent, as from a gateway that asked twice. */
   copies?: number
+  /** The registers of the answer, where they are not their own addresses. */
+  words?: number[]
+  /** Sends the answer with a wrong checksum at once, and the right one as planned. */
+  garbledFirst?: boolean
 }
 
 /**
@@ -67,10 +71,18 @@ class Device {
   public asked: AskedFor[] = []
   /** How a request is answered: after 5 ms, with its values, where it says nothing else. */
   public plan: (request: AskedFor) => Plan = () => ({})
+  /** Closes the connection from this end. Over RTU framing only. */
+  public drop: () => void = () => {
+    throw new Error('this device cannot drop its connection')
+  }
   private _line: Promise<void> = Promise.resolve()
 
   /** `adu` runs from the unit id to the last data byte, and so does what is sent. */
-  public receive = (adu: Buffer, send: (answers: Buffer[]) => void): void => {
+  public receive = (
+    adu: Buffer,
+    send: (answers: Buffer[]) => void,
+    sendGarbled: (answer: Buffer) => void = () => {}
+  ): void => {
     const request: AskedFor = {
       unitId: adu.readUInt8(0),
       code: adu.readUInt8(1),
@@ -79,31 +91,41 @@ class Device {
       at: performance.now()
     }
     this.asked.push(request)
-    const { silent = false, after = 5, exception, copies = 1 } = this.plan(request)
+    const plan = this.plan(request)
+    const { silent = false, after = 5, exception, copies = 1, words, garbledFirst } = plan
     if (silent) return
+    if (garbledFirst) sendGarbled(this._answer(request, adu))
     this._line = this._line
       .then(() => sleep(after))
       .then(() => {
         const answer =
           exception === undefined
-            ? this._answer(request, adu)
+            ? this._answer(request, adu, words)
             : Buffer.from([request.unitId, 0x80 | request.code, exception])
         send(Array.from({ length: copies }, () => answer))
       })
   }
 
-  private _answer = ({ code, address, length }: AskedFor, adu: Buffer): Buffer => {
+  private _answer = (
+    { code, address, length }: AskedFor,
+    adu: Buffer,
+    words = Array.from({ length }, (_, i) => address + i)
+  ): Buffer => {
     if (code > 4) return adu.subarray(0, 6)
     const registers = Buffer.alloc(length * 2)
-    for (let i = 0; i < length; i++) registers.writeUInt16BE(address + i, i * 2)
+    for (const [i, word] of words.entries()) registers.writeUInt16BE(word, i * 2)
     return Buffer.concat([adu.subarray(0, 2), Buffer.from([registers.length]), registers])
   }
 }
 
 let cleanUps: Array<() => Promise<unknown>> = []
 
-const listen = async (onData: (data: Buffer, socket: net.Socket) => void): Promise<number> => {
+const listen = async (
+  onData: (data: Buffer, socket: net.Socket) => void,
+  onOpen: (socket: net.Socket) => void = () => {}
+): Promise<number> => {
   const server = net.createServer((socket) => {
+    onOpen(socket)
     cleanUps.push(async () => socket.destroy())
     socket.on('error', () => {})
     socket.on('data', (data) => onData(data, socket))
@@ -116,10 +138,30 @@ const listen = async (onData: (data: Buffer, socket: net.Socket) => void): Promi
 const rtuFrames = (answers: Buffer[]): Buffer =>
   Buffer.concat(answers.flatMap((answer) => [answer, crc16(answer)]))
 
-const rtuOverTcpDevice = (device: Device): Promise<number> =>
-  listen((frame, socket) =>
-    device.receive(frame.subarray(0, -2), (answers) => socket.write(rtuFrames(answers)))
+const garbled = (answer: Buffer): Buffer => Buffer.concat([answer, Buffer.from([0, 0])])
+
+/**
+ * An answer goes to whoever holds the line when it is sent, which need not be
+ * the connection that asked. The serial device below does the same.
+ */
+const rtuOverTcpDevice = (device: Device): Promise<number> => {
+  let line: net.Socket | undefined
+  const send = (frames: Buffer): void => {
+    if (line?.writable) line.write(frames)
+  }
+  device.drop = (): void => {
+    line?.destroy()
+  }
+  return listen(
+    (frame) =>
+      device.receive(
+        frame.subarray(0, -2),
+        (answers) => send(rtuFrames(answers)),
+        (answer) => send(garbled(answer))
+      ),
+    (socket) => (line = socket)
   )
+}
 
 const tcpDevice = (device: Device): Promise<number> =>
   listen((frame, socket) =>
@@ -132,23 +174,42 @@ const tcpDevice = (device: Device): Promise<number> =>
     })
   )
 
-/** Puts `device` behind every serial port the client opens. */
-const serialDevice = (device: Device): string => {
-  const path = '/dev/late-answers'
-  SerialPortMock.binding.createPort(path)
+const SERIAL_PATH = '/dev/late-answers'
+const OTHER_PATH = '/dev/late-answers-2'
+
+/** Puts each device behind the serial path it is under. */
+const serialDevices = (devices: Record<string, Device>): void => {
+  for (const path of Object.keys(devices)) SerialPortMock.binding.createPort(path)
+  const lines = new Map<string, Awaited<ReturnType<typeof SerialPortMock.binding.open>>>()
   const binding = {
     ...SerialPortMock.binding,
     open: async (
       options: Parameters<typeof SerialPortMock.binding.open>[0]
     ): ReturnType<typeof SerialPortMock.binding.open> => {
       const port = await SerialPortMock.binding.open(options)
+      const device = devices[options.path]
+      if (!device) throw new Error(`no device on ${options.path}`)
+      lines.set(options.path, port)
+      const send = (frames: Buffer): void => {
+        const line = lines.get(options.path)
+        if (line?.isOpen) line.emitData(frames)
+      }
       const write = port.write.bind(port)
       port.write = async (frame): Promise<void> => {
         await write(frame)
-        device.receive(Buffer.from(frame.subarray(0, -2)), (answers) => {
-          if (port.isOpen) port.emitData(rtuFrames(answers))
-        })
+        device.receive(
+          Buffer.from(frame.subarray(0, -2)),
+          (answers) => send(rtuFrames(answers)),
+          (answer) => send(garbled(answer))
+        )
       }
+      // A read that fails is how serialport hears that the hardware went.
+      const read = port.read.bind(port)
+      const gone = new Promise<never>((_resolve, reject) => {
+        device.drop = (): void => reject(new Error('the device was unplugged'))
+      })
+      gone.catch(() => {})
+      port.read = (...args): ReturnType<typeof read> => Promise.race([read(...args), gone])
       return port
     }
   }
@@ -160,7 +221,6 @@ const serialDevice = (device: Device): string => {
     return connect.call(this, target, Object.assign({}, options, { binding }))
   } as typeof connect)
   cleanUps.push(async () => SerialPortMock.binding.reset())
-  return path
 }
 
 const aGroup = (id: string, address: number, length: number): ReadGroup => ({
@@ -174,11 +234,20 @@ const aGroup = (id: string, address: number, length: number): ReadGroup => ({
 const connectTo = async (
   protocol: Protocol,
   groups: ReadGroup[]
-): Promise<{ device: Device; client: ModbusClient; appState: AppState; sent: unknown[][] }> => {
+): Promise<{
+  device: Device
+  /** Behind `OTHER_PATH`, and behind nothing yet over TCP. */
+  other: Device
+  client: ModbusClient
+  appState: AppState
+  sent: unknown[][]
+}> => {
   const device = new Device()
+  const other = new Device()
   const appState = new AppState()
   if (protocol === 'ModbusRtu') {
-    appState.updateConnectionConfig({ protocol, unitId: 1, rtu: { com: serialDevice(device) } })
+    serialDevices({ [SERIAL_PATH]: device, [OTHER_PATH]: other })
+    appState.updateConnectionConfig({ protocol, unitId: 1, rtu: { com: SERIAL_PATH } })
   } else {
     const port = await (protocol === 'ModbusTcp' ? tcpDevice(device) : rtuOverTcpDevice(device))
     appState.updateConnectionConfig({
@@ -198,7 +267,7 @@ const connectTo = async (
   await client.connect()
   expect(client.state.connectState).toBe('connected')
   cleanUps.unshift(() => client.disconnect())
-  return { device, client, appState, sent }
+  return { device, other, client, appState, sent }
 }
 
 /** A round as one line per group: the outcome, then address=value of every row. */
@@ -237,6 +306,8 @@ afterEach(async () => {
 const A = aGroup('A', 0, 2)
 const B = aGroup('B', 100, 2)
 const C = aGroup('C', 200, 2)
+/** Four registers that hold the bytes 02 03, which is how an answer of unit 2 begins. */
+const LIKE_UNIT_2 = [0x0203, 0, 0, 0]
 const RTU_FRAMED: Protocol[] = ['ModbusRtuOverTcp', 'ModbusRtu']
 
 describe.each(RTU_FRAMED)('an answer that comes after its timeout, over %s', (protocol) => {
@@ -341,30 +412,32 @@ describe.each(RTU_FRAMED)('an answer that comes after its timeout, over %s', (pr
     ])
   })
 
-  // A frame names its unit and its function code, and a scan asks each pair once.
-  it('makes no other unit answer a unit id scan, which does not wait for it', async () => {
+  // The words of the late answer read as the start of an answer of unit 2.
+  it('hides no unit from a unit id scan', async () => {
     const { device, client } = await connectTo(protocol, [])
     device.plan = ({ unitId }): Plan =>
-      unitId === 1 ? { after: LATE } : unitId === 2 ? { silent: true } : {}
+      unitId === 1 ? { after: LATE, words: LIKE_UNIT_2 } : { after: 140 }
 
     const outcome = await client.scanUnitIds({
       range: [1, 3],
       address: 0,
-      length: 2,
-      registerTypes: ['holding_registers', 'input_registers'],
+      length: 4,
+      registerTypes: ['holding_registers'],
       timeout: TIMEOUT
     })
 
     if (!outcome.scanned) throw new Error('the scan was refused')
-    expect(outcome.results.map(({ id, registerTypes }) => [id, registerTypes.length])).toEqual([
-      [1, 0],
-      [2, 0],
-      [3, 2]
+    expect(
+      outcome.results.map(({ id, registerTypes, errorMessage }) => [
+        id,
+        registerTypes.length,
+        errorMessage.holding_registers
+      ])
+    ).toEqual([
+      [1, 0, 'Timed out'],
+      [2, 1, ''],
+      [3, 1, '']
     ])
-    const gaps = device.asked
-      .slice(0, 4)
-      .map(({ at }, i) => (device.asked[i + 1]?.at ?? Infinity) - at)
-    expect(Math.max(...gaps)).toBeLessThan(TIMEOUT + AT_ONCE)
   })
 
   it('makes no unit answer a unit id scan that follows the read', async () => {
@@ -487,16 +560,124 @@ describe.each(RTU_FRAMED)('an answer that comes after its timeout, over %s', (pr
       expect(device.asked).toHaveLength(1)
     })
 
-    it('ends at once for another unit id, which is asked without a wait', async () => {
-      const { client, appState, reading } = await draining()
+    it('ends at once for another unit id, which waits for the rest of it', async () => {
+      const { device, client, appState, reading } = await draining()
 
       const changedAt = performance.now()
       appState.updateConnectionConfig({ unitId: 2 })
 
       expect(await reading).toEqual({ read: false, reason: 'superseded' })
-      expect(shown(await client.read())).toEqual([right(A), right(B)])
       expect(performance.now() - changedAt).toBeLessThan(AT_ONCE)
+      expect(shown(await client.read())).toEqual([right(A), right(B)])
+      const [a, next] = device.asked
+      if (!a || !next) throw new Error('both units should have been asked')
+      expect(next.at - a.at).toBeGreaterThanOrEqual(2 * TIMEOUT - 5)
     })
+  })
+})
+
+describe.each(RTU_FRAMED)('an answer from another unit, over %s', (protocol) => {
+  it('fails no group of the unit asked next, and shifts none', async () => {
+    const { device, client, appState } = await connectTo(protocol, [aGroup('A', 10, 4)])
+    device.plan = ({ unitId }): Plan =>
+      unitId === 1 ? { after: LATE, words: LIKE_UNIT_2 } : { after: 140 }
+    expect(shown(await client.read())).toEqual(['A timeout'])
+
+    const groups = [aGroup('D', 20, 1), aGroup('E', 30, 1)]
+    appState.updateConnectionConfig({ unitId: 2 })
+    appState.setReadGroups({ ...emptyReadGroups(), holding_registers: groups })
+
+    expect(shown(await client.read())).toEqual(groups.map(right))
+  })
+})
+
+describe.each(RTU_FRAMED)('the request after one that ended early, over %s', (protocol) => {
+  it('does not take the answer that was still due after a garbled one', async () => {
+    const { device, client } = await connectTo(protocol, [A, B, C])
+    device.plan = onlyTheFirst(device, { after: LATE, garbledFirst: true })
+
+    expect(shown(await client.read())).toEqual(['A error', right(B), right(C)])
+    const [a, b] = device.asked
+    if (!a || !b) throw new Error('both groups should have been asked')
+    expect(b.at - a.at).toBeGreaterThanOrEqual(2 * TIMEOUT - 5)
+  })
+
+  it('goes out at once after an answer, and an exception is one', async () => {
+    const { device, client } = await connectTo(protocol, [A, B, C])
+    device.plan = onlyTheFirst(device, { exception: 2 })
+
+    expect(shown(await client.read())).toEqual(['A exception 2', right(B), right(C)])
+    const [a, , c] = device.asked
+    if (!a || !c) throw new Error('every group should have been asked')
+    expect(c.at - a.at).toBeLessThan(AT_ONCE)
+  })
+})
+
+describe.each(RTU_FRAMED)('an answer still due when the connection ends, over %s', (protocol) => {
+  /** A read of A whose answer comes after `after`, and is on its way still. */
+  const asking = async (after: number): Promise<Awaited<ReturnType<typeof connectTo>>> => {
+    const connected = await connectTo(protocol, [A])
+    const { device, client, appState } = connected
+    device.plan = ({ address }): Plan => (address === A.address ? { after } : { after: 140 })
+    void client.read()
+    await until(() => device.asked.length === 1)
+    // B alone, so the answer to A fits the next request there is.
+    appState.setReadGroups({ ...emptyReadGroups(), holding_registers: [B] })
+    return connected
+  }
+
+  const gap = (device: Device): number => {
+    const [first, second] = device.asked
+    if (!first || !second) throw new Error('two requests should have gone out')
+    return second.at - first.at
+  }
+
+  it.each([
+    ['before its timeout', 200],
+    ['after its timeout', LATE]
+  ])('is not given to the first read after a disconnect, %s', async (_name, after) => {
+    const { device, client } = await asking(after)
+
+    const askedAt = performance.now()
+    await client.disconnect()
+    expect(performance.now() - askedAt).toBeLessThan(AT_ONCE)
+    await client.connect()
+
+    expect(shown(await client.read())).toEqual([right(B)])
+    expect(gap(device)).toBeGreaterThanOrEqual(2 * TIMEOUT - 5)
+  })
+
+  it('is not given to the first read after a drop', async () => {
+    const { device, client } = await asking(200)
+
+    device.drop()
+    await until(() => client.state.connectState === 'connecting')
+    await client.connect()
+
+    expect(shown(await client.read())).toEqual([right(B)])
+    expect(gap(device)).toBeGreaterThanOrEqual(2 * TIMEOUT - 5)
+  })
+
+  it('holds the line it is due on, and no other', async () => {
+    const { device, other, client, appState } = await asking(LATE)
+    const otherPort = await rtuOverTcpDevice(other)
+    const { rtu, tcp } = appState.connectionConfig
+    const here = { com: rtu.com, port: tcp.options.port }
+    const goTo = async ({ com, port }: typeof here): Promise<void> => {
+      await client.disconnect()
+      appState.updateConnectionConfig({ rtu: { com }, tcp: { options: { port } } })
+      await client.connect()
+    }
+
+    const leftAt = performance.now()
+    await goTo({ com: OTHER_PATH, port: otherPort })
+    expect(shown(await client.read())).toEqual([right(B)])
+    expect(performance.now() - leftAt).toBeLessThan(AT_ONCE)
+    expect(other.asked).toHaveLength(1)
+
+    await goTo(here)
+    expect(shown(await client.read())).toEqual([right(B)])
+    expect(gap(device)).toBeGreaterThanOrEqual(2 * TIMEOUT - 5)
   })
 })
 
@@ -510,5 +691,20 @@ describe('a timeout over ModbusTcp', () => {
     const [a, b] = device.asked
     if (!a || !b) throw new Error('both groups should have been asked')
     expect(b.at - a.at).toBeLessThan(TIMEOUT + AT_ONCE)
+  })
+
+  it('holds nothing after a reconnect either', async () => {
+    const { device, client } = await connectTo('ModbusTcp', [A])
+    device.plan = onlyTheFirst(device, { silent: true })
+    const reading = client.read()
+    await until(() => device.asked.length === 1)
+    await client.disconnect()
+    await reading
+    await client.connect()
+
+    expect(shown(await client.read())).toEqual([right(A)])
+    const [first, second] = device.asked
+    if (!first || !second) throw new Error('both reads should have gone out')
+    expect(second.at - first.at).toBeLessThan(AT_ONCE)
   })
 })
