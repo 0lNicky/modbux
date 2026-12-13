@@ -11,7 +11,10 @@ import {
   loadClientConfig,
   selectRegisterType,
   splitOutServerWindow,
-  expectCell
+  expectCell,
+  groupFromMapping,
+  groupRows,
+  readGroups
 } from '../../fixtures/helpers'
 import { resolve } from 'path'
 import { type Page } from '@playwright/test'
@@ -27,13 +30,10 @@ test.beforeAll(async ({ electronApp, mainPage }) => {
 })
 
 // Both windows load the one renderer bundle, so both evaluate
-// `client.zustand`'s module scope, and `init` there called
-// `setReadConfiguration(false)` with no addressee. The main window's toggle
-// still read on, and the next read went out as one flat `[address, length]`
-// block instead of the mapping's groups: the length field holds 10, so every
-// configured register above address 9 stopped being read. Only two windows can
-// see it.
-test.describe.serial('Read configuration survives the split out server window', () => {
+// `client.zustand`'s module scope, whose `init` hands main the client's
+// configuration and read groups. Only two windows can show that the second one
+// leaves what main reads for the first alone.
+test.describe.serial('The read groups survive the split out server window', () => {
   test('clean server state', async ({ mainPage }) => {
     await cleanServerState(mainPage)
   })
@@ -46,17 +46,19 @@ test.describe.serial('Read configuration survives the split out server window', 
     await enableAdvancedMode(mainPage)
     await selectRegisterType(mainPage, 'Holding Registers')
     await loadClientConfig(mainPage, CLIENT_CONFIG)
+    await groupFromMapping(mainPage)
+    await expect(groupRows(mainPage)).toHaveCount(2)
   })
 
-  test('connected, read configuration fills every configured register', async ({ mainPage }) => {
+  test('connected, Read fills every configured register', async ({ mainPage }) => {
     await connectClient(mainPage, '127.0.0.1', '502', '0')
-    await mainPage.getByTestId('read-btn').click()
+    await readGroups(mainPage)
 
     await expectCell(mainPage, 0, 'word_uint16', '1')
     await expectCell(mainPage, 50, 'word_uint16', '51')
   })
 
-  test('the split out window leaves the mapping reading', async ({ electronApp, mainPage }) => {
+  test('the split out window leaves the groups reading', async ({ electronApp, mainPage }) => {
     await navigateToHome(mainPage)
     serverPage = await splitOutServerWindow(electronApp, mainPage)
     await expect(serverPage.getByTestId('section-holding_registers')).toBeVisible()
@@ -65,7 +67,7 @@ test.describe.serial('Read configuration survives the split out server window', 
     // the read that would empty them lands after it. Clear them first, so the
     // grid has to be filled again rather than left alone.
     await clearData(mainPage)
-    await expect(mainPage.locator('.MuiDataGrid-row[data-id="50"]')).toHaveCount(0)
+    await expectCell(mainPage, 50, 'word_uint16', '')
 
     await mainPage.getByTestId('read-btn').click()
 

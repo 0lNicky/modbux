@@ -30,12 +30,20 @@ import {
   selectDataType,
   writeRegister,
   cell,
-  disableClientRawMode,
   expectCell,
   expectCellContains,
   openFaultRules,
   closeFaultRules,
-  splitOutServerWindow
+  splitOutServerWindow,
+  addReadGroup,
+  closeViewMenu,
+  disableAdvancedMode,
+  enableAdvancedMode,
+  groupFromMapping,
+  openViewMenu,
+  openWriteRegister,
+  readGroups,
+  writeCoil
 } from '../../fixtures/helpers'
 import { resolve } from 'path'
 import { readFileSync, writeFileSync } from 'fs'
@@ -43,6 +51,7 @@ import { Locator, type Page } from '@playwright/test'
 import GIFEncoder from 'gif-encoder-2'
 import { PNG } from 'pngjs'
 import { evaluateMain } from '../../fixtures/launch'
+import type { ServerFaultRule } from '../../../src/shared'
 
 // ─── Paths ──────────────────────────────────────────────────────────────────
 
@@ -78,6 +87,21 @@ const framesToGif = (frames: Buffer[], delay: number, outPath: string): void => 
   for (const frame of frames) encoder.addFrame(PNG.sync.read(frame).data)
   encoder.finish()
   writeFileSync(outPath, encoder.out.getData())
+}
+
+/** `MAIN_SERVER_UUID`. A spec can import the types of `src/shared` and not its values. */
+const MAIN_SERVER = '21794bae-26a7-488c-954c-2105cb303c59'
+
+/** The whole list of fault rules the main server holds from now on */
+const setFaults = async (page: Page, rules: ServerFaultRule[]): Promise<void> => {
+  const written = await page.evaluate(
+    async ({ uuid, next }) => {
+      const { version } = await window.api.getServerFaultStatus(uuid)
+      return window.api.setServerFaults({ uuid, version, rules: next })
+    },
+    { uuid: MAIN_SERVER, next: rules }
+  )
+  expect(written?.taken).toBe(true)
 }
 
 /** Locate the nearest MUI Paper ancestor of a test-id element */
@@ -464,16 +488,9 @@ test.describe.serial('Act III — Going Live', () => {
     await snap(mainPage, 'client-raw-data')
   })
 
-  test('scene 16 — register type dropdown', async ({ mainPage }) => {
-    await mainPage.getByTestId('reg-type-select').click()
-    await beat(mainPage, 300)
-
-    const listbox = mainPage.getByRole('listbox')
-    await listbox.screenshot({ path: resolve(SHOTS, 'register-type-dropdown.png') })
-
-    // Close dropdown (re-select Holding Registers)
-    await mainPage.getByRole('option', { name: 'Holding Registers' }).click()
-    await beat(mainPage, 200)
+  test('scene 16 — register type tabs', async ({ mainPage }) => {
+    await mainPage.mouse.move(0, 0)
+    await mainPage.getByRole('tablist').screenshot({ path: resolve(SHOTS, 'client-type-tabs.png') })
   })
 
   test('scene 17 — cog menu', async ({ mainPage }) => {
@@ -498,55 +515,50 @@ test.describe.serial('Act III — Going Live', () => {
     await beat(mainPage, 300)
   })
 
-  test('scene 17c — the word order table', async ({ mainPage }) => {
-    // The BE/LE tooltip is the app explaining a Modbus problem to you: which
-    // half of a 32-bit value lands in the first register. It belongs in the
-    // manual as it appears on screen.
-    await mainPage.getByTestId('endian-be-btn').hover()
-    await beat(mainPage, 1400)
+  test('scene 17c — the view menu', async ({ mainPage }) => {
+    await openViewMenu(mainPage)
+    await beat(mainPage, 300)
 
+    const popover = mainPage.locator('.MuiPopover-paper')
+    await popover.screenshot({ path: resolve(SHOTS, 'client-view-menu.png') })
+
+    await closeViewMenu(mainPage)
+    await beat(mainPage, 300)
+  })
+
+  test('scene 17d — the read group dialog and the word order table', async ({ mainPage }) => {
+    await mainPage.getByTestId('group-add-btn').click()
+    await expect(mainPage.getByTestId('group-length-input')).toBeVisible()
+    await beat(mainPage, 400)
+
+    const dialog = paperOf(mainPage, 'group-length-input')
+    await dialog.screenshot({ path: resolve(SHOTS, 'client-read-group-dialog.png') })
+
+    // The tooltip beside the byte order explains which half of a 32-bit value
+    // lands in the first register. It belongs in the manual as it appears on
+    // screen.
+    await mainPage
+      .getByTestId('group-byte-order-select')
+      .locator('xpath=ancestor::div[contains(@class,"MuiFormControl-root")]/following-sibling::*')
+      .hover()
+    await beat(mainPage, 1400)
     const tooltip = mainPage.locator('.MuiTooltip-tooltip .MuiPaper-root').first()
     await tooltip.screenshot({ path: resolve(SHOTS, 'client-endian-table.png') })
 
     await mainPage.mouse.move(0, 0)
     await beat(mainPage, 400)
+    await mainPage.getByTestId('group-cancel-btn').click()
+    await beat(mainPage, 300)
   })
 
   test('scene 18 — advanced mode', async ({ mainPage }) => {
-    await mainPage.getByTestId('menu-btn').click()
-    const advCheckbox = mainPage.getByTestId('advanced-mode-checkbox')
-    await advCheckbox.waitFor({ state: 'visible', timeout: 5000 })
-    const advInput = advCheckbox.locator('input[type="checkbox"]')
-    if (!(await advInput.isChecked())) {
-      await advCheckbox.click()
-      await mainPage.waitForTimeout(200)
-    }
-    const bit64Checkbox = mainPage.getByTestId('show-64bit-checkbox')
-    const bit64Input = bit64Checkbox.locator('input[type="checkbox"]')
-    if (!(await bit64Input.isChecked())) {
-      await bit64Checkbox.click()
-      await mainPage.waitForTimeout(200)
-    }
-
-    // Close menu and blur cog button
-    await mainPage.keyboard.press('Escape')
-    await beat(mainPage, 200)
-    await mainPage.getByTestId('menu-btn').evaluate((el) => (el as HTMLElement).blur())
+    await enableAdvancedMode(mainPage)
     await beat(mainPage)
     await snap(mainPage, 'client-advanced-mode')
   })
 
   test('scene 19 — client config with decoded values', async ({ mainPage }) => {
-    // Disable advanced mode
-    await mainPage.getByTestId('menu-btn').click()
-    const advCheckbox = mainPage.getByTestId('advanced-mode-checkbox')
-    const advInput = advCheckbox.locator('input[type="checkbox"]')
-    if (await advInput.isChecked()) {
-      await advCheckbox.click()
-      await mainPage.waitForTimeout(200)
-    }
-    await mainPage.keyboard.press('Escape')
-    await mainPage.waitForTimeout(200)
+    await disableAdvancedMode(mainPage)
 
     // Load client config
     await loadClientConfig(mainPage, CLIENT_CONFIG)
@@ -606,21 +618,41 @@ test.describe.serial('Act III — Going Live', () => {
     await beat(mainPage, 300)
   })
 
-  test('scene 20 — read configuration mode', async ({ mainPage }) => {
-    await mainPage.getByTestId('read-btn').click()
-    await expect(async () => {
-      const val = await cell(mainPage, 0, 'value')
-      expect(val).not.toBe('0')
-    }).toPass({ timeout: 5000 })
-    await beat(mainPage)
+  test('scene 20 — read groups, two of them failing', async ({ mainPage }) => {
+    await groupFromMapping(mainPage)
+    await addReadGroup(mainPage, { address: 100, length: 10, name: 'Meter' })
+    await addReadGroup(mainPage, { address: 200, length: 4, name: 'Battery', byteOrder: 'CDAB' })
+    await setFaults(mainPage, [
+      {
+        registerType: 'holding_registers',
+        addressRange: [100, 109],
+        action: { kind: 'exception', code: 2 }
+      },
+      {
+        registerType: 'holding_registers',
+        addressRange: [200, 203],
+        action: { kind: 'no_response' }
+      }
+    ])
 
-    // Blur read button before screenshot
-    await mainPage.getByTestId('read-btn').evaluate((el) => (el as HTMLElement).blur())
-    await beat(mainPage, 200)
-    await snap(mainPage, 'client-read-config')
+    await mainPage.getByTestId('read-btn').click()
+    for (const [index, outcome] of ['ok', 'exception', 'timeout'].entries()) {
+      await expect(mainPage.getByTestId(`group-row-${index}`)).toHaveAttribute(
+        'data-outcome',
+        outcome,
+        { timeout: 15_000 }
+      )
+    }
+    await beat(mainPage)
+    await snap(mainPage, 'client-read-groups')
+
+    await setFaults(mainPage, [])
+    await mainPage.getByTestId('group-delete-2').click()
+    await mainPage.getByTestId('group-delete-1').click()
+    await expect(mainPage.getByTestId('group-row-1')).toHaveCount(0)
   })
 
-  test('scene 20b — live read configuration (values changing)', async ({ mainPage }) => {
+  test('scene 20b — live read groups (values changing)', async ({ mainPage }) => {
     // Start polling so values update continuously
     await mainPage.getByTestId('poll-btn').click()
     await beat(mainPage, 1500)
@@ -628,9 +660,9 @@ test.describe.serial('Act III — Going Live', () => {
     const frames: Buffer[] = []
     for (let i = 0; i < 5; i++) {
       await beat(mainPage, 1500)
-      frames.push(await snap(mainPage, `client-read-config-frame-${i + 1}`))
+      frames.push(await snap(mainPage, `client-read-groups-frame-${i + 1}`))
     }
-    framesToGif(frames, 1500, resolve(SHOTS, 'client-read-config-live.gif'))
+    framesToGif(frames, 1500, resolve(SHOTS, 'client-read-groups-live.gif'))
 
     // Stop polling
     await mainPage.getByTestId('poll-btn').click()
@@ -647,7 +679,7 @@ test.describe.serial('Act III — Going Live', () => {
     await mainPage.keyboard.press('Escape')
     await beat(mainPage, 300)
 
-    await snap(mainPage, 'client-bitmap') // <---- RAW OFF
+    await snap(mainPage, 'client-bitmap')
 
     // ── Bit indicator screenshots (value 21 = bits 0,2,4 ON) ──
 
@@ -721,22 +753,16 @@ test.describe.serial('Act III — Going Live', () => {
 
     await mainPage.getByTestId('read-btn').click()
     await beat(mainPage, 500)
-
-    // Restore RAW button state to false (because write register sets it to true)
-    await disableClientRawMode(mainPage)
   })
 
   test('scene 22 — input registers', async ({ mainPage }) => {
     await selectRegisterType(mainPage, 'Input Registers')
-    await mainPage.getByTestId('read-btn').click()
-    await expect(async () => {
-      const val = await cell(mainPage, 0, 'value')
-      expect(val).not.toBe('0')
-    }).toPass({ timeout: 5000 })
+    await groupFromMapping(mainPage)
+    await readGroups(mainPage)
     await beat(mainPage)
     await mainPage.getByTestId('read-btn').evaluate((el) => (el as HTMLElement).blur())
     await beat(mainPage, 200)
-    await snap(mainPage, 'client-input-registers') /// <----- RAW ON
+    await snap(mainPage, 'client-input-registers')
   })
 
   test('scene 23 — reading coils', async ({ mainPage }) => {
@@ -774,46 +800,34 @@ test.describe.serial('Act IV — Interaction', () => {
     await readRegisters(mainPage, '0', '8')
     await beat(mainPage, 300)
 
-    // Open write modal for Night Mode (addr 3)
-    await mainPage.getByTestId('write-action-3').click()
-    await expect(mainPage.getByTestId('write-coil-3-select-btn')).toBeVisible()
-
-    // Toggle coil ON
-    await mainPage.getByTestId('write-coil-3-select-btn').click()
+    // Ask to switch Night Mode (addr 3) on
+    await mainPage.getByTestId('coil-on-3').click()
+    await expect(mainPage.getByTestId('coil-confirm-btn')).toBeVisible()
     await beat(mainPage, 300)
+    await paperOf(mainPage, 'coil-confirm-btn').screenshot({
+      path: resolve(SHOTS, 'client-write-coil.png')
+    })
+    await mainPage.getByTestId('coil-cancel-btn').click()
+    await expect(mainPage.getByTestId('coil-cancel-btn')).toHaveCount(0)
 
-    // Screenshot the OPEN write modal
-    const writeModal = paperOf(mainPage, 'write-coil-3-select-btn')
-    await writeModal.screenshot({ path: resolve(SHOTS, 'client-write-coil.png') })
-
-    // Submit write and close
-    await mainPage.getByTestId('write-fc5-btn').click()
-    await mainPage.getByTestId('write-submit-btn').click()
-    await mainPage.keyboard.press('Escape')
-    await expect(mainPage.getByTestId('write-coil-3-select-btn')).not.toBeVisible()
-    await beat(mainPage, 300)
-
-    // Re-read to confirm
-    await readRegisters(mainPage, '0', '8')
-    await beat(mainPage)
+    await writeCoil(mainPage, 3, true)
     await expectCell(mainPage, 3, 'bit', 'TRUE')
 
     // ── FC15 multi-coil write ──
-    await mainPage.getByTestId('write-action-3').click()
-    await expect(mainPage.getByTestId('write-coil-3-select-btn')).toBeVisible()
-    await mainPage.getByTestId('write-fc15-btn').click()
-    await beat(mainPage, 300)
+    await mainPage.getByTestId('group-header-write-multiple-0').click()
+    await expect(mainPage.getByTestId('write-coils-submit-btn')).toBeVisible()
 
     // Toggle some coils in the grid for visual effect
-    await mainPage.getByTestId('write-coil-3-select-btn').click()
-    await mainPage.getByTestId('write-coil-5-select-btn').click()
-    await mainPage.getByTestId('write-coil-7-select-btn').click()
+    for (const address of [3, 5, 7]) {
+      await mainPage.getByTestId(`write-coils-cell-${address}`).click()
+    }
     await beat(mainPage, 300)
 
-    const writeModalFc15 = paperOf(mainPage, 'write-coil-3-select-btn')
-    await writeModalFc15.screenshot({ path: resolve(SHOTS, 'client-write-coil-fc15.png') })
+    await paperOf(mainPage, 'write-coils-submit-btn').screenshot({
+      path: resolve(SHOTS, 'client-write-coil-fc15.png')
+    })
 
-    await mainPage.keyboard.press('Escape')
+    await mainPage.getByTestId('write-coils-cancel-btn').click()
     await beat(mainPage, 300)
   })
 
@@ -823,44 +837,25 @@ test.describe.serial('Act IV — Interaction', () => {
     await readRegisters(mainPage, '0', '2')
     await beat(mainPage, 300)
 
-    // Open write modal for DC Voltage (addr 0)
-    await mainPage.getByTestId('write-action-0').click()
-    await expect(mainPage.getByTestId('write-value-input')).toBeVisible()
-
-    // Fill value
-    const valueInput = mainPage.getByTestId('write-value-input').locator('input')
-    await valueInput.fill('400')
+    // Open the write dialog of DC Voltage (addr 0)
+    await openWriteRegister(mainPage, 0)
+    await mainPage.getByTestId('write-value-input').locator('input').fill('400')
     await beat(mainPage, 300)
 
-    // Screenshot the OPEN write modal (use page clip with padding to avoid label clipping)
-    const writeModal = paperOf(mainPage, 'write-value-input')
-    const box = await writeModal.boundingBox()
-    if (box) {
-      const pad = 12
-      await mainPage.screenshot({
-        path: resolve(SHOTS, 'client-write-register.png'),
-        clip: { x: box.x, y: Math.max(0, box.y - pad), width: box.width, height: box.height + pad }
-      })
-    }
+    await paperOf(mainPage, 'write-value-input').screenshot({
+      path: resolve(SHOTS, 'client-write-register.png')
+    })
 
-    // Submit FC6 and close
+    // The rows over the write are read again by themselves
     await mainPage.getByTestId('write-fc6-btn').click()
-    await mainPage.keyboard.press('Escape')
-    await expect(mainPage.getByTestId('write-value-input')).not.toBeVisible({ timeout: 5000 })
-    await beat(mainPage, 300)
-
-    // Re-read to verify
-    await readRegisters(mainPage, '0', '2')
-    await beat(mainPage)
+    await expect(mainPage.getByTestId('write-value-input')).toHaveCount(0)
     await expectCell(mainPage, 0, 'hex', '0190')
-
-    // Restore RAW button state to false (because write register sets it to true)
-    await disableClientRawMode(mainPage)
   })
 
   test('scene 27 — live polling', async ({ mainPage }) => {
     await clearData(mainPage)
     await loadClientConfig(mainPage, CLIENT_CONFIG)
+    await groupFromMapping(mainPage)
     await beat(mainPage, 500)
 
     const initialPower = await cell(mainPage, 2, 'value')
@@ -885,7 +880,6 @@ test.describe.serial('Act IV — Interaction', () => {
   })
 
   test('scene 28 — transaction log', async ({ mainPage }) => {
-    // Switch to raw data view (not read configuration)
     await readRegisters(mainPage, '0', '23')
     await beat(mainPage, 500)
 
@@ -926,6 +920,11 @@ test.describe.serial('Act IV — Interaction', () => {
 
     await mainPage.getByTestId('scan-registers-close-btn').click()
     await beat(mainPage, 300)
+
+    // What it found stays, above the read groups, until it is cleared.
+    await snap(mainPage, 'client-scan-group')
+    await mainPage.getByTestId('scan-group-header').getByTestId('scan-group-clear-btn').click()
+    await expect(mainPage.getByTestId('scan-group-header')).toHaveCount(0)
   })
 
   test('scene 29b — scanning for unit IDs', async ({ mainPage }) => {

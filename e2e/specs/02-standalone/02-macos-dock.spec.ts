@@ -7,7 +7,12 @@ import {
 } from '@playwright/test'
 import net from 'net'
 import { launchElectron, launchOptions, ownProfileDir, evaluateMain } from '../../fixtures/launch'
-import { connectClient, navigateToClient, navigateToServer } from '../../fixtures/helpers'
+import {
+  addReadGroup,
+  connectClient,
+  navigateToClient,
+  navigateToServer
+} from '../../fixtures/helpers'
 
 /**
  * What the app does on macos once its last window is gone.
@@ -127,6 +132,7 @@ test.describe.serial('macOS dock — the app outlives its windows', () => {
 
   test('the client polls the device', async () => {
     await navigateToClient(page)
+    await addReadGroup(page, { address: 0, length: 10 })
     await connectClient(page, '127.0.0.1', String(devicePort), '1')
     await page.getByTestId('poll-btn').click()
     await expect.poll(() => requestsSeen, { timeout: 10000 }).toBeGreaterThan(1)

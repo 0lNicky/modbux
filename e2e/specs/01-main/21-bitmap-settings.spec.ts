@@ -5,7 +5,10 @@ import {
   addRegister,
   selectRegisterType,
   loadClientConfig,
-  loadDummyData
+  loadDummyData,
+  cellLocator,
+  groupFromMapping,
+  rowLocator
 } from '../../fixtures/helpers'
 import { resolve } from 'path'
 import { tmpdir } from 'os'
@@ -25,23 +28,9 @@ test.describe.serial('Bitmap settings — color, invert & config persistence', (
     await loadClientConfig(mainPage, BITMAP_CONFIG)
   })
 
-  test('enable readConfiguration — bitmap row visible', async ({ mainPage }) => {
-    const row = mainPage.locator('.MuiDataGrid-row[data-id="0"]')
-    await expect(row).toBeVisible()
-  })
-
-  // With readConfiguration on, the register list comes from the loaded config,
-  // so the manual address/length inputs are disabled. Asserted explicitly
-  // because it also bites across specs: the app fixture is worker-scoped, so a
-  // spec that leaves readConfiguration enabled silently breaks any later spec
-  // that fills these fields (see the cleanup test at the end).
-  test('readConfiguration disables the manual address and length inputs', async ({ mainPage }) => {
-    await expect(mainPage.getByTestId('reg-address-input').locator('input')).toBeDisabled()
-    await expect(mainPage.getByTestId('reg-length-input').locator('input')).toBeDisabled()
-  })
-
-  test('load dummy data so bits have values', async ({ mainPage }) => {
-    await loadDummyData(mainPage, '0', '1')
+  test('group from the mapping: the bitmap row is visible', async ({ mainPage }) => {
+    await groupFromMapping(mainPage)
+    await expect(rowLocator(mainPage, 0)).toBeVisible()
   })
 
   test('expand bitmap row — detail panel visible', async ({ mainPage }) => {
@@ -174,8 +163,7 @@ test.describe.serial('Bitmap settings — color, invert & config persistence', (
   // 1044 against a scroller ending at 911.
   test('an expanded bitmap row is as tall as the panel inside it', async ({ mainPage }) => {
     // The scroller only has a scroll model to be wrong about once the rows
-    // outgrow it, so this one reads more than the configured register. The
-    // mapping keeps the bitmap type with read configuration off.
+    // outgrow it, so this one shows more than the configured register.
     const expandButton = mainPage.getByTestId('bitmap-expand-0')
     if (await mainPage.getByTestId('bit-indicator-0').isVisible()) {
       await expandButton.click()
@@ -183,7 +171,7 @@ test.describe.serial('Bitmap settings — color, invert & config persistence', (
     }
     await loadDummyData(mainPage, '0', '60')
 
-    const outer = mainPage.locator('div[data-id="0"]').first()
+    const outer = mainPage.locator('.register-grid div[data-id$=":0"]').first()
     // Scoped to the register grid: the transaction log is a second DataGrid,
     // and an unscoped locator is a strict-mode failure whenever it is open.
     const scroller = mainPage.locator('.register-grid .MuiDataGrid-virtualScroller')
@@ -207,7 +195,7 @@ test.describe.serial('Bitmap settings — color, invert & config persistence', (
     // editable and nothing collapses the row on the way out. The panel goes,
     // and the height reserved for it has to go too or a gap is left with no
     // control to close it.
-    const typeCell = mainPage.locator('.MuiDataGrid-row[data-id="0"] [data-field="dataType"]')
+    const typeCell = cellLocator(mainPage, 0, 'dataType')
     await typeCell.dblclick()
     await mainPage.getByRole('option', { name: 'UINT16', exact: true }).click()
     await mainPage.keyboard.press('Enter')
@@ -318,17 +306,5 @@ test.describe.serial('Server bitmap — expand, bit toggle & comment', () => {
 
     // Detail panel should no longer be visible
     await expect(mainPage.getByTestId('server-bitmap-detail-100')).not.toBeVisible()
-  })
-
-  // ─── Cleanup ────────────────────────────────────────────────────
-
-  // Turning readConfiguration back off restores the manual inputs — and keeps
-  // the state clean for the rest of the run. Without this, later specs that
-  // fill the address field (e.g. 23-server-rtu) fail on a disabled input.
-  test('cleanup: disabling readConfiguration re-enables the inputs', async ({ mainPage }) => {
-    await navigateToClient(mainPage)
-
-    await expect(mainPage.getByTestId('reg-address-input').locator('input')).toBeEnabled()
-    await expect(mainPage.getByTestId('reg-length-input').locator('input')).toBeEnabled()
   })
 })

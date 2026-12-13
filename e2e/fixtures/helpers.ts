@@ -390,6 +390,49 @@ export async function readRegisters(
   await expect(p.getByTestId('group-header-0')).not.toHaveAttribute('data-outcome', 'unread')
 }
 
+/** With an empty mapping, Group from mapping has nothing to offer */
+export async function expectNothingToGroup(p: Page): Promise<void> {
+  await p.getByTestId('group-auto-btn').click()
+  await expect(p.getByTestId('group-auto-replace-btn')).toBeDisabled()
+  await expect(p.getByTestId('group-auto-append-btn')).toBeDisabled()
+  await p.getByTestId('group-auto-cancel-btn').click()
+  await expect(p.getByTestId('group-auto-cancel-btn')).toHaveCount(0)
+}
+
+/** Make the groups of the type on screen from its mapping, in place of the ones there are */
+export async function groupFromMapping(p: Page): Promise<void> {
+  await p.getByTestId('group-auto-btn').click()
+  await p.getByTestId('group-auto-replace-btn').click()
+  await expect(p.getByTestId('group-auto-replace-btn')).toHaveCount(0)
+  await expect(groupRows(p)).not.toHaveCount(0)
+}
+
+/** The place in the list of the first group of the type on screen that holds an address */
+export async function groupIndexOf(p: Page, address: number): Promise<number> {
+  const index = await p.evaluate((wanted) => {
+    const { state } = JSON.parse(localStorage.getItem('client.zustand') ?? '{}')
+    const groups: { address: number; length: number }[] =
+      state.readGroups[state.registerConfig.type]
+    return groups.findIndex((g) => wanted >= g.address && wanted < g.address + g.length)
+  }, address)
+  if (index < 0) throw new Error(`no read group on screen holds address ${address}`)
+  return index
+}
+
+/**
+ * Press Read and wait until every group of the type on screen is answered.
+ *
+ * A group keeps its last outcome until the next one, so groups that were all
+ * read before pass at once.
+ */
+export async function readGroups(p: Page): Promise<void> {
+  const count = await groupRows(p).count()
+  await p.getByTestId('read-btn').click()
+  await expect(p.locator('[data-testid^="group-row-"][data-outcome="ok"]')).toHaveCount(count, {
+    timeout: 15_000
+  })
+}
+
 /** The `groupIndex` of the rows a register scan found, which are in no read group. */
 export const SCAN_ROWS = -1
 
@@ -725,6 +768,13 @@ export const enableAdvancedMode = (p: Page): Promise<void> => setAdvancedMode(p,
 
 /** Convenience alias for setAdvancedMode(p, false) */
 export const disableAdvancedMode = (p: Page): Promise<void> => setAdvancedMode(p, false)
+
+/** Leave the rows with a data type or, for a bit, a comment, or bring every row back */
+export async function setMappedPointsOnly(p: Page, enabled: boolean): Promise<void> {
+  await openViewMenu(p)
+  await setViewOption(p, 'view-mapped-only', enabled)
+  await closeViewMenu(p)
+}
 
 /** Switch raw values on or off in the View menu, with a register type on screen */
 export async function setClientRawMode(p: Page, enabled: boolean): Promise<void> {

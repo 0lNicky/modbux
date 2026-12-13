@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import type { Page } from '@playwright/test'
 import { test, expect, resetApp } from '../../fixtures/electron-app'
 import {
   navigateToClient,
@@ -6,7 +7,6 @@ import {
   disconnectClient,
   readRegisters,
   cell,
-  scrollCell,
   selectRegisterType,
   enableAdvancedMode,
   disableAdvancedMode,
@@ -14,7 +14,13 @@ import {
   loadServerConfig,
   loadDummyData,
   expectCell,
-  scrollToRow
+  groupFromMapping,
+  groupIndexOf,
+  groupRows,
+  readGroups,
+  rowLocator,
+  scrollToRow,
+  setMappedPointsOnly
 } from '../../fixtures/helpers'
 import { resolve } from 'path'
 import { readFileSync } from 'fs'
@@ -116,6 +122,10 @@ const GROUPS = buildGroups(holdingRegisters)
 
 // ─── Helpers ──────────────────────────────────────────────────────
 
+/** The text of a cell, in whichever group holds the address */
+const cellInGroups = async (p: Page, address: number, field: string): Promise<string> =>
+  cell(p, address, field, await groupIndexOf(p, address))
+
 /** Configure a register row: dataType, scalingFactor, comment, interpolation */
 async function configureRegister(p: any, rowId: number, reg: ClientRegister): Promise<void> {
   const label = `${reg.dataType.toUpperCase()} @ ${rowId}${reg.comment ? ` (${reg.comment})` : ''}`
@@ -124,7 +134,7 @@ async function configureRegister(p: any, rowId: number, reg: ClientRegister): Pr
     // The grid virtualises, and at 1024 by 768 a group of 31 rows reaches
     // past what it draws: row 40736 was never in the DOM.
     await scrollToRow(p, rowId)
-    const row = p.locator(`.MuiDataGrid-row[data-id="${rowId}"]`)
+    const row = rowLocator(p, rowId)
 
     // Data type (dropdown select)
     const displayType = reg.dataType.toUpperCase()
@@ -196,7 +206,7 @@ test.describe.serial('Huawei Smart Logger — JSON server + manual client config
     await loadServerConfig(mainPage, SERVER_CONFIG)
   })
 
-  // ─── Client: dummy data + full manual register configuration ───
+  // ─── Client: full manual register configuration ────────────────
 
   test('navigate to client', async ({ mainPage }) => {
     await navigateToClient(mainPage)
@@ -221,61 +231,59 @@ test.describe.serial('Huawei Smart Logger — JSON server + manual client config
     })
   }
 
-  // ─── Verify manual config ──────────────────────────────────────
+  // ─── The groups of the manual config ───────────────────────────
 
-  test(`read config button is enabled (${TOTAL_REGISTERS} registers configured)`, async ({
-    mainPage
-  }) => {
-    await expect(mainPage.getByTestId('reg-read-config-btn')).toBeEnabled()
+  test(`the mapping groups all ${TOTAL_REGISTERS} registers configured`, async ({ mainPage }) => {
+    await groupFromMapping(mainPage)
+    await setMappedPointsOnly(mainPage, true)
+
+    // The grid virtualises, so the rows in the DOM are what the window is tall
+    // enough for: 29 here, 19 on the macOS and Windows runners. aria-rowcount
+    // counts every row, the header of each group and the one of the columns.
+    const groups = await groupRows(mainPage).count()
+    await expect(mainPage.locator('.register-grid [role="grid"]').first()).toHaveAttribute(
+      'aria-rowcount',
+      String(TOTAL_REGISTERS + groups + 1)
+    )
   })
 
-  // ─── Connect and readConfiguration ─────────────────────────────
+  // ─── Connect and read ──────────────────────────────────────────
 
   test('connect to server', async ({ mainPage }) => {
     await connectClient(mainPage, '127.0.0.1', '502', '0')
   })
 
-  test('readConfiguration reads all manually configured registers', async ({ mainPage }) => {
-    // Connecting a fresh app empties the dummy rows, so the rows below come
-    // from readConfiguration.
+  test('Read asks for every group of the manual config', async ({ mainPage }) => {
+    // Nothing was read before this, so the values below are of this read.
     await expect(mainPage.getByTestId('clear-data-btn')).toBeDisabled()
-
-    await mainPage.getByTestId('read-btn').click()
-    await mainPage.waitForTimeout(5000)
-
-    // The grid virtualises, so the rows in the DOM are what the window is tall
-    // enough for: 29 here, 19 on the macOS and Windows runners. aria-rowcount
-    // counts every row, and the header.
-    await expect(mainPage.locator('.MuiDataGrid-root [role="grid"]').first()).toHaveAttribute(
-      'aria-rowcount',
-      String(TOTAL_REGISTERS + 1)
-    )
+    await readGroups(mainPage)
   })
 
-  test('readConfig validates comments survived', async ({ mainPage }) => {
+  test('the comments survived', async ({ mainPage }) => {
     // Spot-check comments from different groups (scroll to off-screen rows)
-    expect(await scrollCell(mainPage, 40011, 'comment')).toBe('Year')
-    expect(await scrollCell(mainPage, 40429, 'comment')).toContain('Power Factor')
-    expect(await scrollCell(mainPage, 40700, 'comment')).toBe('DI status')
-    expect(await scrollCell(mainPage, 50000, 'comment')).toBe('Alarm Info 1')
+    expect(await cellInGroups(mainPage, 40011, 'comment')).toBe('Year')
+    expect(await cellInGroups(mainPage, 40429, 'comment')).toContain('Power Factor')
+    expect(await cellInGroups(mainPage, 40700, 'comment')).toBe('DI status')
+    expect(await cellInGroups(mainPage, 50000, 'comment')).toBe('Alarm Info 1')
   })
 
-  test('readConfig validates scaling factors survived', async ({ mainPage }) => {
-    expect(await scrollCell(mainPage, 40428, 'scalingFactor')).toBe('0.1')
-    expect(await scrollCell(mainPage, 40429, 'scalingFactor')).toBe('0.001')
-    expect(await scrollCell(mainPage, 40685, 'scalingFactor')).toBe('0.01')
-    expect(await scrollCell(mainPage, 41934, 'scalingFactor')).toBe('0.001')
+  test('the scaling factors survived', async ({ mainPage }) => {
+    expect(await cellInGroups(mainPage, 40428, 'scalingFactor')).toBe('0.1')
+    expect(await cellInGroups(mainPage, 40429, 'scalingFactor')).toBe('0.001')
+    expect(await cellInGroups(mainPage, 40685, 'scalingFactor')).toBe('0.01')
+    expect(await cellInGroups(mainPage, 41934, 'scalingFactor')).toBe('0.001')
   })
 
-  test('readConfig validates hex values are present', async ({ mainPage }) => {
-    expect((await scrollCell(mainPage, 40000, 'hex')).length).toBeGreaterThan(0)
-    expect((await scrollCell(mainPage, 40700, 'hex')).length).toBeGreaterThan(0)
-    expect((await scrollCell(mainPage, 65534, 'hex')).length).toBeGreaterThan(0)
+  test('hex values are present', async ({ mainPage }) => {
+    expect((await cellInGroups(mainPage, 40000, 'hex')).length).toBeGreaterThan(0)
+    expect((await cellInGroups(mainPage, 40700, 'hex')).length).toBeGreaterThan(0)
+    expect((await cellInGroups(mainPage, 65534, 'hex')).length).toBeGreaterThan(0)
   })
 
   // ─── Range reads with value verification ───────────────────────
 
   test('enable advanced mode for value verification', async ({ mainPage }) => {
+    await setMappedPointsOnly(mainPage, false)
     await enableAdvancedMode(mainPage)
   })
 
@@ -360,7 +368,7 @@ test.describe.serial('Huawei Smart Logger — JSON server + manual client config
     const content = await fs.readFile(savePath, 'utf-8')
     const saved = JSON.parse(content)
 
-    expect(saved.version).toBe(3)
+    expect(saved.version).toBe(4)
     expect(saved.registerMapping).toBeDefined()
 
     const hr = saved.registerMapping.holding_registers

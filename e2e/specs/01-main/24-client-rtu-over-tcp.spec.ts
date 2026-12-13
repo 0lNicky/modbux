@@ -9,7 +9,8 @@ import {
   readRegisters,
   selectRegisterType,
   selectUnitId,
-  expectCell
+  expectCell,
+  enableAdvancedMode
 } from '../../fixtures/helpers'
 import { resolve } from 'path'
 import { spawn, type ChildProcess } from 'child_process'
@@ -109,9 +110,9 @@ test.describe.serial('Client RTU over TCP — round-trip via socat gateway', () 
     await navigateToClient(mainPage)
 
     // Ensure a TCP baseline (state persists across specs in the same worker),
-    // then enable RTU over TCP + advanced mode from the ⚙ options menu. Both
-    // must be set while disconnected — the RTU-over-TCP toggle is disabled once
-    // connected. `.check()` is idempotent, so prior state can't flip it off.
+    // then enable RTU over TCP from the ⚙ options menu. It must be set while
+    // disconnected: the toggle is disabled once connected. `.check()` is
+    // idempotent, so prior state can't flip it off.
     await mainPage.getByTestId('protocol-tcp-btn').click()
     await expect(mainPage.getByTestId('tcp-host-input')).toBeVisible()
 
@@ -119,8 +120,8 @@ test.describe.serial('Client RTU over TCP — round-trip via socat gateway', () 
 
     await mainPage.getByTestId('menu-btn').click()
     await mainPage.getByTestId('rtu-over-tcp-checkbox').locator('input').check()
-    await mainPage.getByTestId('advanced-mode-checkbox').locator('input').check()
     await mainPage.keyboard.press('Escape')
+    await enableAdvancedMode(mainPage)
   })
 
   test('connect to the gateway over TCP', async ({ mainPage }) => {

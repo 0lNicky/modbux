@@ -8,7 +8,9 @@ import {
   connectClient,
   disconnectClient,
   navigateToClient,
+  closeViewMenu,
   enableAdvancedMode,
+  openViewMenu,
   cleanServerState,
   selectUnitId,
   getServer2Port,
@@ -75,18 +77,18 @@ test.describe.serial('Client-Server Integration', () => {
 
   test('advanced mode checkboxes hidden on Coils', async ({ mainPage }) => {
     await selectRegisterType(mainPage, 'Coils')
-    await mainPage.getByTestId('menu-btn').click()
-    await expect(mainPage.getByTestId('advanced-mode-checkbox')).not.toBeVisible()
-    await expect(mainPage.getByTestId('show-64bit-checkbox')).not.toBeVisible()
-    await mainPage.keyboard.press('Escape')
+    await openViewMenu(mainPage)
+    await expect(mainPage.getByTestId('view-advanced-mode')).toHaveCount(0)
+    await expect(mainPage.getByTestId('view-64bit')).toHaveCount(0)
+    await closeViewMenu(mainPage)
   })
 
   test('advanced mode checkboxes hidden on Discrete Inputs', async ({ mainPage }) => {
     await selectRegisterType(mainPage, 'Discrete Inputs')
-    await mainPage.getByTestId('menu-btn').click()
-    await expect(mainPage.getByTestId('advanced-mode-checkbox')).not.toBeVisible()
-    await expect(mainPage.getByTestId('show-64bit-checkbox')).not.toBeVisible()
-    await mainPage.keyboard.press('Escape')
+    await openViewMenu(mainPage)
+    await expect(mainPage.getByTestId('view-advanced-mode')).toHaveCount(0)
+    await expect(mainPage.getByTestId('view-64bit')).toHaveCount(0)
+    await closeViewMenu(mainPage)
   })
 
   // ─── Server 1, Unit 0 reads ────────────────────────────────────────
@@ -238,7 +240,7 @@ test.describe.serial('Client-Server Integration', () => {
     })
 
     test('verify FLOAT at input address 1 ≈ 9.81', async ({ mainPage }) => {
-      await expectCell(mainPage, 1, 'hex', '411C')
+      await expectCell(mainPage, 1, 'hex', '411C F5C3')
       await expectCellContains(mainPage, 1, 'word_float', '9.81')
     })
 

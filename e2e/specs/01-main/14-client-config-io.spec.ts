@@ -1,11 +1,20 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import type { Page } from '@playwright/test'
 import { test, expect, resetApp } from '../../fixtures/electron-app'
 import {
   navigateToClient,
   selectRegisterType,
   expectCellContains,
   expectCell,
-  clearClientConfig
+  clearClientConfig,
+  closeViewMenu,
+  expectNothingToGroup,
+  groupFromMapping,
+  groupRows,
+  loadClientConfig,
+  openViewMenu,
+  rowLocator,
+  setMappedPointsOnly
 } from '../../fixtures/helpers'
 import { resolve } from 'path'
 import { tmpdir } from 'os'
@@ -16,6 +25,13 @@ const CONFIG_FILES = {
   clientBasic: resolve(CONFIG_DIR, 'client-basic.json'),
   clientBasicLE: resolve(CONFIG_DIR, 'client-basic-le.json'),
   clientComprehensive: resolve(CONFIG_DIR, 'client-server1-unit0.json')
+}
+
+/** The byte order a new group starts in, as the View menu shows it. */
+const expectDefaultByteOrder = async (p: Page, order: string): Promise<void> => {
+  await openViewMenu(p)
+  await expect(p.getByTestId('view-default-byte-order-select')).toContainText(order)
+  await closeViewMenu(p)
 }
 
 test.beforeAll(async ({ electronApp, mainPage }) => {
@@ -41,16 +57,15 @@ test.describe.serial('Client config I/O — view, save, clear, load', () => {
     await expect(nameInput).toHaveValue('Test Client')
   })
 
-  test('enable readConfiguration — populates grid with configured registers', async ({
-    mainPage
-  }) => {
+  test('group from the mapping: the grid has the configured registers', async ({ mainPage }) => {
     await selectRegisterType(mainPage, 'Holding Registers')
+    await groupFromMapping(mainPage)
+    await setMappedPointsOnly(mainPage, true)
 
-    // Grid should show rows for configured addresses (0 and 1 from client-basic.json)
-    const row0 = mainPage.locator('.MuiDataGrid-row[data-id="0"]')
-    await expect(row0).toBeVisible()
-    const row1 = mainPage.locator('.MuiDataGrid-row[data-id="1"]')
-    await expect(row1).toBeVisible()
+    // Addresses 0 and 1 of client-basic.json
+    await expect(mainPage.locator('.register-grid .MuiDataGrid-row')).toHaveCount(2)
+    await expect(rowLocator(mainPage, 0)).toBeVisible()
+    await expect(rowLocator(mainPage, 1)).toBeVisible()
 
     // Check data types in the grid
     await expectCellContains(mainPage, 0, 'dataType', 'int16', { ignoreCase: true })
@@ -67,11 +82,12 @@ test.describe.serial('Client config I/O — view, save, clear, load', () => {
     await expectCell(mainPage, 1, 'comment', 'temperature scaled')
   })
 
-  test('switch to input registers — grid repopulates with config', async ({ mainPage }) => {
+  test('input registers are grouped from a mapping of their own', async ({ mainPage }) => {
     await selectRegisterType(mainPage, 'Input Registers')
+    await expect(groupRows(mainPage)).toHaveCount(0)
+    await groupFromMapping(mainPage)
 
-    const row0 = mainPage.locator('.MuiDataGrid-row[data-id="0"]')
-    await expect(row0).toBeVisible()
+    await expect(rowLocator(mainPage, 0)).toBeVisible()
 
     await expectCellContains(mainPage, 0, 'dataType', 'int16', { ignoreCase: true })
     await expectCell(mainPage, 0, 'comment', 'sensor value')
@@ -98,7 +114,7 @@ test.describe.serial('Client config I/O — view, save, clear, load', () => {
     const content = await fs.readFile(savePath, 'utf-8')
     const config = JSON.parse(content)
 
-    expect(config.version).toBe(3)
+    expect(config.version).toBe(4)
     expect(config.name).toBe('Test Client')
     expect(config.littleEndian).toBe(false)
     expect(config.registerMapping).toBeDefined()
@@ -106,6 +122,13 @@ test.describe.serial('Client config I/O — view, save, clear, load', () => {
     expect(Object.keys(config.registerMapping.holding_registers)).toHaveLength(2)
     expect(config.registerMapping.input_registers).toBeDefined()
     expect(Object.keys(config.registerMapping.input_registers)).toHaveLength(1)
+
+    expect(config.readGroups).toMatchObject({
+      coils: [],
+      discrete_inputs: [],
+      holding_registers: [{ address: 0, length: 2, byteOrder: 'ABCD' }],
+      input_registers: [{ address: 0, length: 1, byteOrder: 'ABCD' }]
+    })
 
     // Verify scaling factor round-tripped
     expect(config.registerMapping.holding_registers['1'].scalingFactor).toBe(0.1)
@@ -116,9 +139,8 @@ test.describe.serial('Client config I/O — view, save, clear, load', () => {
   test('clear client config — verify mappings removed', async ({ mainPage }) => {
     await clearClientConfig(mainPage)
 
-    // After clearing, read-config toggle should be disabled (no mappings)
-    const readConfigBtn = mainPage.getByTestId('reg-read-config-btn')
-    await expect(readConfigBtn).toBeDisabled()
+    // With no mapping there is nothing to make a group from
+    await expectNothingToGroup(mainPage)
 
     // Config name should also be cleared
     const nameInput = mainPage.getByTestId('client-config-name-input').locator('input')
@@ -143,13 +165,14 @@ test.describe.serial('Client config I/O — view, save, clear, load', () => {
     await expect(nameInput).toHaveValue('Server 1 Unit 0')
   })
 
-  test('verify comprehensive config — readConfiguration shows all data types in grid', async ({
+  test('verify comprehensive config: grouped, the grid shows all data types', async ({
     mainPage
   }) => {
     await selectRegisterType(mainPage, 'Holding Registers')
+    await groupFromMapping(mainPage)
 
     // client-server1-unit0.json has: int16@0, uint16@1, int32@2, uint32@4, float@6,
-    // int64@8, uint64@12, double@16, utf8@20, unix@25, datetime@27
+    // int64@8, uint64@12, double@16, utf8@20, unix@26, datetime@28
     const grid = mainPage.locator('.MuiDataGrid-root')
     await expect(grid).toContainText('INT16', { timeout: 3000 })
     await expect(grid).toContainText('UINT16')
@@ -166,26 +189,24 @@ test.describe.serial('Client config I/O — view, save, clear, load', () => {
 
   // ─── Endianness restore on config load ──────────────────────────────
 
-  test('verify endian toggle is Big Endian after loading BE config', async ({ mainPage }) => {
-    await expect(mainPage.getByTestId('endian-be-btn')).toHaveClass(/Mui-selected/)
-    await expect(mainPage.getByTestId('endian-le-btn')).not.toHaveClass(/Mui-selected/)
+  test('a BE file makes ABCD the default of a new group', async ({ mainPage }) => {
+    await expectDefaultByteOrder(mainPage, 'ABCD')
+    await expect(mainPage.getByTestId('group-row-0')).toContainText('ABCD')
   })
 
-  test('load LE config — endian toggle switches to Little Endian', async ({ mainPage }) => {
-    const fileInput = mainPage.getByTestId('load-config-file-input')
-    await fileInput.setInputFiles(CONFIG_FILES.clientBasicLE)
-    await mainPage.waitForTimeout(1000)
+  test('an LE file makes it CDAB, and the groups from its mapping read in it', async ({
+    mainPage
+  }) => {
+    await loadClientConfig(mainPage, CONFIG_FILES.clientBasicLE)
 
-    await expect(mainPage.getByTestId('endian-le-btn')).toHaveClass(/Mui-selected/)
-    await expect(mainPage.getByTestId('endian-be-btn')).not.toHaveClass(/Mui-selected/)
+    await expectDefaultByteOrder(mainPage, 'CDAB')
+    await groupFromMapping(mainPage)
+    await expect(mainPage.getByTestId('group-row-0')).toContainText('CDAB')
   })
 
-  test('load BE config — endian toggle switches back to Big Endian', async ({ mainPage }) => {
-    const fileInput = mainPage.getByTestId('load-config-file-input')
-    await fileInput.setInputFiles(CONFIG_FILES.clientBasic)
-    await mainPage.waitForTimeout(1000)
+  test('a BE file switches the default back to ABCD', async ({ mainPage }) => {
+    await loadClientConfig(mainPage, CONFIG_FILES.clientBasic)
 
-    await expect(mainPage.getByTestId('endian-be-btn')).toHaveClass(/Mui-selected/)
-    await expect(mainPage.getByTestId('endian-le-btn')).not.toHaveClass(/Mui-selected/)
+    await expectDefaultByteOrder(mainPage, 'ABCD')
   })
 })

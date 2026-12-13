@@ -14,6 +14,7 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import { resolve } from 'path'
 import {
   enableAdvancedMode,
+  groupFromMapping,
   loadClientConfig,
   scrollCell,
   expectCellContains
@@ -67,8 +68,8 @@ async function connectAndRead(): Promise<void> {
 
   await page.getByTestId('read-btn').click()
 
-  // Wait for a real value, not for rows: the grid keeps its rows from the
-  // config, so a row count says nothing about whether the read landed.
+  // Wait for a real value, not for rows: a group has its rows before a read,
+  // so a row count says nothing about whether the read landed.
   await expectCellContains(page, 2999, 'word_float', '.')
 }
 
@@ -131,6 +132,7 @@ test.describe.serial('Hardware — iEM3000 RTU reconnect after restart', () => {
     test.setTimeout(30_000)
 
     await loadClientConfig(page, CLIENT_CONFIG)
+    await groupFromMapping(page)
     await enableAdvancedMode(page)
     await connectAndRead()
     await verifyPhaseCurrents()

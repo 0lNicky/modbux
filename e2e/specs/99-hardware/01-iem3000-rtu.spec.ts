@@ -18,7 +18,10 @@ import {
   enableAdvancedMode,
   scrollCell,
   expectCellContains,
-  clearData
+  clearData,
+  groupFromMapping,
+  groupRows,
+  readGroups
 } from '../../fixtures/helpers'
 import { resolve } from 'path'
 import { findArduinoPort, selectComPort } from '../../fixtures/arduino-port'
@@ -26,9 +29,6 @@ import { findArduinoPort, selectComPort } from '../../fixtures/arduino-port'
 const CONFIG_DIR = resolve(__dirname, '../../fixtures/config-files')
 const CLIENT_CONFIG = resolve(CONFIG_DIR, 'client-iem3000.json')
 const CLIENT_CONFIG_ERROR = resolve(CONFIG_DIR, 'client-iem3000-error.json')
-
-/** Gap between enabling read-configuration and the read it must serve. */
-const READ_SETTLE_MS = 250
 
 test.beforeAll(async ({ electronApp, mainPage }) => {
   await resetApp(electronApp, mainPage)
@@ -61,6 +61,7 @@ test.describe.serial('Hardware — iEM3000 RTU (Arduino emulator)', () => {
 
   test('load iEM3000 client config', async ({ mainPage }) => {
     await loadClientConfig(mainPage, CLIENT_CONFIG)
+    await groupFromMapping(mainPage)
   })
 
   test('connect to Arduino', async ({ mainPage }) => {
@@ -77,20 +78,12 @@ test.describe.serial('Hardware — iEM3000 RTU (Arduino emulator)', () => {
     await enableAdvancedMode(mainPage)
   })
 
-  // ─── Read configuration registers ──────────────────────────────────
+  // ─── Read the configured registers ─────────────────────────────────
 
-  test('read all configured registers via read-config', async ({ mainPage }) => {
+  test('read all configured registers in the group of the mapping', async ({ mainPage }) => {
     test.setTimeout(30_000)
 
-    // The toggle reports Mui-selected before the app can serve a read, and a
-    // read fired inside that window is dropped. Measured: 10ms is too early,
-    // 100ms is enough.
-    await mainPage.waitForTimeout(READ_SETTLE_MS)
-
-    // Trigger read
-    await mainPage.getByTestId('read-btn').click()
-
-    // Wait for the read itself rather than a fixed guess at how long it takes.
+    await readGroups(mainPage)
     await expectCellContains(mainPage, 2999, 'word_float', '.')
   })
 
@@ -177,19 +170,23 @@ test.describe.serial('Hardware — iEM3000 RTU (Arduino emulator)', () => {
 
   test('load error config with out-of-range address 3109', async ({ mainPage }) => {
     await loadClientConfig(mainPage, CLIENT_CONFIG_ERROR)
+    await groupFromMapping(mainPage)
+
+    // 3109 is past the 100 registers a group from the mapping spans.
+    await expect(groupRows(mainPage)).toHaveCount(2)
   })
 
-  test('read with illegal address shows error for 3109', async ({ mainPage }) => {
+  test('the group of 3109 answers with an exception', async ({ mainPage }) => {
     test.setTimeout(30_000)
 
-    await mainPage.waitForTimeout(READ_SETTLE_MS)
-
-    // Trigger read, then wait for the error to land instead of a fixed 10s.
     await mainPage.getByTestId('read-btn').click()
-    await expectCellContains(mainPage, 3109, 'value', 'Illegal data address')
+    await expect(mainPage.getByTestId('group-row-1')).toHaveAttribute('data-outcome', 'exception', {
+      timeout: 15_000
+    })
+    await expect(mainPage.getByTestId('group-status-1')).toContainText('Exception 2')
   })
 
-  test('valid addresses still show data after error config', async ({ mainPage }) => {
+  test('the group beside it still shows its values', async ({ mainPage }) => {
     // Address 2999 should still have valid float data
     const value = Number(await scrollCell(mainPage, 2999, 'word_float'))
     expect(value).toBeGreaterThanOrEqual(15)
@@ -198,6 +195,7 @@ test.describe.serial('Hardware — iEM3000 RTU (Arduino emulator)', () => {
 
   test('reload original config after error test', async ({ mainPage }) => {
     await loadClientConfig(mainPage, CLIENT_CONFIG)
+    await groupFromMapping(mainPage)
   })
 
   // ─── Cleanup ───────────────────────────────────────────────────────
