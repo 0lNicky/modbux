@@ -124,8 +124,8 @@ export const nearestRawValue = (value: number, dataType: DataType, scaling?: Sca
  * group.
  *
  * `group` is the range the row was read in, because a utf8 string runs to the
- * next typed register or to the end of its group, whichever is first. A row no
- * group holds has none.
+ * next typed register or to the end of its group, whichever is first. A row a
+ * scan found takes the run of found registers instead.
  * `showRaw` answers the decoded word without the factor or the interpolation.
  */
 export const engineeringValue = (

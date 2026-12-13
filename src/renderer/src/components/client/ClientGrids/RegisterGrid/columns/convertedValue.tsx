@@ -1,7 +1,7 @@
 import { GridColDef, GridRenderCellParams } from '@mui/x-data-grid/models'
 import { engineeringValue, RegisterMapObject } from '@shared'
 import { GridPointRow } from '../gridRows'
-import { rangeOfGroup } from './rangeOfGroup'
+import { rangeOfRow } from './rangeOfGroup'
 
 /**
  * What a value cell shows, error included. `bitmapValueColumn` renders the same
@@ -47,11 +47,15 @@ export const convertedValueColumn = (
  * raw flag rather than reaching into the column it builds on.
  *
  * The conversion is `engineeringValue` in `@shared`, which main can call on the
- * rows of its own read. A utf8 string is cut to the group the row was read in.
+ * rows of its own read. Only a utf8 string needs the range of its row.
  */
 export const getConvertedValue = (
-  { groupId, data }: GridPointRow,
+  row: GridPointRow,
   registerMap: RegisterMapObject,
   showRaw: boolean
-): number | string | undefined =>
-  data && engineeringValue(data, registerMap, rangeOfGroup(groupId), showRaw)
+): number | string | undefined => {
+  const { address, data } = row
+  if (!data) return undefined
+  const range = registerMap[address]?.dataType === 'utf8' ? rangeOfRow(row) : undefined
+  return engineeringValue(data, registerMap, range, showRaw)
+}
