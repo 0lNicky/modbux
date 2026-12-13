@@ -1,6 +1,12 @@
 import { GridColDef, GridRenderCellParams } from '@mui/x-data-grid/models'
 import { useClientZustand } from '@renderer/context/client.zustand'
-import { AddressGroup, engineeringValue, RegisterData, RegisterMapObject } from '@shared'
+import {
+  AddressGroup,
+  engineeringValue,
+  RegisterData,
+  RegisterMapObject,
+  visibleReadGroupAt
+} from '@shared'
 
 /**
  * What a value cell shows, error included. `bitmapValueColumn` renders the same
@@ -45,9 +51,7 @@ export const convertedValueColumn = (
  */
 const rangeOfGroupAt = (address: number): AddressGroup | undefined => {
   const { readGroups, registerConfig } = useClientZustand.getState()
-  const group = readGroups[registerConfig.type].find(
-    ({ hidden, address: start, length }) => !hidden && address >= start && address < start + length
-  )
+  const group = visibleReadGroupAt(readGroups[registerConfig.type], address)
   return group && [group.address, group.length]
 }
 

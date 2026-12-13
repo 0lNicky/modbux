@@ -17,6 +17,7 @@ import {
   ClientState,
   ConnectionHealth,
   MAX_TRANSACTIONS,
+  ReadGroupState,
   RegisterData,
   ScanUnitIDResult,
   Transaction,
@@ -73,6 +74,14 @@ export const useDataZustand = create<DataZustand, [['zustand/mutative', never]]>
           delete state.groupStatuses[id]
           delete state.groupRows[id]
         }
+      }),
+    adoptGroupStatuses: (statuses) =>
+      set((state) => {
+        state.groupStatuses = { ...statuses, ...state.groupStatuses }
+      }),
+    clearGroupStatuses: () =>
+      set((state) => {
+        state.groupStatuses = {}
       }),
 
     // Connection health
@@ -260,6 +269,21 @@ const adoptAnsweredClientState = (clientState: ClientState): void => {
   useDataZustand.getState().setClientState(clientState)
 }
 
+/** Whether a `connection_health` push has landed since the module was evaluated. */
+let connectionHealthPushed = false
+
+/**
+ * Write what main answered about the read groups, under what it pushed since.
+ *
+ * Main keeps no rows, so an adopted group has a status and no values until it
+ * is read again.
+ */
+const adoptReadGroupState = ({ statuses, health }: ReadGroupState): void => {
+  const dataZustand = useDataZustand.getState()
+  dataZustand.adoptGroupStatuses(statuses)
+  if (!connectionHealthPushed) dataZustand.setConnectionHealth(health)
+}
+
 /**
  * Ask main what the client is doing, because a push says only that it changed.
  *
@@ -271,6 +295,9 @@ const adoptAnsweredClientState = (clientState: ClientState): void => {
  * cycle while the other half is still evaluating is a name in its temporal
  * dead zone. It threw into `init`'s catch, which reported nothing.
  *
+ * `get_read_group_state` is asked for the same reason: a group already read came
+ * back as unread in a window that reloaded.
+ *
  * The guard is the one `init` carries: `client_state` is about the one client
  * main holds, and the split out server window shows none of it.
  */
@@ -279,6 +306,10 @@ if (!window.api.isServerWindow) {
     .getClientState()
     .then(adoptAnsweredClientState)
     .catch((error) => console.error('The client state main holds was not read:', error))
+  window.api
+    .getReadGroupState()
+    .then(adoptReadGroupState)
+    .catch((error) => console.error('The read group state main holds was not read:', error))
 }
 
 // Rows a register scan found
@@ -303,6 +334,7 @@ onEvent('read_group_result', (result) => {
 
 // A scan sends one per request, so those wait for the timer its rows wait for.
 onEvent('connection_health', (health) => {
+  connectionHealthPushed = true
   pendingHealth.push(health)
   const { scanningRegisters, scanningUnitIds } = useDataZustand.getState().clientState
   if (!scanningRegisters && !scanningUnitIds) pendingHealth.flush()

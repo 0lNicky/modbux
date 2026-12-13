@@ -166,12 +166,21 @@ describe('the client store step to v5', () => {
     expect(CURRENT_CLIENT_ZUSTAND_VERSION).toBe(5)
   })
 
-  it('turns the range into one group and keeps the register config', () => {
+  it('turns the range into one group and keeps the rest of the register config', () => {
     const state = migrateClientState({ registerConfig: { ...registerConfig }, registerMapping }, 4)
 
     expect(state.readGroups).toEqual({ ...emptyReadGroups(), input_registers: [migratedGroup] })
     expect(ReadGroupsSchema.safeParse(state.readGroups).success).toBe(true)
-    expect(state.registerConfig).toEqual(registerConfig)
+    expect(state.registerConfig).toEqual({
+      type: 'input_registers',
+      pollRate: 3000,
+      timeout: 2000,
+      advancedMode: true,
+      show64BitValues: false,
+      addressBase: '1',
+      littleEndian: false,
+      byteSwap: true
+    })
     expect(state.registerMapping).toEqual(registerMapping)
   })
 
@@ -187,6 +196,7 @@ describe('the client store step to v5', () => {
   it('reaches a v3 store, whose byte order has no byte swap yet', () => {
     const v3RegisterConfig: Record<string, unknown> = { ...defaultRegisterConfig }
     delete v3RegisterConfig.byteSwap
+    Object.assign(v3RegisterConfig, { address: 0, length: 10 })
     const state = migrateClientState({ registerConfig: v3RegisterConfig }, 3)
 
     expect(state.readGroups).toMatchObject({
@@ -201,6 +211,12 @@ describe('the client store step to v5', () => {
     )
 
     expect(state).not.toHaveProperty('readGroups')
+    expect(state.registerConfig).not.toHaveProperty('address')
+    expect(state.registerConfig).toMatchObject({ type: 'input_registers', pollRate: 3000 })
+  })
+
+  it.each([undefined, null, 'x'])('takes a register config that is %s', (broken) => {
+    expect(migrateClientState({ registerConfig: broken }, 4)).toEqual({ registerConfig: broken })
   })
 
   it.each([5, 9])('drops only the bad groups of a v%i store', (version) => {

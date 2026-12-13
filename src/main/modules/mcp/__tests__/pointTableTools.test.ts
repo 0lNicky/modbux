@@ -230,7 +230,7 @@ describe('client_apply_point_table', () => {
     })
   })
 
-  it('sends the mapping, the window, the byte order and the unit id of the accepted points', async () => {
+  it('sends the mapping, the register type, the byte order and the unit id of the accepted points', async () => {
     const context = applied()
     const client = await connectInMemory(context)
 
@@ -250,7 +250,7 @@ describe('client_apply_point_table', () => {
           2: { comment: 'Energy', dataType: 'int32' }
         }
       },
-      window: { type: 'holding_registers', address: 0, length: 4 },
+      registerType: 'holding_registers',
       byteOrder: 'CDAB',
       unitId: 5
     })

@@ -31,7 +31,7 @@ const renderRtu = (): void => {
       protocol: 'ModbusRtu',
       rtu: { ...defaultConnectionConfig.rtu, com: '/tmp/ttyV1' }
     },
-    valid: { host: true, com: true, length: true },
+    valid: { host: true, com: true },
     serialPorts: [],
     validateSerialPort: async () => ({ valid: false, message: 'Port not found' })
   } as never)

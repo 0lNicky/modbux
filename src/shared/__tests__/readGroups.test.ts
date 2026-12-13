@@ -17,7 +17,8 @@ import {
   type ReadGroupStatus,
   type RegisterMapObject,
   type RegisterType,
-  tallyReadGroups
+  tallyReadGroups,
+  visibleReadGroupAt
 } from '@shared'
 
 const counter = (): (() => string) => {
@@ -383,5 +384,26 @@ describe('connectionIndicatorState', () => {
     ['no connection', { connectState: 'disconnected' }, 'disconnected']
   ])('answers for %s', (_name, changes, expected) => {
     expect(connectionIndicatorState({ ...input, ...changes })).toBe(expected)
+  })
+})
+
+describe('visibleReadGroupAt', () => {
+  const group = (id: string, address: number, hidden = false): ReadGroup => ({
+    id,
+    name: id,
+    address,
+    length: 2,
+    hidden
+  })
+  const groups = [group('hidden', 10, true), group('a', 10), group('b', 11)]
+
+  it.each([
+    [9, undefined],
+    [10, 'a'],
+    [11, 'a'],
+    [12, 'b'],
+    [13, undefined]
+  ])('answers for address %i the first visible group that holds it', (address, id) => {
+    expect(visibleReadGroupAt(groups, address)?.id).toBe(id)
   })
 })

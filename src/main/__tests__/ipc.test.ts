@@ -308,7 +308,7 @@ describe('write-path schemas', () => {
 
   // FC01 answers 2000 bits and FC15 writes 1968, because the request carries
   // the data as well as the address and the quantity. The dialog writes over
-  // the window the toolbar read, and that window is 2000 wide.
+  // a read group, and a group can be 2000 wide.
   it('rejects more coils than one FC15 carries', () => {
     const coils = (count: number): unknown => ({
       address: 0,
@@ -519,7 +519,7 @@ describe('each guarded channel got its own schema', () => {
 
   const validPayloads: Record<string, unknown> = {
     update_connection_config: { unitId: 3 },
-    update_register_config: { address: 40, length: 10 },
+    update_register_config: { pollRate: 2000 },
     set_register_mapping: {
       coils: {},
       discrete_inputs: {},
@@ -692,6 +692,27 @@ describe('the read channel', () => {
 
     expect(await invoke('read')).toBeUndefined()
     expect(read).toHaveBeenCalledOnce()
+  })
+})
+
+describe('the read group state channel', () => {
+  it('answers the statuses and the health main holds, to either window', async () => {
+    handle.mockClear()
+    const { windows, sent } = createWindows()
+    const groupStatuses = {
+      a: { outcome: 'timeout', attemptedAt: 1, durationMs: 2, consecutiveFailures: 3 }
+    }
+    const health = { lastResponseAt: 4, reconnectAttempt: 1 }
+    const client = { groupStatuses, health }
+    initIpc({} as Electron.App, {} as never, client as never, {} as never, windows, {} as never)
+
+    for (const sender of [SENDER, { id: 'the split out server window' }]) {
+      expect(await invoke('get_read_group_state', undefined, sender)).toEqual({
+        statuses: groupStatuses,
+        health
+      })
+    }
+    expect(sent).toEqual([])
   })
 })
 

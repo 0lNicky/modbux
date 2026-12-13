@@ -35,7 +35,8 @@ export const CONFIG: ClientConfigSnapshot = {
   name: 'Meter on the bench',
   connectionConfig: { ...defaultConnectionConfig, unitId: 7 },
   registerConfig: defaultRegisterConfig,
-  registerMapping: emptyRegisterMapping()
+  registerMapping: emptyRegisterMapping(),
+  readGroups: emptyReadGroups()
 }
 
 /** What a stand-in renderer command answers, by name. */

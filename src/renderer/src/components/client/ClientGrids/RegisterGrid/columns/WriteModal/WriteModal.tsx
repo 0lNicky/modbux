@@ -14,7 +14,7 @@ import { maskInputProps, MaskInputProps } from '@renderer/components/shared/inpu
 import { useClientZustand } from '@renderer/context/client.zustand'
 import { useDataZustand } from '@renderer/context/data.zustand'
 import { useMinMaxInteger } from '@renderer/hooks'
-import { MAX_WRITE_BITS, notEmpty, RegisterType } from '@shared'
+import { MAX_WRITE_BITS, notEmpty, RegisterType, visibleReadGroupAt } from '@shared'
 import { ElementType, forwardRef, RefObject, useCallback, useEffect, useMemo } from 'react'
 import { decimalMask } from '@renderer/components/shared/inputs/decimalMask'
 import { IMaskInput } from 'react-imask'
@@ -141,10 +141,22 @@ export const WriteRegistersButton = meme(() => {
   )
 })
 
+/**
+ * The range an FC15 from `address` stays in: the read group the coil is in, or
+ * the coil alone where no visible group holds it.
+ */
+const useCoilRange = (address: number): { start: number; length: number } => {
+  const groups = useClientZustand((z) => z.readGroups.coils)
+  return useMemo(() => {
+    const group = visibleReadGroupAt(groups, address)
+    return group ? { start: group.address, length: group.length } : { start: address, length: 1 }
+  }, [groups, address])
+}
+
 export const CoilFunctionSelect = meme(() => {
   const { enqueueSnackbar } = useSnackbar()
   const address = useValueInputZustand((z) => z.address)
-  const registerConfigAddress = useClientZustand((z) => z.registerConfig.address)
+  const { start } = useCoilRange(address)
   const coils = useValueInputZustand((z) => z.coils)
   const coilFunction = useValueInputZustand((z) => z.coilFunction)
 
@@ -154,18 +166,17 @@ export const CoilFunctionSelect = meme(() => {
     valueInputZustand.setCoilFunction(value)
   }, [])
 
-  // FC15 writes from the button you pressed to the end of the window the
-  // toolbar read, and that window is 2000 coils wide since the Length field
-  // took the ceiling FC01 answers. FC15 stops 32 bits short of it, because the
-  // request carries the data too. The tail is cut here rather than refused by
-  // the boundary, and the grid goes on showing coils nothing was written to, so
-  // the cut is worth saying.
+  // FC15 writes from the button you pressed to the end of the read group, and a
+  // group can be as wide as one FC01 answers, 2000 coils. FC15 stops 32 bits
+  // short of it, because the request carries the data too. The tail is cut here
+  // rather than refused by the boundary, and the grid goes on showing coils
+  // nothing was written to, so the cut is worth saying.
   const handleWrite = useCallback(() => {
-    const from = address - registerConfigAddress
+    const from = address - start
     const value = coils.slice(from, from + MAX_WRITE_BITS)
     const dropped = coils.length - from - value.length
     // FC5 writes the first coil and nothing else, so the tail it leaves is the
-    // whole window rather than this remainder, and a count here would be a
+    // whole group rather than this remainder, and a count here would be a
     // lie. One button sends both function codes.
     if (dropped > 0 && coilFunction === 15) {
       enqueueSnackbar({
@@ -179,7 +190,7 @@ export const CoilFunctionSelect = meme(() => {
       value,
       single: coilFunction === 5
     })
-  }, [address, coilFunction, coils, registerConfigAddress, enqueueSnackbar])
+  }, [address, coilFunction, coils, start, enqueueSnackbar])
 
   return (
     <Box sx={{ display: 'flex' }}>
@@ -250,26 +261,25 @@ const CoilButton = meme(({ address, index }: CoilButtonProps) => {
 })
 
 export const Coils = meme(() => {
-  const length = useClientZustand((z) => z.registerConfig.length)
-  const registerConfigAddress = useClientZustand((z) => z.registerConfig.address)
   const address = useValueInputZustand((z) => z.address)
+  const { start, length } = useCoilRange(address)
   const coils = useValueInputZustand((z) => z.coils)
   const coilFunction = useValueInputZustand((z) => z.coilFunction)
 
   useEffect(() => {
     const valueInputZustand = useValueInputZustand.getState()
     const { registerData } = useDataZustand.getState()
-    valueInputZustand.initCoils(seedCoils(registerData, registerConfigAddress, length))
-  }, [length, registerConfigAddress])
+    valueInputZustand.initCoils(seedCoils(registerData, start, length))
+  }, [length, start])
 
   // What the picker draws is what one FC15 can write: from the coil pressed to
-  // the end of the read window, and at most `MAX_WRITE_BITS` of them. A window
+  // the end of the read group, and at most `MAX_WRITE_BITS` of them. A group
   // of 2000 coils drew 2000 buttons, each an MUI Button with a store
   // subscription of its own, and the 32 past the request could be pressed and
   // went nowhere.
   const drawn = useMemo(
-    () => Math.min(registerConfigAddress + length - address, MAX_WRITE_BITS),
-    [address, length, registerConfigAddress]
+    () => Math.min(start + length - address, MAX_WRITE_BITS),
+    [address, length, start]
   )
 
   const rows = useMemo(() => new Array(Math.ceil(drawn / 8)).fill(null), [drawn])
@@ -277,7 +287,7 @@ export const Coils = meme(() => {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column' }}>
       {coilFunction === 5 ? (
-        <CoilButton address={address} index={address - registerConfigAddress} />
+        <CoilButton address={address} index={address - start} />
       ) : (
         rows.map((_, ri) => {
           return (
@@ -293,7 +303,7 @@ export const Coils = meme(() => {
                   <CoilButton
                     key={`coil_${coilAddress}`}
                     address={coilAddress}
-                    index={coilAddress - registerConfigAddress}
+                    index={coilAddress - start}
                   />
                 ) : null
               })}

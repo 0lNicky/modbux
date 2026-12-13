@@ -1,4 +1,4 @@
-import { isConnectionAddressGiven, isReadLengthGiven } from '@shared'
+import { isConnectionAddressGiven } from '@shared'
 import { deepEqual } from 'fast-equals'
 import { useClientZustand } from './client.zustand'
 import { ClientZustand } from './client.zustand.types'
@@ -18,6 +18,7 @@ import {
   ClientFieldStepOf,
   ClientFieldValues,
   ClientMappingStep,
+  ClientReadGroupsStep,
   ClientUndoStep,
   UndoOutcome,
   UndoRefusal,
@@ -45,8 +46,6 @@ const clientFieldWriters: {
   parity: (value) => useClientZustand.getState().setParity(value),
   dataBits: (value) => useClientZustand.getState().setDataBits(value),
   stopBits: (value) => useClientZustand.getState().setStopBits(value),
-  address: (value) => useClientZustand.getState().setAddress(String(value)),
-  length: (value) => useClientZustand.getState().setLength(String(value), isReadLengthGiven(value)),
   type: (value) => useClientZustand.getState().setType(value),
   pollRate: (value) => useClientZustand.getState().setPollRate(value),
   timeout: (value) => useClientZustand.getState().setTimeout(value),
@@ -78,9 +77,9 @@ const isDisconnected = (): boolean =>
  * Writes a step's value, and answers the step that would write back what was
  * there, or undefined when the store does not hold the value afterwards.
  *
- * The store is what is asked, not the setter's answer: an invalid host, COM
- * port or length is kept in the store and never sent, and its setter answers
- * `false` for that, but the step it came from is put back all the same.
+ * The store is what is asked, not the setter's answer: an invalid host or
+ * COM port is kept in the store and never sent, and its setter answers `false`
+ * for that, but the step it came from is put back all the same.
  */
 const replayField = async <Field extends ClientField>(
   step: ClientFieldStepOf<Field>
@@ -107,7 +106,16 @@ const replayMapping = async (step: ClientMappingStep): Promise<ClientMappingStep
   return replaced
 }
 
-const currentConfiguration = (): ClientConfiguration => {
+const replayReadGroups = async (
+  step: ClientReadGroupsStep
+): Promise<ClientReadGroupsStep | undefined> => {
+  const client = useClientZustand.getState()
+  const replaced: ClientReadGroupsStep = { kind: 'readGroups', value: client.readGroups }
+  return (await client.setReadGroups(step.value)) ? replaced : undefined
+}
+
+/** What Load and Clear Config replace, as the client holds it now. */
+export const currentConfiguration = (): ClientConfiguration => {
   const { name, connectionConfig, registerConfig, registerMapping, readGroups } =
     useClientZustand.getState()
   return { name, connectionConfig, registerConfig, registerMapping, readGroups }
@@ -128,8 +136,6 @@ const CONFIGURATION_FIELDS: readonly Exclude<ClientField, 'name'>[] = [
   'dataBits',
   'stopBits',
   'unitId',
-  'address',
-  'length',
   'type',
   'pollRate',
   'timeout',
@@ -237,6 +243,8 @@ const replay = (step: ClientUndoStep): Promise<ClientUndoStep | UndoRefusal | un
       return replayField(step)
     case 'mapping':
       return replayMapping(step)
+    case 'readGroups':
+      return replayReadGroups(step)
     case 'configuration':
       return replayConfiguration(step)
   }

@@ -92,9 +92,9 @@ type RefusableChannel = {
  *
  * `list_serial_ports` and `validate_serial_port` are not here. They enumerate
  * hardware rather than touch the client, and `server.zustand.ts:467` calls the
- * first of the two for the RTU server's COM field. `get_client_state` is not
- * here either: it answers a `ClientState` rather than `undefined`, and reading
- * what main is doing changes nothing about it.
+ * first of the two for the RTU server's COM field. `get_client_state` and
+ * `get_read_group_state` are not here either: each answers a value rather than
+ * `undefined`, and reading what main is doing changes nothing about it.
  */
 const CLIENT_CHANNELS: readonly RefusableChannel[] = [
   'connect',
@@ -212,6 +212,10 @@ export const initIpc: InitIpcFn = (app, state, client, server, windows, mcp) => 
 
   // Client state
   ipcHandle('get_client_state', () => client.state)
+  ipcHandle('get_read_group_state', () => ({
+    statuses: client.groupStatuses,
+    health: client.health
+  }))
 
   // Register mapping
   ipcHandle(

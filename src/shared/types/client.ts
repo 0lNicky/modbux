@@ -172,8 +172,8 @@ export const WriteParametersSchema = z
       z.object({
         type: z.literal('coils'),
         // FC15 carries the data as well as the address and the quantity, so it
-        // stops 32 bits short of what FC01 answers. The dialog writes over the
-        // window the toolbar read, and that window is 2000 wide.
+        // stops 32 bits short of what FC01 answers, which is as wide as a read
+        // group is.
         value: z.array(z.boolean()).max(MAX_WRITE_BITS),
         dataType: z.undefined()
       }),
@@ -236,17 +236,6 @@ export const ConnectStateSchema = z.enum([
  */
 export const isConnectionAddressGiven = (value: string): boolean => value.trim().length > 0
 
-/**
- * Whether a read length asks for any registers.
- *
- * `RegisterConfigSchema` takes 0, which its own docblock calls a shipped state:
- * `setLength` keeps a cleared field in the store and marks it invalid rather
- * than sending it. So the flag is what says the field is empty, and `init` has
- * to answer it for a blob coming off disk the way it does for the two
- * addresses.
- */
-export const isReadLengthGiven = (length: number): boolean => length > 0
-
 export const ClientStateSchema = z.object({
   connectState: ConnectStateSchema,
   polling: z.boolean(),
@@ -271,18 +260,15 @@ export type ClientState = z.infer<typeof ClientStateSchema>
 const ReadTimingSchema = z.number().int().min(1000).max(10000).multipleOf(1000)
 
 /**
- * What the client reads, and how long it gives the device to answer.
+ * The register type on screen, how often the client reads and how long it gives
+ * the device to answer, and how addresses and values are shown. What it reads
+ * is in the read groups.
  *
  * This is both the `update_register_config` payload and the persisted half of
  * the client store, so the rules here decide what a hand-edited `localStorage`
- * blob keeps. `length` admits 0 for that reason: emptying the length field
- * keeps the value in the store and marks it invalid rather than sending it, so
- * 0 is a shipped state and 65536 is not. A length above the 16 bit range
- * reached `buf.writeUInt16BE` and threw a Node range error into a snackbar.
+ * blob keeps.
  */
 export const RegisterConfigSchema = z.object({
-  address: RegisterAddressSchema,
-  length: z.number().int().min(0).max(65535),
   type: RegisterTypeSchema,
   pollRate: ReadTimingSchema,
   timeout: ReadTimingSchema,
@@ -300,14 +286,11 @@ export type RegisterConfig = z.infer<typeof RegisterConfigSchema>
 
 /**
  * The read settings a client config file carries: the register config without
- * the byte order, which the file keeps at its top level as it did before v3,
- * and without the range, which is in the file's `readGroups`.
+ * the byte order, which the file keeps at its top level as it did before v3.
  */
 export const ClientConfigReadSettingsSchema = RegisterConfigSchema.omit({
   littleEndian: true,
-  byteSwap: true,
-  address: true,
-  length: true
+  byteSwap: true
 })
 export type ClientConfigReadSettings = z.infer<typeof ClientConfigReadSettingsSchema>
 

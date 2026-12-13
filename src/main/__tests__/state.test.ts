@@ -131,9 +131,8 @@ describe('AppState', () => {
 
   describe('updateRegisterConfig', () => {
     it('deep merges partial register config', () => {
-      state.updateRegisterConfig({ address: 100 })
-      expect(state.registerConfig.address).toBe(100)
-      expect(state.registerConfig.length).toBe(10) // default preserved
+      state.updateRegisterConfig({ timeout: 2000 })
+      expect(state.registerConfig).toEqual({ ...defaultRegisterConfig, timeout: 2000 })
     })
 
     it('updates register type', () => {
@@ -174,6 +173,30 @@ describe('AppState', () => {
       state.setReadGroups(oneGroup)
 
       expect(watcher.mock.calls).toEqual([[emptyReadGroups(), oneGroup]])
+    })
+  })
+
+  describe('the unit id watcher', () => {
+    it('hears a unit id that becomes another one', () => {
+      const watcher = vi.fn()
+      state.watchUnitId(watcher)
+
+      state.updateConnectionConfig({ unitId: 3 })
+
+      expect(watcher).toHaveBeenCalledTimes(1)
+    })
+
+    // A window that reloads sends main the whole config it holds already.
+    it.each([
+      ['the unit id it has', { unitId: defaultConnectionConfig.unitId }],
+      ['another field', { tcp: { host: '10.0.0.1' } }]
+    ])('hears nothing for %s', (_what, config) => {
+      const watcher = vi.fn()
+      state.watchUnitId(watcher)
+
+      state.updateConnectionConfig(config)
+
+      expect(watcher).not.toHaveBeenCalled()
     })
   })
 

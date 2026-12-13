@@ -46,19 +46,6 @@ describe('a payload the boundary refuses', () => {
     expect(useClientZustand.getState().connectionConfig.unitId).toBe(7)
     expect(dataZustand.useDataZustand.getState().registerData).toHaveLength(1)
   })
-
-  it('leaves the address and the rows read at it', async () => {
-    const { clientZustand, dataZustand } = await load()
-    const { useClientZustand } = clientZustand
-    dataZustand.useDataZustand.getState().setRegisterData(rows)
-
-    await useClientZustand.getState().setAddress('40')
-    dataZustand.useDataZustand.getState().setRegisterData(rows)
-    await useClientZustand.getState().setAddress('4,0')
-
-    expect(useClientZustand.getState().registerConfig.address).toBe(40)
-    expect(dataZustand.useDataZustand.getState().registerData).toHaveLength(1)
-  })
 })
 
 describe('a payload the boundary takes', () => {
@@ -91,7 +78,7 @@ describe('a payload the boundary takes', () => {
     expect(calls).toEqual([])
   })
 
-  // `clearRegisterDataWhenIdle`: a poll is about to put new rows there, and
+  // `forgetFormerUnit`: a poll is about to put new rows there, and
   // emptying the grid under it is a flicker rather than an answer.
   it('keeps the rows while a poll is running', async () => {
     const { clientZustand, dataZustand } = await load()
@@ -108,22 +95,12 @@ describe('a payload the boundary takes', () => {
     expect(useClientZustand.getState().connectionConfig.unitId).toBe(7)
     expect(dataZustand.useDataZustand.getState().registerData).toHaveLength(1)
   })
-
-  it('writes the address and keeps the rows, which no read takes from it', async () => {
-    const { clientZustand, dataZustand } = await load()
-    dataZustand.useDataZustand.getState().setRegisterData(rows)
-
-    await clientZustand.useClientZustand.getState().setAddress('40')
-
-    expect(clientZustand.useClientZustand.getState().registerConfig.address).toBe(40)
-    expect(dataZustand.useDataZustand.getState().registerData).toEqual(rows)
-  })
 })
 
 describe('a value the field marks invalid', () => {
   /**
-   * The host, the COM port and the length are the three the field reads back
-   * out of the store, so they are written without being sent and the input
+   * The host and the COM port are the two the field reads back out of the
+   * store, so they are written without being sent and the input
    * keeps what was typed.
    */
   it('keeps the half-typed host in the store and marks it invalid', async () => {
@@ -163,14 +140,5 @@ describe('a value the field marks invalid', () => {
     expect(useClientZustand.getState().connectionConfig.rtu.com).toBe('COM9')
     expect(useClientZustand.getState().valid.com).toBe(true)
     expect(calls).toEqual([{ method: 'updateConnectionConfig', payload: { rtu: { com: 'COM9' } } }])
-  })
-
-  it('keeps an empty length in the store and marks it invalid', async () => {
-    const { clientZustand } = await load()
-    const { useClientZustand } = clientZustand
-
-    await useClientZustand.getState().setLength('', false)
-
-    expect(useClientZustand.getState().valid.length).toBe(false)
   })
 })

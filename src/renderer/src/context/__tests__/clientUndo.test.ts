@@ -150,12 +150,12 @@ describe('a field', () => {
   it('puts back an invalid value it kept, and reaches the step behind it', async () => {
     const { client, clientUndo } = await load()
     await client().setType('coils')
-    await client().setLength('0', false)
+    await client().setHost('', false)
     await client().setType('holding_registers')
-    await client().setLength('5', true)
+    await client().setHost('10.0.0.5', true)
 
     expect(await clientUndo.undoClient()).toBe('done')
-    expect(client().registerConfig.length).toBe(0)
+    expect(client().connectionConfig.tcp.host).toBe('')
     expect(await clientUndo.undoClient()).toBe('done')
     expect(client().registerConfig.type).toBe('coils')
   })

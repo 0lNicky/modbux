@@ -448,7 +448,7 @@ const clientApplyPointTable = defineTool({
   name: 'client_apply_point_table',
   title: 'Apply a point table to the client',
   description:
-    "Map a device's point table onto the client: each point's address (in pdu0, one_based or modicon notation) is converted to a PDU address and register type, and its data type, scaling factor, interpolation and name/unit/comment become the register mapping. On apply, the mapping is replaced, the read window (register type, address, length) is set to cover the points of the first point's register type, and the table's byte order and unit id are set, as one undo step. The read groups are left as they are. Every point is answered accepted or rejected with the reason; only accepted points are applied. Rejected: unknown data type, address out of range, overlapping points, a byte order that differs from the table's (one configuration has one byte order), a byte swap (BADC, DCBA) on a 16 bit type or utf8, a unit id other than the table's. dryRun answers the report and changes nothing.",
+    "Map a device's point table onto the client: each point's address (in pdu0, one_based or modicon notation) is converted to a PDU address and register type, and its data type, scaling factor, interpolation and name/unit/comment become the register mapping. On apply, the mapping is replaced, the read groups of each register type with an accepted point are replaced by groups that cover its points, the client shows the first point's register type, and the table's byte order and unit id are set, as one undo step. The read groups of the other register types are left as they are. `window` answers the span of the points of the first point's register type. Every point is answered accepted or rejected with the reason; only accepted points are applied. Rejected: unknown data type, address out of range, overlapping points, a byte order that differs from the table's (one configuration has one byte order), a byte swap (BADC, DCBA) on a 16 bit type or utf8, a unit id other than the table's. dryRun answers the report and changes nothing.",
   inputSchema: {
     points: z.array(PointSchema).min(1).max(10000),
     notation: AddressNotationSchema.default('pdu0').describe(
@@ -486,7 +486,7 @@ const clientApplyPointTable = defineTool({
     try {
       const result = await context.rendererCommands.send('client_apply_point_table', {
         registerMapping: clientMappingOf(points),
-        window: covered.window,
+        registerType: covered.window.type,
         byteOrder: report.byteOrder,
         unitId: report.unitId
       })

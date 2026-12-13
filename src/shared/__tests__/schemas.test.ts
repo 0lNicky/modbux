@@ -273,26 +273,6 @@ describe('RegisterConfigSchema', () => {
     expect(RegisterConfigSchema.safeParse(defaultRegisterConfig).success).toBe(true)
   })
 
-  // Emptying the length field keeps 0 in the store and marks it invalid, so a
-  // persisted 0 is a shipped state and has to survive a restart.
-  it('accepts the length an emptied field leaves behind', () => {
-    expect(RegisterConfigSchema.safeParse(withField('length', 0)).success).toBe(true)
-  })
-
-  // 1e6 is the one that reached `buf.writeUInt16BE` and threw a Node range
-  // error into a snackbar.
-  it.each([1e6, 65536, -5, 1.5])('refuses length %s', (length) => {
-    expect(RegisterConfigSchema.safeParse(withField('length', length)).success).toBe(false)
-  })
-
-  it.each([0, 65535])('accepts address %s', (address) => {
-    expect(RegisterConfigSchema.safeParse(withField('address', address)).success).toBe(true)
-  })
-
-  it.each([65536, -1, 1.5])('refuses address %s', (address) => {
-    expect(RegisterConfigSchema.safeParse(withField('address', address)).success).toBe(false)
-  })
-
   it.each(['pollRate', 'timeout'])('accepts %s at both ends of the slider', (field) => {
     expect(RegisterConfigSchema.safeParse(withField(field, 1000)).success).toBe(true)
     expect(RegisterConfigSchema.safeParse(withField(field, 10000)).success).toBe(true)
@@ -311,10 +291,6 @@ describe('RegisterConfigSchema', () => {
   it('carries the ranges into the partial the ipc channel guards on', () => {
     const partial = RegisterConfigSchema.deepPartial()
 
-    expect(partial.safeParse({ length: 10 }).success).toBe(true)
-    expect(partial.safeParse({ length: 1e6 }).success).toBe(false)
-    expect(partial.safeParse({ address: 65535 }).success).toBe(true)
-    expect(partial.safeParse({ address: 65536 }).success).toBe(false)
     expect(partial.safeParse({ pollRate: 10000 }).success).toBe(true)
     expect(partial.safeParse({ pollRate: 1500 }).success).toBe(false)
     expect(partial.safeParse({ timeout: 11000 }).success).toBe(false)

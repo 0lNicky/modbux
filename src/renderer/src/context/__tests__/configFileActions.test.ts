@@ -378,7 +378,7 @@ describe('a client config file from v2', () => {
     const { client, file } = await loadClient()
     await client().setHost('10.0.0.5', true)
     await client().setUnitId('17')
-    await client().setAddress('40')
+    await client().setPollRate(4000)
     const v2 = JSON.stringify({
       version: 2,
       modkitVersion: '2.2.0',
@@ -395,7 +395,7 @@ describe('a client config file from v2', () => {
     expect(await file.importClientConfig(v2)).toMatchObject({ ok: true, migrated: true })
     expect(client().connectionConfig.tcp.host).toBe('10.0.0.5')
     expect(client().connectionConfig.unitId).toBe(17)
-    expect(client().registerConfig.address).toBe(40)
+    expect(client().registerConfig.pollRate).toBe(4000)
     expect(client().registerConfig.littleEndian).toBe(true)
     expect(client().registerMapping.holding_registers[3]).toEqual({ comment: 'pump' })
   })

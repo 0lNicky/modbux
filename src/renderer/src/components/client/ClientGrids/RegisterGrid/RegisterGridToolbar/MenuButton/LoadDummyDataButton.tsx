@@ -1,7 +1,7 @@
 import { meme } from '@renderer/components/shared/inputs/meme'
 import { useDataZustand } from '@renderer/context/data.zustand'
 import { useClientZustand } from '@renderer/context/client.zustand'
-import { RegisterData, getDummyRegisterData } from '@shared'
+import { getDummyRegisterData } from '@shared'
 import { useCallback } from 'react'
 import type { SetAnchorProps } from './MenuButton'
 import Button from '@mui/material/Button'
@@ -9,19 +9,16 @@ import Button from '@mui/material/Button'
 const LoadDummyDataButton = meme(({ setAnchor }: SetAnchorProps) => {
   const disabled = useDataZustand((z) => z.clientState.connectState !== 'disconnected')
 
-  // Load dummy data for the configured register range so columns can be edited
-  // without having to connect to the device or read registers
+  // Load dummy data for the visible read groups of the type on screen so
+  // columns can be edited without having to connect to the device or read it
   const loadDummy = useCallback(() => {
-    const clientZustand = useClientZustand.getState()
-    const { address, length } = clientZustand.registerConfig
+    const { readGroups, registerConfig } = useClientZustand.getState()
     const dataZustand = useDataZustand.getState()
-    const dummyData: RegisterData[] = []
-
-    let index = 0
-    for (let register = address; register < address + length; register++) {
-      dummyData[index] = getDummyRegisterData(register)
-      index++
-    }
+    const dummyData = readGroups[registerConfig.type]
+      .filter(({ hidden }) => !hidden)
+      .flatMap(({ address, length }) =>
+        Array.from({ length }, (_, index) => getDummyRegisterData(address + index))
+      )
 
     dataZustand.setRegisterData(dummyData)
     setAnchor(null)

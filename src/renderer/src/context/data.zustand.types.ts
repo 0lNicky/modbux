@@ -22,6 +22,9 @@ export interface DataZustand {
   setGroupResult: (result: ReadGroupResult) => void
   /** Drops what is known about these groups, as if they were never read. */
   forgetGroups: (ids: readonly string[]) => void
+  /** Takes main's statuses for the groups this store has none of. */
+  adoptGroupStatuses: (statuses: Record<string, ReadGroupStatus>) => void
+  clearGroupStatuses: () => void
 
   // Connection health
   connectionHealth: ConnectionHealth

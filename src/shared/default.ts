@@ -36,8 +36,6 @@ export const defaultConnectionConfig: ConnectionConfig = {
   }
 }
 export const defaultRegisterConfig: RegisterConfig = {
-  address: 0,
-  length: 10,
   type: 'holding_registers',
   pollRate: 1000,
   timeout: 5000,

@@ -36,7 +36,7 @@ const renderButton = ({
   useClientZustand.setState({
     ready: true,
     connectionConfig: { ...defaultConnectionConfig, protocol },
-    valid: { host, com, length: true }
+    valid: { host, com }
   } as never)
   useDataZustand.setState({ clientState: { ...defaultClientState, connectState } })
   render(<ConnectionConfig />)

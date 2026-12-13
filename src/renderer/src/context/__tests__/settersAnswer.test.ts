@@ -50,10 +50,8 @@ describe('a client setter', () => {
   it('answers true for a value main holds already', async () => {
     const { useClientZustand } = await loadClient()
     await useClientZustand.getState().setUnitId('7')
-    await useClientZustand.getState().setAddress('40')
 
     expect(await useClientZustand.getState().setUnitId('7')).toBe(true)
-    expect(await useClientZustand.getState().setAddress('40')).toBe(true)
   })
 
   it('answers false for a payload main refuses', async () => {
@@ -61,7 +59,6 @@ describe('a client setter', () => {
     const client = useClientZustand.getState()
 
     expect(await client.setUnitId('1,5')).toBe(false)
-    expect(await client.setAddress('4,0')).toBe(false)
     expect(await client.setPollRate(Number.NaN)).toBe(false)
   })
 
@@ -71,7 +68,6 @@ describe('a client setter', () => {
 
     expect(await client.setHost('', false)).toBe(false)
     expect(await client.setCom('', false)).toBe(false)
-    expect(await client.setLength('0', false)).toBe(false)
   })
 
   it('answers false for a connection field while a connection stands', async () => {

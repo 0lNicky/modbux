@@ -4,6 +4,7 @@ import {
   defaultClientState,
   ConnectionConfigSchema,
   ReadGroupsSchema,
+  type ReadGroupState,
   RegisterConfigSchema,
   RegisterMappingSchema,
   SetServerFaultsParamsSchema,
@@ -28,6 +29,12 @@ const answerConfig = (schema: {
 }
 
 const disconnected: ClientState = { ...defaultClientState }
+
+/** What main answers about the read groups before it has read one. */
+const nothingRead = (): ReadGroupState => ({
+  statuses: {},
+  health: { lastResponseAt: undefined, reconnectAttempt: 0 }
+})
 
 /**
  * A channel whose type cannot answer `undefined` answers something here.
@@ -63,6 +70,7 @@ const answers: Record<string, (payload: unknown) => Promise<unknown>> = {
   addReplaceServerRegister: (payload: unknown): Promise<number[] | undefined> =>
     Promise.resolve(AddRegisterParamsSchema.safeParse(payload).success ? [] : undefined),
   getClientState: () => Promise.resolve(disconnected),
+  getReadGroupState: () => Promise.resolve(nothingRead()),
   getAppVersion: () => Promise.resolve('0.0.0-test'),
   getRtuServerStatus: () => Promise.resolve(false),
   getServerFaults: () => Promise.resolve({}),

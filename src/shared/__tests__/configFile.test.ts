@@ -30,8 +30,6 @@ const connection: ConnectionConfig = {
 
 /** Every register config field off its default. */
 const readSettings: RegisterConfig = {
-  address: 40,
-  length: 20,
   type: 'input_registers',
   pollRate: 3000,
   timeout: 2000,

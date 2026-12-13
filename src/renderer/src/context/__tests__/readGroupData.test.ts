@@ -243,30 +243,47 @@ describe('what a change leaves of the rows', () => {
     expect(addresses()).toEqual([10, 11])
   })
 
-  // The rows are another device's. The statuses stay, as main keeps them.
-  it('drops every row when the unit id changes, for the other types as well', async () => {
+  // Both are about another device.
+  it('drops every row and status when the unit id changes, of the other types as well', async () => {
     const { client, data, addresses } = await loadRead()
+    fireEvent('read_group_result', result({ ...a, id: 'coil' }, 'timeout', 'coils'))
 
     await client().setUnitId('3')
 
     expect(addresses()).toEqual([])
     expect(data().groupRows).toEqual({})
+    expect(data().groupStatuses).toEqual({})
   })
 
-  it('leaves the rows to a poll that is running', async () => {
+  it('keeps both when the unit id is the one it holds', async () => {
+    const { client, data } = await loadRead()
+
+    await client().setUnitId(String(client().connectionConfig.unitId))
+
+    expect(Object.keys(data().groupRows)).toEqual(['a', 'b'])
+    expect(Object.keys(data().groupStatuses)).toEqual(['a', 'b'])
+  })
+
+  it('leaves the rows, and no status, to a poll that is running', async () => {
     const { client, data, addresses } = await loadRead()
     data().setClientState({ ...defaultClientState, connectState: 'connected', polling: true })
 
     await client().setUnitId('3')
 
     expect(addresses()).toEqual([0, 1, 10, 11])
+    expect(data().groupStatuses).toEqual({})
   })
 
-  it.each(['setAddress', 'setLength'] as const)('keeps them through %s', async (setter) => {
-    const { client, addresses } = await loadRead()
+  // The byte order is what a new group starts with. Every group there is has
+  // its own, so the rows on screen are still right.
+  it('keeps them through a new default byte order, and asks for no read', async () => {
+    const { client, data, addresses } = await loadRead()
+    data().setClientState({ ...defaultClientState, connectState: 'connected' })
+    calls.length = 0
 
-    await client()[setter]('7', true)
+    expect(await client().setByteOrder('DCBA')).toBe(true)
 
+    expect(calls.map(({ method }) => method)).toEqual(['updateRegisterConfig'])
     expect(addresses()).toEqual([0, 1, 10, 11])
   })
 })

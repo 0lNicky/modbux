@@ -1898,6 +1898,46 @@ describe('ModbusClient', () => {
       })
     })
 
+    describe('a unit id that changes', () => {
+      const readTwo = async () => {
+        await connectClient()
+        setupHoldingRegisterReadMock([100])
+        mockModbusRTU.readCoils.mockRejectedValue(timedOut())
+        appState.setReadGroups({
+          ...emptyReadGroups(),
+          coils: [aBitGroup('coil', 0, 1)],
+          holding_registers: [aGroup('a', 0, 1)]
+        })
+        await client.read()
+        expect(Object.keys(client.groupStatuses)).toEqual(['coil', 'a'])
+      }
+
+      it('takes every status with it, of every type', async () => {
+        await readTwo()
+
+        appState.updateConnectionConfig({ unitId: 9 })
+
+        expect(client.groupStatuses).toEqual({})
+      })
+
+      it('starts the failures in a row over', async () => {
+        await readTwo()
+        appState.updateConnectionConfig({ unitId: 9 })
+
+        await client.read()
+
+        expect(client.groupStatuses.coil?.consecutiveFailures).toBe(1)
+      })
+
+      it('keeps them when it is sent the unit id it has', async () => {
+        await readTwo()
+
+        appState.updateConnectionConfig({ unitId: appState.connectionConfig.unitId })
+
+        expect(Object.keys(client.groupStatuses)).toEqual(['coil', 'a'])
+      })
+    })
+
     // Review focus 1
     it('drops the answer of a group that was edited while its request was out', async () => {
       await connectClient()
@@ -4425,11 +4465,12 @@ describe('ModbusClient', () => {
       expect(sentData.every((d: { bit: boolean }) => d.bit === true)).toBe(true)
     })
 
-    // The chunk size and the grid's read length are two separate fields, and
+    // The chunk size and a read group's length are two separate numbers, and
     // the chunk is what goes on the wire.
-    it('sends every coil a chunk read, not the grid length', async () => {
+    it('sends every coil a chunk read, not the length of a read group', async () => {
       await connectClient()
-      appState.updateRegisterConfig({ type: 'coils', length: 10 })
+      appState.updateRegisterConfig({ type: 'coils' })
+      appState.setReadGroups({ ...emptyReadGroups(), coils: [aBitGroup('a', 0, 10)] })
       mockModbusRTU.readCoils.mockImplementation(async (address: number, length: number) => {
         mockModbusRTU._transactions = { '1': createMockTransaction(address, length) }
         return {

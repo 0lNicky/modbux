@@ -22,6 +22,7 @@ import type {
   RegisterValue,
   ReadGroups,
   ReadGroupResult,
+  ReadGroupState,
   ConnectionHealth,
   WriteOutcome,
   SerialPortInfo,
@@ -75,6 +76,7 @@ export const IPC_CHANNELS = [
   'update_connection_config',
   'update_register_config',
   'get_client_state',
+  'get_read_group_state',
   'set_register_mapping',
   'set_read_groups',
   'connect',
@@ -163,6 +165,17 @@ export interface IpcHandlerSpec {
   ['get_client_state']: {
     args: []
     return: ClientState
+  }
+
+  /**
+   * How the last read of each group went, and how the connection is doing.
+   *
+   * `read_group_result` and `connection_health` push these on a change, so a
+   * window that reloads asks, as it does for `get_client_state`.
+   */
+  ['get_read_group_state']: {
+    args: []
+    return: ReadGroupState
   }
 
   /** Set the RegisterMapping, and say whether it was taken. */

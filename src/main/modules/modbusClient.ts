@@ -251,6 +251,8 @@ export class ModbusClient {
     })
 
     appState.watchReadGroups(this._forgetChangedGroups)
+    // A status describes the unit it was read from.
+    appState.watchUnitId(() => this._groupStatuses.clear())
     this._attachClientHandlers()
   }
 

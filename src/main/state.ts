@@ -44,6 +44,7 @@ export class AppState {
   private _registerMapping?: RegisterMapping
   private _readGroups = emptyReadGroups()
   private _readGroupsWatcher?: ReadGroupsWatcher
+  private _unitIdWatcher?: () => void
   private _readGeneration = 0
 
   /**
@@ -59,11 +60,13 @@ export class AppState {
   }
 
   public updateConnectionConfig(config: DeepPartial<ConnectionConfig>): void {
+    const { unitId } = this._connectionConfig
     if (config.unitId !== undefined) this._readGeneration++
     this._connectionConfig = merge<ConnectionConfig, DeepPartial<ConnectionConfig>>(
       this._connectionConfig,
       withoutUndefined(config)
     )
+    if (this._connectionConfig.unitId !== unitId) this._unitIdWatcher?.()
   }
 
   public updateRegisterConfig(config: DeepPartial<RegisterConfig>): void {
@@ -103,5 +106,10 @@ export class AppState {
   /** Calls `watcher` with every change of the groups. There is one watcher. */
   public watchReadGroups(watcher: ReadGroupsWatcher): void {
     this._readGroupsWatcher = watcher
+  }
+
+  /** Calls `watcher` when the unit id becomes another one. There is one watcher. */
+  public watchUnitId(watcher: () => void): void {
+    this._unitIdWatcher = watcher
   }
 }

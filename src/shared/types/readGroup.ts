@@ -114,3 +114,10 @@ export interface ConnectionHealth {
   /** 0 while no reconnect is under way. */
   reconnectAttempt: number
 }
+
+/** What main knows about the groups it has read and the connection they used. */
+export interface ReadGroupState {
+  /** By group id. A group not read yet has none. */
+  statuses: Record<string, ReadGroupStatus>
+  health: ConnectionHealth
+}

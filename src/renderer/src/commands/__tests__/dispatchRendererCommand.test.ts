@@ -3,6 +3,7 @@ import {
   ClientConfigSnapshot,
   defaultConnectionConfig,
   defaultRegisterConfig,
+  emptyReadGroups,
   emptyRegisterMapping
 } from '@shared'
 import {
@@ -15,7 +16,8 @@ const config: ClientConfigSnapshot = {
   name: 'Meter',
   connectionConfig: defaultConnectionConfig,
   registerConfig: defaultRegisterConfig,
-  registerMapping: emptyRegisterMapping()
+  registerMapping: emptyRegisterMapping(),
+  readGroups: emptyReadGroups()
 }
 
 const serverValues = { uuid: 'a', port: '502', byteOrder: 'ABCD' as const, units: {} }

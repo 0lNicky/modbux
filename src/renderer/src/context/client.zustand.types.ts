@@ -8,6 +8,7 @@ import {
   RegisterMapValue,
   RegisterMappingSchema,
   ConnectionConfigSchema,
+  ReadGroup,
   ReadGroups,
   ReadGroupsSchema,
   RegisterConfigSchema,
@@ -22,7 +23,6 @@ import z from 'zod'
 interface Valid {
   host: boolean
   com: boolean
-  length: boolean
 }
 
 export const PersistedClientZustandSchema = z.object({
@@ -33,6 +33,17 @@ export const PersistedClientZustandSchema = z.object({
   readGroups: ReadGroupsSchema
 })
 export type PersistedClientZustand = z.infer<typeof PersistedClientZustandSchema>
+
+/** A group as the user fills it in. Without a byte order it gets the default. */
+export interface ReadGroupDraft {
+  name: string
+  address: number
+  length: number
+  byteOrder?: ByteOrder
+}
+
+/** Whether new groups take the place of the ones there are, or go after them. */
+export type ReadGroupsMode = 'replace' | 'append'
 
 export type ClientZustand = {
   ready: boolean
@@ -69,8 +80,6 @@ export type ClientZustand = {
   setPort: AsyncMaskSetFn
   setHost: AsyncMaskSetFn
   setUnitId: AsyncMaskSetFn
-  setAddress: AsyncMaskSetFn
-  setLength: AsyncMaskSetFn
   setType: (type: RegisterType) => Promise<boolean>
   setCom: AsyncMaskSetFn
   setBaudRate: (baudRate: ModbusBaudRate) => Promise<boolean>
@@ -79,6 +88,7 @@ export type ClientZustand = {
   setStopBits: (stopBits: StopBits) => Promise<boolean>
   setPollRate: (pollRate: number) => Promise<boolean>
   setTimeout: (timeout: number) => Promise<boolean>
+  /** The byte order a new register group starts with. Each group keeps its own. */
   setByteOrder: (byteOrder: ByteOrder) => Promise<boolean>
 
   // Layout configuration settings (i want them to be persistent)
@@ -86,8 +96,33 @@ export type ClientZustand = {
   setAdvancedMode: (advancedMode: boolean) => Promise<boolean>
   setShow64BitValues: (show64BitValues: boolean) => Promise<boolean>
 
-  /** Writes once main has the groups, and answers whether it took them. */
+  /**
+   * Writes once main has the groups, and answers whether it took them. It
+   * records no undo step; the edits below do.
+   */
   setReadGroups: (next: ReadGroups) => Promise<boolean>
+
+  // Edits of the read groups, each one step to undo. Each answers whether main
+  // holds the result, so an edit that changes nothing answers true.
+  /** A blank name gets the one made from the range. */
+  addReadGroup: (type: RegisterType, draft: ReadGroupDraft) => Promise<boolean>
+  updateReadGroup: (
+    type: RegisterType,
+    id: string,
+    changes: Partial<Omit<ReadGroup, 'id'>>
+  ) => Promise<boolean>
+  removeReadGroup: (type: RegisterType, id: string) => Promise<boolean>
+  setReadGroupHidden: (type: RegisterType, id: string, hidden: boolean) => Promise<boolean>
+  /** Hides each group whose last read failed. */
+  hideFailedReadGroups: (type: RegisterType) => Promise<boolean>
+  showAllReadGroups: (type: RegisterType) => Promise<boolean>
+  replaceReadGroups: (
+    type: RegisterType,
+    groups: ReadGroup[],
+    mode: ReadGroupsMode
+  ) => Promise<boolean>
+  /** Makes the groups from the points the mapping holds for `type`. */
+  autoGroupFromMapping: (type: RegisterType, mode: ReadGroupsMode) => Promise<boolean>
   // Version
 
   // Serial port discovery

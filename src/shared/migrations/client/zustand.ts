@@ -61,12 +61,17 @@ export function migrateClientState(
 
   // v4→v5: the toolbar's range becomes one read group. A range that does not
   // parse makes none, and leaves the field missing for `repairPersisted` to
-  // name rather than empty.
+  // name rather than empty. `registerConfig` loses the range either way.
   if (version < 5) {
     delete state.readGroups
     const range = V4RangeSchema.safeParse(state.registerConfig)
     if (range.success) {
       state.readGroups = groupsFromToolbarRange(range.data, () => crypto.randomUUID())
+    }
+    if (typeof state.registerConfig === 'object' && state.registerConfig !== null) {
+      const registerConfig = state.registerConfig as Record<string, unknown>
+      delete registerConfig.address
+      delete registerConfig.length
     }
   }
   dropUnreadableGroupsIn(state)

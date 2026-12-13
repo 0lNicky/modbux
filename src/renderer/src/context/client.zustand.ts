@@ -2,6 +2,9 @@
 import { create } from 'zustand'
 import { mutative } from 'zustand-mutative'
 import { persist } from 'zustand/middleware'
+import { deepEqual } from 'fast-equals'
+import { enqueueSnackbar } from 'notistack'
+import { v4 } from 'uuid'
 import {
   ClientSet,
   PersistedClientZustand,
@@ -18,15 +21,19 @@ import {
   migrateClientState,
   carryFormerClientState,
   CLIENT_ZUSTAND_STORAGE_KEY,
-  clientOwner,
   dropUnreadableReadGroups,
   emptyReadGroups,
   emptyRegisterMapping,
+  groupsFromMapping,
   isConnectionAddressGiven,
-  isReadLengthGiven,
+  isNumberRegister,
+  MAX_READ_GROUPS_PER_TYPE,
+  ReadGroup,
+  readGroupName,
   ReadGroupsSchema,
   RegisterConfig,
   RegisterMapping,
+  RegisterType,
   SerialPortOptions
 } from '@shared'
 import { drawGroupRows, useDataZustand } from './data.zustand'
@@ -73,14 +80,12 @@ export const flushRegisterMappingToMain = async (
 }
 
 /**
- * Drops the rows that answer for another unit id, unless a poll is about to
- * replace them.
- *
- * The address, the length and the type have no part in this. A read asks for
- * the read groups, so the rows still answer what they were asked.
+ * Drops what another unit id answered: every group status, and the rows unless
+ * a poll is about to replace them.
  */
-const clearRegisterDataWhenIdle = (): void => {
-  const { clientState, clearRegisterData } = useDataZustand.getState()
+const forgetFormerUnit = (): void => {
+  const { clientState, clearGroupStatuses, clearRegisterData } = useDataZustand.getState()
+  clearGroupStatuses()
   if (!clientState.polling) clearRegisterData()
 }
 
@@ -142,9 +147,8 @@ const setSerialOption = async <Key extends keyof SerialPortOptions>(
  * One register config field, sent and then written where main took it.
  *
  * `addressBase`, `show64BitValues`, `advancedMode`, `pollRate` and `timeout`
- * differ in nothing but the key. The fields that are not here each have
- * something more: the address and the length come as text, `length` carries a
- * validity flag, the type draws the grid again and the byte order reads again.
+ * differ in nothing but the key. The type draws the grid again and the byte
+ * order is two flags, so neither is here.
  */
 const setRegisterConfigField = async <Key extends keyof ClientRegisterConfigFields>(
   set: ClientSet,
@@ -164,19 +168,37 @@ const setRegisterConfigField = async <Key extends keyof ClientRegisterConfigFiel
 }
 
 /**
- * Ask main for a read, unless it is in no position to answer.
+ * One edit of the groups of `type`, sent, written and recorded as one step.
  *
- * `read` refuses and says so in a snackbar when anything owns the client, and
- * again when nothing is connected, so a caller that asks anyway costs the user
- * a warning it did not ask for. `clientOwner` is the question main asks, which
- * is why it is asked here rather than restated.
+ * Every edit goes through here. Main's schema refuses a type over the limit
+ * too, and all it can say is that the request was invalid, so the limit is
+ * asked first and named. An edit that leaves the groups as they are is not
+ * sent, because main drops the read that is out when groups arrive.
  */
-const readWhenMainCan = (): void => {
-  const { clientState } = useDataZustand.getState()
-  if (clientState.connectState !== 'connected') return
-  if (clientOwner(clientState)) return
-  window.api.read()
+const editReadGroups = async (
+  get: () => ClientZustand,
+  type: RegisterType,
+  groups: ReadGroup[]
+): Promise<boolean> => {
+  const before = get().readGroups
+  if (deepEqual(groups, before[type])) return true
+
+  if (groups.length > MAX_READ_GROUPS_PER_TYPE) {
+    enqueueSnackbar({
+      message: `One register type holds at most ${MAX_READ_GROUPS_PER_TYPE} read groups`,
+      variant: 'error'
+    })
+    return false
+  }
+
+  if (!(await get().setReadGroups({ ...before, [type]: groups }))) return false
+  useUndoZustand.getState().recordClient({ kind: 'readGroups', value: before })
+  return true
 }
+
+/** The same group where it is hidden, or shown, as asked already. */
+const withHidden = (group: ReadGroup, hidden: boolean): ReadGroup =>
+  (group.hidden ?? false) === hidden ? group : { ...group, hidden }
 
 carryFormerClientState(localStorage)
 
@@ -204,7 +226,6 @@ export const useClientZustand = create<
           // fields decide about a value and a value is what disk carries.
           state.valid.host = isConnectionAddressGiven(connectionConfig.tcp.host)
           state.valid.com = isConnectionAddressGiven(connectionConfig.rtu.com)
-          state.valid.length = isReadLengthGiven(registerConfig.length)
         })
       },
       connectionConfig: defaultConnectionConfig,
@@ -293,12 +314,84 @@ export const useClientZustand = create<
         drawGroupRows()
         return true
       },
+      addReadGroup: async (type, { name, address, length, byteOrder }) => {
+        const { readGroups, registerConfig } = get()
+        const group: ReadGroup = {
+          id: v4(),
+          name: name.trim()
+            ? name
+            : readGroupName(type, address, length, registerConfig.addressBase),
+          address,
+          length,
+          ...(isNumberRegister(type) && { byteOrder: byteOrder ?? byteOrderOf(registerConfig) })
+        }
+        return editReadGroups(get, type, [...readGroups[type], group])
+      },
+      updateReadGroup: async (type, id, changes) => {
+        const groups = get().readGroups[type]
+        if (!groups.some((group) => group.id === id)) return false
+        return editReadGroups(
+          get,
+          type,
+          groups.map((group) => (group.id === id ? { ...group, ...changes } : group))
+        )
+      },
+      removeReadGroup: async (type, id) => {
+        const groups = get().readGroups[type]
+        if (!groups.some((group) => group.id === id)) return false
+        return editReadGroups(
+          get,
+          type,
+          groups.filter((group) => group.id !== id)
+        )
+      },
+      setReadGroupHidden: async (type, id, hidden) => {
+        const groups = get().readGroups[type]
+        if (!groups.some((group) => group.id === id)) return false
+        return editReadGroups(
+          get,
+          type,
+          groups.map((group) => (group.id === id ? withHidden(group, hidden) : group))
+        )
+      },
+      hideFailedReadGroups: (type) => {
+        const { groupStatuses } = useDataZustand.getState()
+        const failed = ({ id }: ReadGroup): boolean => {
+          const outcome = groupStatuses[id]?.outcome
+          return outcome !== undefined && outcome !== 'ok'
+        }
+        return editReadGroups(
+          get,
+          type,
+          get().readGroups[type].map((group) => (failed(group) ? withHidden(group, true) : group))
+        )
+      },
+      showAllReadGroups: (type) =>
+        editReadGroups(
+          get,
+          type,
+          get().readGroups[type].map((group) => withHidden(group, false))
+        ),
+      replaceReadGroups: (type, groups, mode) =>
+        editReadGroups(
+          get,
+          type,
+          mode === 'append' ? [...get().readGroups[type], ...groups] : groups
+        ),
+      autoGroupFromMapping: (type, mode) => {
+        const { registerConfig, registerMapping, replaceReadGroups } = get()
+        const groups = groupsFromMapping(type, registerMapping[type], {
+          byteOrder: byteOrderOf(registerConfig),
+          addressBase: registerConfig.addressBase,
+          createId: () => v4()
+        })
+        return replaceReadGroups(type, groups, mode)
+      },
 
       // Configuration actions
       valid: {
         host: true,
-        com: true,
-        length: true
+        com: true
       },
       //
       //
@@ -310,14 +403,14 @@ export const useClientZustand = create<
       // that wrote it persisted `null` and lost the whole config on the next
       // launch. A round trip is shorter than the gap between two keystrokes, so
       // no field waits on the answer. The exception is a field carrying a
-      // validity flag, which sends nothing while that flag is false; the host,
-      // the COM port and the length each say why where they stand.
+      // validity flag, which sends nothing while that flag is false; the host
+      // and the COM port each say why where they stand.
       //
       // Nine of them differ in nothing but a key under `rtu.options` or under
       // `registerConfig`, and those are one line each over `setSerialOption`
       // or `setRegisterConfigField` above. Every setter still written out
       // below has its own reason: a payload of another shape, a string to
-      // convert, a validity flag, a grid to clear, a read to ask for.
+      // convert, a validity flag, a grid to clear or to draw again.
       setProtocol: async (protocol) => {
         if (!get().ready) return false
         if (!isDisconnected()) return false
@@ -435,48 +528,7 @@ export const useClientZustand = create<
           state.connectionConfig.unitId = newUnitId
         })
         recordField('unitId', currentState.connectionConfig.unitId, newUnitId)
-        clearRegisterDataWhenIdle()
-        return true
-      },
-      setAddress: async (address) => {
-        const currentState = get()
-        if (!currentState.ready) return false
-
-        const newAddress = Number(address)
-        if (newAddress === currentState.registerConfig.address) return true
-
-        if (!(await window.api.updateRegisterConfig({ address: newAddress }))) return false
-
-        set((state) => {
-          state.registerConfig.address = newAddress
-        })
-        recordField('address', currentState.registerConfig.address, newAddress)
-        return true
-      },
-      setLength: async (length, valid) => {
-        const currentState = get()
-        if (!currentState.ready) return false
-
-        const newLength = Number(length)
-
-        // The field reads its length from the store, so an empty or zero one is
-        // kept here and never sent.
-        if (!valid) {
-          set((state) => {
-            state.valid.length = false
-            state.registerConfig.length = newLength
-          })
-          recordField('length', currentState.registerConfig.length, newLength)
-          return false
-        }
-
-        if (!(await window.api.updateRegisterConfig({ length: newLength }))) return false
-
-        set((state) => {
-          state.valid.length = true
-          state.registerConfig.length = newLength
-        })
-        recordField('length', currentState.registerConfig.length, newLength)
+        forgetFormerUnit()
         return true
       },
       setType: async (type) => {
@@ -502,11 +554,6 @@ export const useClientZustand = create<
           state.registerConfig.byteSwap = byteSwap
         })
         recordField('byteOrder', before, byteOrder)
-
-        // The rows on screen were read in the other byte order, and the
-        // conversion happens where the reading does, so they stay that way
-        // until the next read. An empty grid has nothing to put right.
-        if (useDataZustand.getState().registerData.length > 0) readWhenMainCan()
         return true
       },
       // Reading

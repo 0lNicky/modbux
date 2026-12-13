@@ -3,6 +3,7 @@ import { ConnectionConfigSchema, RegisterConfigSchema, RegisterMappingSchema } f
 import { UnitIdStringSchema } from './unitid'
 import { ByteOrderSchema } from './byteOrder'
 import { PortSchema, RegisterAddressSchema, UnitIdSchema } from './ranges'
+import { ReadGroupsSchema } from './readGroup'
 import { RegisterTypeSchema } from './register'
 import { ServerRegistersPerUnitSchema, ServerUuidSchema } from './server'
 
@@ -21,7 +22,8 @@ export const ClientConfigSnapshotSchema = z.object({
   name: z.string(),
   connectionConfig: ConnectionConfigSchema,
   registerConfig: RegisterConfigSchema,
-  registerMapping: RegisterMappingSchema
+  registerMapping: RegisterMappingSchema,
+  readGroups: ReadGroupsSchema
 })
 export type ClientConfigSnapshot = z.infer<typeof ClientConfigSnapshotSchema>
 
@@ -164,16 +166,12 @@ export type ClientSetConnectionResult = z.infer<typeof ClientSetConnectionResult
 
 /**
  * What `client_apply_point_table` takes: the mapping that replaces the one the
- * client holds, the read window over it, and the byte order and unit id the
- * table names, where it names them.
+ * client holds, the register type to show, and the byte order and unit id the
+ * table names, where it names them. The read groups follow from the mapping.
  */
 export const ClientApplyPointTablePayloadSchema = z.object({
   registerMapping: RegisterMappingSchema,
-  window: z.object({
-    type: RegisterTypeSchema,
-    address: RegisterAddressSchema,
-    length: z.number().int().min(1).max(65535)
-  }),
+  registerType: RegisterTypeSchema,
   byteOrder: ByteOrderSchema.optional(),
   unitId: UnitIdSchema.optional()
 })
