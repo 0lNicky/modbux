@@ -19,6 +19,13 @@ export interface ScanGroup {
   rows: RegisterData[]
 }
 
+/** How the last write from a read group went. */
+export interface WriteResult {
+  ok: boolean
+  message: string
+  at: number
+}
+
 export interface DataZustand {
   // Register scans
   scanGroups: Record<RegisterType, ScanGroup | undefined>
@@ -42,6 +49,12 @@ export interface DataZustand {
   /** Takes main's statuses for the groups this store has none of. */
   adoptGroupStatuses: (statuses: Record<string, ReadGroupStatus>) => void
   clearGroupStatuses: () => void
+
+  // Writes, by the id of the group they were made from
+  writeResults: Record<string, WriteResult | undefined>
+  /** Replaces the result of the group, and takes it away after ten seconds. */
+  setWriteResult: (groupId: string, result: Omit<WriteResult, 'at'>) => void
+  dismissWriteResult: (groupId: string) => void
 
   // Connection health
   connectionHealth: ConnectionHealth

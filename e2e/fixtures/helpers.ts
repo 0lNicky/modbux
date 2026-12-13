@@ -787,87 +787,98 @@ export async function setServerEndianness(p: Page, endian: Endian): Promise<void
   await expect(btn).toHaveClass(/Mui-selected/)
 }
 
+/** Take away the result of a write before, so the next one is not read off it. */
+async function dismissWriteResult(p: Page, groupIndex: number): Promise<void> {
+  const result = p.getByTestId(`group-write-result-${groupIndex}`)
+  // It also goes by itself, and can do so between a look and a press.
+  if ((await result.count()) > 0) {
+    await p
+      .getByTestId(`group-write-result-dismiss-${groupIndex}`)
+      .click({ timeout: 2000 })
+      .catch(() => undefined)
+  }
+  await expect(result).toHaveCount(0)
+}
+
+/** Wait for the header of a group to say that a write was taken */
+export async function expectWritten(p: Page, groupIndex = 0): Promise<void> {
+  await expect(p.getByTestId(`group-write-result-${groupIndex}`)).toHaveAttribute('data-ok', 'true')
+}
+
+/** Open the write dialog of a holding register, from its row in one group */
+export async function openWriteRegister(p: Page, address: number, groupIndex = 0): Promise<void> {
+  // The write button lives in the rightmost column, which column
+  // virtualisation drops on a window narrow enough.
+  await scrollToCell(p, address, 'actions', groupIndex)
+  await rowLocator(p, address, groupIndex).getByTestId(`write-action-${address}`).click()
+  await expect(p.getByTestId('write-value-input')).toBeVisible()
+}
+
 /** Write a value to a holding register via the write dialog */
 export async function writeRegister(
   p: Page,
   address: number,
   value: string,
   fc: 'fc6' | 'fc16',
-  dataType?: string
+  dataType?: string,
+  groupIndex = 0
 ): Promise<void> {
-  // The write button lives in the rightmost column, which column
-  // virtualisation drops on a window narrow enough.
-  await scrollToColumn(p, 'actions', address)
-  await p.getByTestId(`write-action-${address}`).click()
-  await expect(p.getByTestId('write-value-input')).toBeVisible()
-
-  if (dataType) {
-    await selectDataType(p, dataType)
-  }
-
-  const valueInput = p.getByTestId('write-value-input').locator('input')
-  await valueInput.fill(value)
+  await dismissWriteResult(p, groupIndex)
+  await openWriteRegister(p, address, groupIndex)
+  if (dataType) await selectDataType(p, dataType)
+  await p.getByTestId('write-value-input').locator('input').fill(value)
 
   await p.getByTestId(`write-${fc}-btn`).click()
-  // Close the write dialog
-  await p.keyboard.press('Escape')
-  await expect(p.getByTestId('write-value-input')).not.toBeVisible({ timeout: 5000 })
+  await expect(p.getByTestId('write-value-input')).toHaveCount(0)
+  await expectWritten(p, groupIndex)
 }
 
-/** Write a coil state via the write dialog */
-export async function writeCoil(p: Page, address: number, state: boolean): Promise<void> {
-  // The write button lives in the rightmost column, which column
-  // virtualisation drops on a window narrow enough.
-  await scrollToColumn(p, 'actions', address)
-  await p.getByTestId(`write-action-${address}`).click()
-  await expect(p.getByTestId(`write-coil-${address}-select-btn`)).toBeVisible()
-
-  await setCoilButton(p, address, state)
-
-  await p.getByTestId('write-fc5-btn').click()
-  await p.getByTestId('write-submit-btn').click()
-
-  // Close the dialog
-  await p.keyboard.press('Escape')
-  await expect(p.getByTestId(`write-coil-${address}-select-btn`)).not.toBeVisible()
+/** Write one coil with the ON or OFF of its row in one group */
+export async function writeCoil(
+  p: Page,
+  address: number,
+  state: boolean,
+  groupIndex = 0
+): Promise<void> {
+  await dismissWriteResult(p, groupIndex)
+  await scrollToCell(p, address, 'control', groupIndex)
+  await rowLocator(p, address, groupIndex)
+    .getByTestId(`coil-${state ? 'on' : 'off'}-${address}`)
+    .click()
+  await p.getByTestId('coil-confirm-btn').click()
+  await expect(p.getByTestId('coil-confirm-btn')).toHaveCount(0)
+  await expectWritten(p, groupIndex)
 }
 
 /**
- * Click a coil button only when it is not already showing the state you want.
+ * Write the coils of a group from `address` to its end with one FC15, the ones
+ * in `states` changed and the others as they were read.
  *
- * The dialog opens with what the grid holds, so a coil the device already
- * answered TRUE for opens pressed, and clicking it would send the opposite of
- * what the caller asked for.
+ * `address` is typed as it is, so the address base on screen has to be 0.
  */
-async function setCoilButton(p: Page, address: number, state: boolean): Promise<void> {
-  const coil = p.getByTestId(`write-coil-${address}-select-btn`)
-  if ((await coil.getAttribute('aria-pressed')) !== String(state)) await coil.click()
-}
-
-/** Open the write dialog on `address`, set the given coils, and send FC15 */
 export async function writeCoilsFc15(
   p: Page,
   address: number,
-  states: Record<number, boolean>
+  states: Record<number, boolean>,
+  groupIndex = 0
 ): Promise<void> {
-  // The write button lives in the rightmost column, which column
-  // virtualisation drops on a window narrow enough.
-  await scrollToColumn(p, 'actions', address)
-  await p.getByTestId(`write-action-${address}`).click()
-  await expect(p.getByTestId(`write-coil-${address}-select-btn`)).toBeVisible()
-
-  await p.getByTestId('write-fc15-btn').click()
+  await dismissWriteResult(p, groupIndex)
+  await p.getByTestId(`group-header-write-multiple-${groupIndex}`).click()
+  await p.getByTestId('write-coils-from-input').locator('input').fill(String(address))
 
   for (const [coilAddress, state] of Object.entries(states)) {
-    await expect(p.getByTestId(`write-coil-${coilAddress}-select-btn`)).toBeVisible()
-    await setCoilButton(p, Number(coilAddress), state)
+    const cell = p.getByTestId(`write-coils-cell-${coilAddress}`)
+    const wanted = state ? '1' : '0'
+    // A cell nobody read turns ON first, and OFF at the next press.
+    for (let presses = 0; presses < 2; presses++) {
+      if ((await cell.getAttribute('data-value')) !== wanted) await cell.click()
+    }
+    await expect(cell).toHaveAttribute('data-value', wanted)
   }
 
-  await p.getByTestId('write-submit-btn').click()
-
-  // Close the dialog
-  await p.keyboard.press('Escape')
-  await expect(p.getByTestId(`write-coil-${address}-select-btn`)).not.toBeVisible()
+  await p.getByTestId('write-coils-submit-btn').click()
+  await expect(p.getByTestId('write-coils-submit-btn')).toHaveCount(0)
+  await expectWritten(p, groupIndex)
 }
 
 /** Ensure a server panel is in the desired collapse state */

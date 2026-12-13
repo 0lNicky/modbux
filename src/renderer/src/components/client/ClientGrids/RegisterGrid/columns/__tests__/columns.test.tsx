@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /// <reference types="@testing-library/jest-dom/vitest" />
 import { act, render, renderHook } from '@testing-library/react'
-import type { GridColDef } from '@mui/x-data-grid/models'
+import type { GridActionsColDef, GridColDef } from '@mui/x-data-grid/models'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -90,7 +90,22 @@ describe('a row of a group that has no good read', () => {
     expect(valueAt(columnOf(columns, 'dataType'), unread)).toBe('uint16')
     expect(valueAt(columnOf(columns, 'scalingFactor'), unread)).toBe(0.1)
     expect(valueAt(columnOf(columns, 'comment'), unread)).toBe('Pump')
-    expect(columns.map(({ field }) => field)).toContain('actions')
+  })
+})
+
+describe('the write column', () => {
+  const actionsOf = (row: GridPointRow): unknown[] => {
+    const column = columnOf(show('holding_registers'), 'actions') as GridActionsColDef<GridRow>
+    return [...column.getActions({ row } as never)]
+  }
+
+  it('has a pencil on a row nobody read', () => {
+    expect(actionsOf(unread)).toHaveLength(1)
+  })
+
+  it('has none on a row a scan found, read as it is', () => {
+    const data = { ...getDummyRegisterData(5), isScanned: true }
+    expect(actionsOf({ ...unread, id: 'scan:5', groupId: 'scan', data })).toEqual([])
   })
 })
 
@@ -113,7 +128,7 @@ describe('the address column', () => {
 })
 
 describe('the columns the View menu takes away', () => {
-  const FIELDS: Record<string, string> = { binary: 'bin', write: 'actions', control: 'actions' }
+  const FIELDS: Record<string, string> = { binary: 'bin', write: 'actions' }
   const everyChoice = RegisterTypeSchema.options.flatMap((type) =>
     CLIENT_COLUMNS[type].map((column) => [type, column] as const)
   )

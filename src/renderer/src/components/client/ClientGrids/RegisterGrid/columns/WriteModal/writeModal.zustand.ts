@@ -1,6 +1,19 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
+import { valueInHex } from '@renderer/components/shared/registerHex'
 import { MaskSetFn } from '@renderer/context/client.zustand.types'
-import { BaseDataType, BaseDataTypeSchema, RegisterData } from '@shared'
+import {
+  BaseDataType,
+  BaseDataTypeSchema,
+  ByteOrder,
+  FLOAT32_MAX,
+  getAddressFitError,
+  getValueRangeError,
+  isScaled,
+  nearestRawValue,
+  RegisterMapValue,
+  scalableDataTypes,
+  scalingHasInverse
+} from '@shared'
 import { create } from 'zustand'
 import { mutative } from 'zustand-mutative'
 
@@ -21,27 +34,74 @@ export const writeDataTypeFor = (mapped: unknown): BaseDataType => {
 }
 
 /**
- * The coil list the write dialog starts from: what the grid holds for the
- * range, and false for an address it has no row for.
+ * What the field takes.
  *
- * FC15 sends every coil from the opened address to the end of the range, so a
- * list that starts out all false writes false over every coil the user did not
- * touch. The rows are what the device answered on the last read, so they are
- * what goes back out.
+ * - `plain`: the grid does not scale the value, so there is one number for it.
+ * - `engineering`: the number the grid shows.
+ * - `raw`: the number in the registers, because the View menu shows raw values.
+ * - `no-inverse`: that number as well, because the scaling cannot be undone.
  */
-export const seedCoils = (
-  registerData: RegisterData[],
-  firstAddress: number,
-  length: number
-): boolean[] => {
-  const coils: boolean[] = Array(length).fill(false)
+export type ValueEntry = 'plain' | 'engineering' | 'raw' | 'no-inverse'
 
-  registerData.forEach((row) => {
-    const index = row.id - firstAddress
-    if (index >= 0 && index < length) coils[index] = row.bit
-  })
+/**
+ * The mapping's scaling is about its own data type, so a value written as
+ * another one is not scaled.
+ */
+export const valueEntryFor = (
+  dataType: BaseDataType,
+  point: RegisterMapValue | undefined,
+  showRaw: boolean
+): ValueEntry => {
+  const scaled =
+    point?.dataType === dataType && scalableDataTypes.includes(dataType) && isScaled(point)
+  if (!scaled) return 'plain'
+  if (showRaw) return 'raw'
+  return scalingHasInverse(point) ? 'engineering' : 'no-inverse'
+}
 
-  return coils
+/** What goes out, or why nothing can. */
+export type WriteDraft = { ok: true; raw: number; hex: string } | { ok: false; problem: string }
+
+export const draftWrite = ({
+  dataType,
+  value,
+  valid,
+  entry,
+  point,
+  address,
+  byteOrder
+}: {
+  dataType: BaseDataType
+  value: string
+  valid: boolean
+  entry: ValueEntry
+  point: RegisterMapValue | undefined
+  address: number
+  byteOrder: ByteOrder
+}): WriteDraft => {
+  const refuse = (problem: string): WriteDraft => ({ ok: false, problem })
+
+  if (dataType === 'none' || dataType === 'utf8') {
+    return refuse('ModKit cannot write a value of this type')
+  }
+  // An empty field is `Number('')`, which is 0, and 0 is a value the device
+  // accepts without complaint. The mask says whether anything was typed, and it
+  // lets a lone separator through.
+  const typed = Number(value)
+  if (!valid || Number.isNaN(typed)) return refuse('Type a value')
+  if (getAddressFitError(dataType, address)) {
+    return refuse(`The registers of a ${dataType} run past the last address`)
+  }
+
+  const raw = entry === 'engineering' ? nearestRawValue(typed, dataType, point) : typed
+  const problem =
+    Math.abs(raw) > (dataType === 'float' ? FLOAT32_MAX : Number.MAX_VALUE)
+      ? `A ${dataType} cannot hold a number this large`
+      : getValueRangeError(dataType, raw)
+  if (problem)
+    return refuse(entry === 'engineering' ? `The raw value is ${raw}. ${problem}` : problem)
+
+  return { ok: true, raw, hex: valueInHex(dataType, raw, byteOrder) }
 }
 
 interface ValueInputZustand {
@@ -51,13 +111,6 @@ interface ValueInputZustand {
   valid: boolean
   setValue: MaskSetFn
   resetValue: () => void
-  address: number
-  setAddress: (address: number) => void
-  coilFunction: 5 | 15
-  setCoilFunction: (coilFunction: 5 | 15) => void
-  coils: boolean[]
-  initCoils: (coils: boolean[]) => void
-  setCoils: (coil: boolean, index: number) => void
 }
 
 export const useValueInputZustand = create<ValueInputZustand, [['zustand/mutative', never]]>(
@@ -81,25 +134,6 @@ export const useValueInputZustand = create<ValueInputZustand, [['zustand/mutativ
       set((state) => {
         state.value = '0'
         state.valid = true
-      }),
-    address: 0,
-    setAddress: (address: number) =>
-      set((state) => {
-        state.address = address
-      }),
-    coilFunction: 5,
-    setCoilFunction: (coilFunction: 5 | 15) =>
-      set((state) => {
-        state.coilFunction = coilFunction
-      }),
-    coils: [],
-    initCoils: (coils) =>
-      set((state) => {
-        state.coils = coils
-      }),
-    setCoils: (coil, index) =>
-      set((state) => {
-        state.coils[index] = coil
       })
   }))
 )

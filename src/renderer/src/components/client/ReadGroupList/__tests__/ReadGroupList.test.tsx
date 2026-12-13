@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /// <reference types="@testing-library/jest-dom/vitest" />
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { DateTime } from 'luxon'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -21,6 +21,8 @@ const { useClientZustand } = await import('@renderer/context/client.zustand')
 const { useDataZustand } = await import('@renderer/context/data.zustand')
 const { useLayoutZustand } = await import('@renderer/context/layout.zustand')
 const { useReadGroupDialogZustand } = await import('../readGroupDialog.zustand')
+const { useWriteCoilsDialogZustand } =
+  await import('@renderer/components/client/WriteCoilsDialog/writeCoilsDialog.zustand')
 const { default: ReadGroupList } = await import('../ReadGroupList')
 
 const AT = new Date(2026, 11, 14, 12, 3, 5).getTime()
@@ -126,6 +128,39 @@ describe('a press on a group', () => {
     await waitFor(() => expect(shown()).toHaveLength(1))
 
     expect(useLayoutZustand.getState().scrollToGroupId).toBeUndefined()
+  })
+})
+
+describe('Write multiple', () => {
+  beforeEach(() => {
+    useWriteCoilsDialogZustand.setState({ open: false })
+    useDataZustand.setState({
+      clientState: { ...defaultClientState, connectState: 'connected' }
+    })
+  })
+
+  it('opens the dialog on its group and does not press the row', async () => {
+    show([coils('a', 0), coils('b', 5)])
+
+    await press('group-write-multiple-1')
+
+    expect(useWriteCoilsDialogZustand.getState()).toMatchObject({ open: true, group: { id: 'b' } })
+    expect(useLayoutZustand.getState().scrollToGroupId).toBeUndefined()
+  })
+
+  it('is for coils, with a connection', () => {
+    const { unmount } = show([coils('a', 0)])
+    act(() => useDataZustand.setState({ clientState: { ...defaultClientState } }))
+    expect(screen.getByTestId('group-write-multiple-0')).toBeDisabled()
+    unmount()
+
+    useClientZustand.setState((state) => ({
+      registerConfig: { ...state.registerConfig, type: 'discrete_inputs' },
+      readGroups: { ...emptyReadGroups(), discrete_inputs: [coils('a', 0)] }
+    }))
+    render(<ReadGroupList />)
+    expect(screen.getByTestId('group-edit-0')).toBeInTheDocument()
+    expect(screen.queryByTestId('group-write-multiple-0')).not.toBeInTheDocument()
   })
 })
 

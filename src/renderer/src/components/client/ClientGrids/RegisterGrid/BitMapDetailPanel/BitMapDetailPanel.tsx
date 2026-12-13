@@ -3,10 +3,13 @@ import { useDataZustand } from '@renderer/context/data.zustand'
 import { useClientZustand } from '@renderer/context/client.zustand'
 import { meme } from '@renderer/components/shared/inputs/meme'
 import { useCallback, useEffect, useRef } from 'react'
+import { writeToGroup } from '@renderer/components/client/writeToGroup'
 import { BitColor, BitMapConfig, ByteOrder } from '@shared'
+import { SCAN_GROUP_ID } from '../gridRows'
 import BitIndicator from './BitIndicator'
 
 interface BitMapDetailPanelProps {
+  groupId: string
   address: number
   byteOrder: ByteOrder | undefined
   /** Undefined while the group has no good read. */
@@ -20,7 +23,7 @@ const BIT_INDICES = Array.from({ length: 16 }, (_, i) => i)
 // ─────────────────────────────────────────────────────────────────────────────
 
 const BitMapDetailPanel = meme((props: BitMapDetailPanelProps): JSX.Element => {
-  const { address, byteOrder, word } = props
+  const { groupId, address, byteOrder, word } = props
 
   // In a ref for the toggle, so a poll that changes the word leaves the handler
   // the sixteen indicators hold the same. The 0 is never written: an indicator
@@ -35,15 +38,15 @@ const BitMapDetailPanel = meme((props: BitMapDetailPanelProps): JSX.Element => {
   )
 
   const registerType = useClientZustand((z) => z.registerConfig.type)
-  const writable = registerType === 'holding_registers'
+  const writable = registerType === 'holding_registers' && groupId !== SCAN_GROUP_ID
   const connectState = useDataZustand((z) => z.clientState.connectState)
-  const polling = useDataZustand((z) => z.clientState.polling)
+  const shown = useClientZustand((z) => address + Number(z.registerConfig.addressBase))
 
   // Main refuses a write while one is in flight, and holds it until the read
   // back is in. Sixteen toggles one click apart are what that refusal is for,
   // so the bits go inert for that stretch instead.
   const writing = useDataZustand((z) => z.clientState.writing)
-  const canWrite = writable && connectState === 'connected' && !polling && !writing
+  const canWrite = writable && connectState === 'connected' && !writing
 
   const handleToggle = useCallback(
     (bitIndex: number, currentValue: boolean) => {
@@ -52,7 +55,7 @@ const BitMapDetailPanel = meme((props: BitMapDetailPanelProps): JSX.Element => {
       const newUint16 = currentValue
         ? currentUint16 & ~(1 << bitIndex) // clear bit
         : currentUint16 | (1 << bitIndex) // set bit
-      window.api.write({
+      void writeToGroup(groupId, `Write ${shown} bit ${bitIndex} = ${currentValue ? 0 : 1}`, {
         address,
         dataType: 'uint16',
         type: 'holding_registers',
@@ -61,7 +64,7 @@ const BitMapDetailPanel = meme((props: BitMapDetailPanelProps): JSX.Element => {
         byteOrder
       })
     },
-    [address, byteOrder, canWrite]
+    [groupId, address, shown, byteOrder, canWrite]
   )
 
   // Every one of these takes the bit it is about, because `BitIndicator` is

@@ -10,6 +10,7 @@ import ReadGroupList from '@renderer/components/client/ReadGroupList/ReadGroupLi
 import ScanRegisters from '@renderer/components/client/ScanRegisters/ScanRegisters'
 import ScanUnitIds from '@renderer/components/client/ScanUnitIds/ScanUnitIds'
 import TypeTabs from '@renderer/components/client/TypeTabs/TypeTabs'
+import WriteCoilsDialog from '@renderer/components/client/WriteCoilsDialog/WriteCoilsDialog'
 import { useClientZustand } from '@renderer/context/client.zustand'
 
 const Client = meme(() => {
@@ -46,6 +47,7 @@ const Client = meme(() => {
         </Box>
         <ScanRegisters />
         <ScanUnitIds />
+        <WriteCoilsDialog />
       </Box>
     </Fade>
   )

@@ -1,8 +1,16 @@
 import { describe, it, expect } from 'vitest'
-import type { AddressGroup, RegisterData, RegisterMapObject } from '../types'
+import type { AddressGroup, DataType, RegisterData, RegisterMapObject } from '../types'
+import { scalableDataTypes } from '../types/datatype'
 import { convertRegisterData } from '../conversion'
 import { byteOrderFlags } from '../types/byteOrder'
-import { engineeringValue, linearInterpolate, scaleValue } from '../engineeringValue'
+import {
+  engineeringValue,
+  isScaled,
+  linearInterpolate,
+  nearestRawValue,
+  scaleValue,
+  scalingHasInverse
+} from '../engineeringValue'
 
 /** A row carrying the utf8 the read buffer holds from this address onward. */
 const rowAt = (address: number, utf8: string | Uint8Array): RegisterData => ({
@@ -370,5 +378,92 @@ describe('scaleValue', () => {
         interpolate: { x1: '0', x2: '3', y1: '0', y2: '1' }
       })
     ).toBe(0)
+  })
+})
+
+describe('nearestRawValue', () => {
+  const milliamps = { x1: '4', x2: '20', y1: '0', y2: '100' }
+
+  // `raw` is what the register holds and `shown` what the grid makes of it, so
+  // a typed `shown` has to come back as `raw`.
+  it.each<[DataType, number, number, number]>([
+    ['int16', -250, 0.1, -25],
+    ['uint16', 253, 0.1, 25.3],
+    ['int32', -123457, 0.001, -123.457],
+    ['uint32', 4000000003, 0.01, 40000000.03],
+    ['int64', -9007199254, 0.5, -4503599627],
+    ['uint64', 9007199254, 10, 90071992540],
+    ['float', 31.4, 0.1, 3.14],
+    ['double', 2.718281828, 100, 271.8281828]
+  ])('gives back the %s the grid scaled: %d by %d', (dataType, raw, scalingFactor, shown) => {
+    const point = { dataType, scalingFactor }
+    expect(scaleValue(String(raw), dataType, point)).toBe(shown)
+
+    expect(nearestRawValue(shown, dataType, point)).toBe(raw)
+  })
+
+  it('has a round trip for each type the grid scales, through a factor and a line', () => {
+    for (const dataType of scalableDataTypes) {
+      const point = { dataType, scalingFactor: 0.5, interpolate: milliamps }
+      // 24 by 0.5 is 12 mA, which is halfway.
+      expect(scaleValue('24', dataType, point)).toBe(50)
+      expect(nearestRawValue(50, dataType, point)).toBe(24)
+    }
+  })
+
+  it.each<[DataType, number, number]>([
+    ['int16', 25.34, 253],
+    ['int16', 25.36, 254],
+    ['int32', -25.36, -254],
+    ['uint64', 0.04, 0],
+    ['float', 25.36, 253.6],
+    ['double', 25.36, 253.6],
+    ['double', 0.7, 7]
+  ])('rounds for an %s of %d, and keeps a fraction where the type does', (dataType, typed, raw) => {
+    expect(nearestRawValue(typed, dataType, { scalingFactor: 0.1 })).toBe(raw)
+  })
+
+  it('answers 0 and not -0 for a small negative number', () => {
+    expect(nearestRawValue(-0.04, 'int16', { scalingFactor: 0.1 })).toBe(0)
+  })
+})
+
+describe('scalingHasInverse', () => {
+  const line = { x1: '0', x2: '10', y1: '0', y2: '100' }
+
+  it.each([
+    ['no mapping', undefined, true],
+    ['a factor', { scalingFactor: 0.1 }, true],
+    ['a negative factor', { scalingFactor: -1 }, true],
+    ['a line', { interpolate: line }, true],
+    ['a factor of 0', { scalingFactor: 0 }, false],
+    ['a line with one x', { interpolate: { ...line, x1: '10.0' } }, false],
+    ['a line with one y', { interpolate: { ...line, y2: '0.0' } }, false],
+    ['an endpoint that is no number', { interpolate: { ...line, x1: '-' } }, false]
+  ])('of %s', (_name, scaling, answer) => {
+    expect(scalingHasInverse(scaling)).toBe(answer)
+  })
+})
+
+describe('isScaled', () => {
+  it.each([
+    ['no mapping', undefined, false],
+    ['a factor of 1', { scalingFactor: 1 }, false],
+    ['a factor', { scalingFactor: 0.1 }, true],
+    ['a factor of 0', { scalingFactor: 0 }, true],
+    [
+      'the line the dialog resets to',
+      { interpolate: { x1: '0', x2: '1', y1: '0', y2: '1' } },
+      false
+    ],
+    ['a line', { interpolate: { x1: '0', x2: '1', y1: '0', y2: '2' } }, true],
+    [
+      'a line that moves every value',
+      { interpolate: { x1: '0', x2: '1', y1: '5', y2: '6' } },
+      true
+    ],
+    ['a line with one x', { interpolate: { x1: '3', x2: '3', y1: '3', y2: '3' } }, true]
+  ])('of %s', (_name, scaling, answer) => {
+    expect(isScaled(scaling)).toBe(answer)
   })
 })

@@ -24,6 +24,11 @@ const noScanGroups = (): Record<RegisterType, ScanGroup | undefined> => ({
   holding_registers: undefined
 })
 
+/** How long the header of a group shows the result of a write. */
+const WRITE_RESULT_MS = 10_000
+
+const writeResultTimeouts = new Map<string, ReturnType<typeof setTimeout>>()
+
 /**
  * What main pushes about the client, held for as long as the window lives.
  *
@@ -42,7 +47,7 @@ const noScanGroups = (): Record<RegisterType, ScanGroup | undefined> => ({
  * transaction per request.
  */
 export const useDataZustand = create<DataZustand, [['zustand/mutative', never]]>(
-  mutative((set) => ({
+  mutative((set, get) => ({
     // Register scans
     scanGroups: noScanGroups(),
     startScanGroup: ({ type, range }) =>
@@ -95,6 +100,26 @@ export const useDataZustand = create<DataZustand, [['zustand/mutative', never]]>
       set((state) => {
         state.groupStatuses = {}
       }),
+
+    // Writes
+    writeResults: {},
+    setWriteResult: (groupId, result) => {
+      clearTimeout(writeResultTimeouts.get(groupId))
+      writeResultTimeouts.set(
+        groupId,
+        setTimeout(() => get().dismissWriteResult(groupId), WRITE_RESULT_MS)
+      )
+      set((state) => {
+        state.writeResults[groupId] = { ...result, at: DateTime.now().toMillis() }
+      })
+    },
+    dismissWriteResult: (groupId) => {
+      clearTimeout(writeResultTimeouts.get(groupId))
+      writeResultTimeouts.delete(groupId)
+      set((state) => {
+        delete state.writeResults[groupId]
+      })
+    },
 
     // Connection health
     connectionHealth: { lastResponseAt: undefined, reconnectAttempt: 0 },

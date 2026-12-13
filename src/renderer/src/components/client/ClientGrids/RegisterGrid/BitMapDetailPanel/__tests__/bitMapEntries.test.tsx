@@ -43,7 +43,7 @@ const panelOver = (bitMap: BitMapConfig): void => {
   const mapping = emptyRegisterMapping()
   mapping.holding_registers[0] = { bitMap }
   useClientZustand.setState({ registerMapping: mapping } as never)
-  render(<BitMapDetailPanel address={0} byteOrder="ABCD" word={0} />)
+  render(<BitMapDetailPanel groupId="a" address={0} byteOrder="ABCD" word={0} />)
 }
 
 const bitMapNow = (): BitMapConfig | undefined =>

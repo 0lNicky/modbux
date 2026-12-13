@@ -74,7 +74,12 @@ const BitMapRow = meme(({ point, ...gridRowProps }: BitMapRowProps): JSX.Element
 
       {isExpanded && (
         <div ref={panelRef} style={{ overflow: 'hidden' }}>
-          <BitMapDetailPanel address={address} byteOrder={byteOrder} word={data?.words?.uint16} />
+          <BitMapDetailPanel
+            groupId={groupId}
+            address={address}
+            byteOrder={byteOrder}
+            word={data?.words?.uint16}
+          />
         </div>
       )}
     </div>

@@ -1,11 +1,13 @@
 import Delete from '@mui/icons-material/Delete'
 import Edit from '@mui/icons-material/Edit'
+import EditNote from '@mui/icons-material/EditNote'
 import Visibility from '@mui/icons-material/Visibility'
 import VisibilityOff from '@mui/icons-material/VisibilityOff'
 import Box from '@mui/material/Box'
 import ButtonBase from '@mui/material/ButtonBase'
 import IconButton from '@mui/material/IconButton'
 import Typography from '@mui/material/Typography'
+import { useWriteCoilsDialogZustand } from '@renderer/components/client/WriteCoilsDialog/writeCoilsDialog.zustand'
 import { meme } from '@renderer/components/shared/inputs/meme'
 import { useClientZustand } from '@renderer/context/client.zustand'
 import { useDataZustand } from '@renderer/context/data.zustand'
@@ -24,13 +26,17 @@ interface ReadGroupRowProps {
 
 //
 //
-// Show or hide, edit, delete
+// Write, show or hide, edit, delete
 const RowActions = meme(({ type, group, index }: ReadGroupRowProps) => {
   const { id, name, hidden } = group
+  const connected = useDataZustand((z) => z.clientState.connectState === 'connected')
 
   // The row itself takes a press as well.
   const keepFromRow = useCallback((event: MouseEvent): void => event.stopPropagation(), [])
 
+  const writeMultiple = useCallback((): void => {
+    useWriteCoilsDialogZustand.getState().openFor(group)
+  }, [group])
   const toggleHidden = useCallback((): void => {
     void useClientZustand.getState().setReadGroupHidden(type, id, !hidden)
   }, [type, id, hidden])
@@ -43,6 +49,18 @@ const RowActions = meme(({ type, group, index }: ReadGroupRowProps) => {
 
   return (
     <Box sx={{ display: 'flex', flexShrink: 0 }} onClick={keepFromRow}>
+      {type === 'coils' && (
+        <IconButton
+          size="small"
+          title="Write multiple (FC15)"
+          aria-label={`Write multiple coils of ${name}`}
+          disabled={!connected}
+          onClick={writeMultiple}
+          data-testid={`group-write-multiple-${index}`}
+        >
+          <EditNote fontSize="inherit" />
+        </IconButton>
+      )}
       <IconButton
         size="small"
         title={hidden ? 'Show in the grid' : 'Hide from the grid'}

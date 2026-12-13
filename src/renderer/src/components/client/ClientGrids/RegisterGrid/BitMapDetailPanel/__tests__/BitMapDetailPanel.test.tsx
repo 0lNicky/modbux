@@ -33,7 +33,7 @@ import { defaultClientState } from '@shared'
 import BitMapDetailPanel from '../BitMapDetailPanel'
 
 const panel = (word: number): JSX.Element => (
-  <BitMapDetailPanel address={0} byteOrder="ABCD" word={word} />
+  <BitMapDetailPanel groupId="a" address={0} byteOrder="ABCD" word={word} />
 )
 
 beforeEach(() => {

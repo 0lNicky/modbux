@@ -18,9 +18,10 @@ export const READ_GROUP_STATUS_COLORS: Record<ReadGroupMark, string> = {
 export const SCAN_COLOR = cyan[300]
 export const SCAN_BACKGROUND = alpha(cyan[500], 0.16)
 
-const clock = (at: number): string => DateTime.fromMillis(at).toFormat('HH:mm:ss')
+export const clockText = (at: number): string => DateTime.fromMillis(at).toFormat('HH:mm:ss')
 
-const spanText = (
+/** A range of addresses as the user counts them, such as `0 to 10`. */
+export const addressRangeText = (
   first: number,
   last: number,
   addressBase: RegisterConfig['addressBase']
@@ -36,7 +37,7 @@ export const readGroupRangeText = (
   addressBase: RegisterConfig['addressBase']
 ): string => {
   const unit = isNumberRegister(type) ? 'register' : 'bit'
-  return `${spanText(address, address + length - 1, addressBase)} · ${length} ${unit}${length === 1 ? '' : 's'}`
+  return `${addressRangeText(address, address + length - 1, addressBase)} · ${length} ${unit}${length === 1 ? '' : 's'}`
 }
 
 const failureText = ({ outcome, exceptionCode, message, durationMs }: ReadGroupStatus): string => {
@@ -49,12 +50,12 @@ const failureText = ({ outcome, exceptionCode, message, durationMs }: ReadGroupS
 export const readGroupStatusText = (status: ReadGroupStatus | undefined): string => {
   if (!status) return 'Not read yet'
   const { outcome, durationMs, attemptedAt, consecutiveFailures, lastSuccessAt } = status
-  if (outcome === 'ok') return `${durationMs} ms · ${clock(attemptedAt)}`
+  if (outcome === 'ok') return `${durationMs} ms · ${clockText(attemptedAt)}`
 
   return [
     failureText(status),
     ...(consecutiveFailures > 1 ? [`failed ${consecutiveFailures} times in a row`] : []),
-    ...(lastSuccessAt !== undefined ? [`last OK ${clock(lastSuccessAt)}`] : [])
+    ...(lastSuccessAt !== undefined ? [`last OK ${clockText(lastSuccessAt)}`] : [])
   ].join(' · ')
 }
 
@@ -62,4 +63,5 @@ export const readGroupStatusText = (status: ReadGroupStatus | undefined): string
 export const scanGroupText = (
   { range: [first, last], rows, scannedAt }: ScanGroup,
   addressBase: RegisterConfig['addressBase']
-): string => `${spanText(first, last, addressBase)} · ${rows.length} found · ${clock(scannedAt)}`
+): string =>
+  `${addressRangeText(first, last, addressBase)} · ${rows.length} found · ${clockText(scannedAt)}`

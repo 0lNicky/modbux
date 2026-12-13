@@ -188,15 +188,6 @@ export const dropUnreadableReadGroups = (groups: unknown): ReadGroups => {
   return readable
 }
 
-/** The first visible group that holds `address`. */
-export const visibleReadGroupAt = (
-  groups: readonly ReadGroup[],
-  address: number
-): ReadGroup | undefined =>
-  groups.find(
-    ({ hidden, address: start, length }) => !hidden && address >= start && address < start + length
-  )
-
 /**
  * The ids `after` has no unchanged group for: the group is gone, or its
  * register type or one of `fields` differs.

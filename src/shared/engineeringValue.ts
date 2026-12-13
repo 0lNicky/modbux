@@ -1,4 +1,5 @@
 import round from 'lodash/round'
+import { isIntegerDataType } from './encoding'
 import type {
   AddressGroup,
   DataType,
@@ -58,6 +59,58 @@ export const scaleValue = (
   if (interpolate) scaledValue = linearInterpolate(scaledValue, interpolate)
 
   return round(scaledValue, decimalPlaces + decimalPlacesFloat)
+}
+
+/** A scaling as the mapping holds it, or as a point table does, with numbers for endpoints. */
+interface Scaling {
+  scalingFactor?: number
+  interpolate?: Record<'x1' | 'x2' | 'y1' | 'y2', string | number>
+}
+
+/** Whether `scaleValue` makes another value of a number than the number itself. */
+export const isScaled = ({ scalingFactor = 1, interpolate }: Scaling = {}): boolean => {
+  if (scalingFactor !== 1) return true
+  if (!interpolate) return false
+  const { x1, x2, y1, y2 } = interpolate
+  return Number(x1) !== Number(y1) || Number(x2) !== Number(y2) || Number(x1) === Number(x2)
+}
+
+/** Whether each value comes from one raw value, so that `unscaleValue` can tell which. */
+export const scalingHasInverse = ({ scalingFactor = 1, interpolate }: Scaling = {}): boolean => {
+  if (scalingFactor === 0) return false
+  if (!interpolate) return true
+  const { x1, x2, y1, y2 } = interpolate
+  return (
+    [x1, x2, y1, y2].every((endpoint) => Number.isFinite(Number(endpoint))) &&
+    Number(x1) !== Number(x2) &&
+    Number(y1) !== Number(y2)
+  )
+}
+
+/**
+ * The inverse of `scaleValue`, before any rounding: the interpolation undone,
+ * then the factor. Ask `scalingHasInverse` first.
+ */
+export const unscaleValue = (
+  value: number,
+  { scalingFactor = 1, interpolate }: Scaling = {}
+): number => {
+  if (!interpolate) return value / scalingFactor
+  const [x1, x2] = [Number(interpolate.x1), Number(interpolate.x2)]
+  const [y1, y2] = [Number(interpolate.y1), Number(interpolate.y2)]
+  return (x1 + ((value - y1) * (x2 - x1)) / (y2 - y1)) / scalingFactor
+}
+
+/**
+ * The raw value of `dataType` the grid shows nearest to `value`.
+ *
+ * An integer type takes the nearest whole number. The others keep fifteen
+ * digits, because 0.7 / 0.1 is 6.999999999999999.
+ */
+export const nearestRawValue = (value: number, dataType: DataType, scaling?: Scaling): number => {
+  const raw = unscaleValue(value, scaling)
+  // `+ 0` turns a -0 into 0.
+  return isIntegerDataType(dataType) ? Math.round(raw) + 0 : Number(raw.toPrecision(15))
 }
 
 /**

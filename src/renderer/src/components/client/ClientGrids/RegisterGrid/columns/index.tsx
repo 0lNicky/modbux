@@ -10,6 +10,7 @@ import { hexColumn } from './hex'
 import { binaryColumn } from './binary'
 import { valueColumn } from './value'
 import { commentColumn } from './comment'
+import { controlColumn } from './control'
 import { writeActionColumn } from './write'
 import { interpolationColumn } from './interpolation'
 import { useLayoutZustand } from '@renderer/context/layout.zustand'
@@ -80,8 +81,8 @@ const useRegisterGridColumns = (): GridColDef<GridRow>[] => {
 
     columns.push(...chosen('comment', commentColumn(registerMap)))
 
-    if (type === 'holding_registers') columns.push(...chosen('write', writeActionColumn(type)))
-    if (type === 'coils') columns.push(...chosen('control', writeActionColumn(type)))
+    if (type === 'holding_registers') columns.push(...chosen('write', writeActionColumn))
+    if (type === 'coils') columns.push(...chosen('control', controlColumn))
 
     return columns.map(overGroups)
   }, [type, addressBase, advanced, show64Bit, registerMap, showRaw, choices])

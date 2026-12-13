@@ -1,5 +1,9 @@
+import Close from '@mui/icons-material/Close'
+import EditNote from '@mui/icons-material/EditNote'
 import Search from '@mui/icons-material/Search'
 import Box from '@mui/material/Box'
+import Button from '@mui/material/Button'
+import IconButton from '@mui/material/IconButton'
 import Typography from '@mui/material/Typography'
 import { alpha, Theme } from '@mui/material/styles'
 import { GridRowProps } from '@mui/x-data-grid/components'
@@ -7,6 +11,7 @@ import ReadGroupStatusIcon, {
   ReadGroupMark
 } from '@renderer/components/client/ReadGroupList/ReadGroupStatusIcon'
 import {
+  clockText,
   READ_GROUP_STATUS_COLORS,
   readGroupRangeText,
   readGroupStatusText,
@@ -15,10 +20,12 @@ import {
   scanGroupText
 } from '@renderer/components/client/ReadGroupList/readGroupText'
 import ScanGroupActions from '@renderer/components/client/ReadGroupList/ScanGroupActions'
+import { useWriteCoilsDialogZustand } from '@renderer/components/client/WriteCoilsDialog/writeCoilsDialog.zustand'
 import { meme } from '@renderer/components/shared/inputs/meme'
 import { useClientZustand } from '@renderer/context/client.zustand'
 import { useDataZustand } from '@renderer/context/data.zustand'
-import { ReactNode } from 'react'
+import { ReadGroup } from '@shared'
+import { ReactNode, useCallback } from 'react'
 
 const background = (mark: ReadGroupMark, { palette }: Theme): string => {
   if (mark === 'exception' || mark === 'error') return alpha(palette.error.main, 0.2)
@@ -87,6 +94,65 @@ const HeaderBar = meme(
   )
 )
 
+const WriteMultipleButton = meme(({ group, index }: { group: ReadGroup; index: number }) => {
+  const connected = useDataZustand((z) => z.clientState.connectState === 'connected')
+
+  const open = useCallback((): void => {
+    useWriteCoilsDialogZustand.getState().openFor(group)
+  }, [group])
+
+  return (
+    <Button
+      size="small"
+      variant="text"
+      disabled={!connected}
+      startIcon={<EditNote />}
+      onClick={open}
+      data-testid={`group-header-write-multiple-${index}`}
+      sx={{ py: 0 }}
+    >
+      Write multiple
+    </Button>
+  )
+})
+
+/** How the last write from the group went, apart from how its last read did. */
+const WriteResult = meme(({ groupId, index }: { groupId: string; index: number }) => {
+  const result = useDataZustand((z) => z.writeResults[groupId])
+
+  const dismiss = useCallback((): void => {
+    useDataZustand.getState().dismissWriteResult(groupId)
+  }, [groupId])
+
+  if (!result) return null
+
+  return (
+    <Box
+      data-testid={`group-write-result-${index}`}
+      data-ok={result.ok}
+      sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}
+    >
+      <Typography
+        component="span"
+        variant="caption"
+        sx={{ color: result.ok ? 'success.light' : 'error.light' }}
+      >
+        {result.message} · {clockText(result.at)}
+      </Typography>
+      <IconButton
+        size="small"
+        title="Dismiss"
+        aria-label="Dismiss the write result"
+        onClick={dismiss}
+        data-testid={`group-write-result-dismiss-${index}`}
+        sx={{ p: 0 }}
+      >
+        <Close fontSize="inherit" />
+      </IconButton>
+    </Box>
+  )
+})
+
 interface GroupHeaderRowProps extends HeaderPlace {
   groupId: string
 }
@@ -138,6 +204,8 @@ const GroupHeaderRow = meme(({ groupId, ...place }: GroupHeaderRowProps): JSX.El
       >
         {readGroupStatusText(status)}
       </Typography>
+      {type === 'coils' && <WriteMultipleButton group={group} index={index} />}
+      <WriteResult groupId={groupId} index={index} />
     </HeaderBar>
   )
 })

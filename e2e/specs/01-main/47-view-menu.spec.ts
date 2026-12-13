@@ -211,7 +211,7 @@ test('a column that was taken away is gone after a restart, for its type alone',
     await selectRegisterType(page, 'Coils')
     await expect(rowLocator(page, 0)).toBeVisible()
     await expectColumn(page, 'comment', true)
-    await expectColumn(page, 'actions', true)
+    await expectColumn(page, 'control', true)
   } finally {
     await second.close()
   }
