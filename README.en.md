@@ -71,11 +71,12 @@ and an `.AppImage`, x64 and arm64.
 - Decode every common data type: int16/32/64, uint16/32/64, float, double, bitmap, timestamps (`UNIX` and IEC 870-5 `DATETIME`) and UTF-8 strings; UTF-8 is read-only, the write dialog does not write it
 - Bitmap detail panel: expandable 16-bit view with per-bit toggles, color coding, invert, and inline comments
 - Advanced mode: see all numeric data type interpretations simultaneously
-- `Read configuration` mode: efficiently read only configured registers with automatic grouping, group index column, and inline error rows
+- Read groups: define each request yourself (register type, start address, length), read and poll all of them, and see each one succeed, answer an exception or time out
+- `Group from mapping`: make the read groups from the mapped registers
 - Scan Unit IDs and register ranges, watching the grid fill as the scan walks
 - A unit that answers with an exception is told apart from one that says nothing: the first
   is a device that is there and refusing, the second is nothing on the bus at all
-- Four byte/word orders (`ABCD`, `CDAB`, `BADC`, `DCBA` — swap registers and swap bytes within registers)
+- Four byte/word orders (`ABCD`, `CDAB`, `BADC`, `DCBA`: swap registers and swap bytes within registers), set per read group
 - Scaling factors and linear interpolation
 - Modbus TCP (with hostname/IP) and RTU support with automatic COM port discovery
 - RTU over TCP for serial-to-Ethernet gateways that carry encapsulated RTU frames
@@ -107,7 +108,7 @@ and an `.AppImage`, x64 and arm64.
 **MCP Server:**
 
 - Built-in Model Context Protocol (MCP) server on `http://127.0.0.1:15502/mcp` (Streamable HTTP with Bearer token) and `stdio` bridge (`out/main/mcpStdio.js`)
-- 29 tools, 7 resources, and 4 prompts for driving the client and the server from an AI agent
+- 33 tools, 7 resources, and 4 prompts for driving the client and the server from an AI agent
 - Write protection gate (`Allow writes to devices` switch in Settings)
 
 **State Persistence:**

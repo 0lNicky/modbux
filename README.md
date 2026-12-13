@@ -69,10 +69,11 @@ ModKit 在單一應用程式中支援 Modbus TCP、RTU 與 RTU over TCP，可為
 - 解碼所有常見資料型別：int16/32/64、uint16/32/64、float、double、bitmap、時間戳記（`UNIX` 與 IEC 870-5 `DATETIME`）與 UTF-8 字串；UTF-8 僅供讀取，寫入對話框不支援寫入 UTF-8
 - Bitmap 明細面板：可展開檢視 16 個位元，支援逐位元切換、燈號顏色設定、反相（Invert）與行內註解
 - Advanced mode（進階模式）：同時顯示所有數值資料型別的解碼結果
-- `Read configuration` 模式：僅讀取已設定的暫存器，自動合併分組、顯示群組索引欄位（`G`）與行內錯誤訊息
+- 讀取群組：自行定義每一筆請求（暫存器類型、起始位址、長度），一次讀取或輪詢所有群組，並分別顯示每個群組成功、回傳例外碼或逾時
+- `Group from mapping`：依點位對應產生讀取群組
 - 掃描 Unit ID 與暫存器位址範圍，並在掃描進行時即時填入表格
 - 區分「回傳例外碼的 Unit」與「無回應的 Unit」：前者代表匯流排上有設備但拒絕該請求，後者代表匯流排上沒有該設備
-- 四種位元組與字組順序（`ABCD`、`CDAB`、`BADC`、`DCBA` — 支援交換暫存器順序與交換暫存器內位元組）
+- 四種位元組與字組順序（`ABCD`、`CDAB`、`BADC`、`DCBA`，支援交換暫存器順序與交換暫存器內位元組），每個讀取群組各自設定
 - 縮放係數（Scaling factor）與線性內插（Linear interpolation）
 - 支援 Modbus TCP（主機名稱或 IP）與 RTU，並自動偵測序列埠（COM 埠）
 - 支援 RTU over TCP，適用於傳送封裝 RTU 封包的序列轉乙太網路閘道器
@@ -104,7 +105,7 @@ ModKit 在單一應用程式中支援 Modbus TCP、RTU 與 RTU over TCP，可為
 **MCP 伺服器：**
 
 - 內建 Model Context Protocol (MCP) 伺服器，監聽 `http://127.0.0.1:15502/mcp`（Streamable HTTP + Bearer token）並提供 `stdio` 轉接器（`out/main/mcpStdio.js`）
-- 提供 29 項工具、7 項資源與 4 組提示詞範本，讓 AI 代理程式操控 Client 與 Server
+- 提供 33 項工具、7 項資源與 4 組提示詞範本，讓 AI 代理程式操控 Client 與 Server
 - 具備寫入保護開關（Settings 頁面中的 `Allow writes to devices`）
 
 **狀態自動保存（State Persistence）：**

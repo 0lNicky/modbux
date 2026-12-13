@@ -223,8 +223,7 @@ const ViewMenuContent = meme((): ReactNode => {
 
 const ViewMenu = meme((): JSX.Element => {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
-  // Opening the write dialog switches raw values on and leaves them on, so the
-  // button says so while the menu is closed.
+  // Raw values stay on once the menu is closed, so the button says so.
   const raw = useLayoutZustand((z) => z.showClientRawValues)
   const registers = useClientZustand((z) => isNumberRegister(z.registerConfig.type))
   const showsRaw = raw && registers
