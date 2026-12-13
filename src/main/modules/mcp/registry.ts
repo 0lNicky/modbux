@@ -17,6 +17,7 @@ export interface McpToolContext {
     ModbusClient,
     | 'read'
     | 'state'
+    | 'groupStatuses'
     | 'lastConnectError'
     | 'scanRegisters'
     | 'scanUnitIds'

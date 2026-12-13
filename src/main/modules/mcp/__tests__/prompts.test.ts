@@ -30,7 +30,8 @@ const KNOWN_TOOLS = [
   'server_set_faults',
   'server_get_faults',
   'server_clear_faults',
-  'server_drop_connections'
+  'server_drop_connections',
+  'client_update_read_group'
 ]
 
 const POINT_TABLE_PROMPTS = [
@@ -95,6 +96,16 @@ describe('the prompts', () => {
     expect(text).toContain(ENCODING_RESOURCE_URI)
     for (const order of ['ABCD', 'CDAB', 'BADC', 'DCBA']) expect(text).toContain(order)
   })
+
+  it.each(['point_table_to_client', 'closed_loop_test'])(
+    '%s reads the points group by group, one register type at a time',
+    async (name) => {
+      const text = await promptText(name)
+
+      expect(text).toContain('read groups')
+      expect(text).toContain('`registerType`')
+    }
+  )
 
   it('point_table_to_simulator dry-runs before it applies, and offers fixed values and generators', async () => {
     const text = await promptText('point_table_to_simulator')

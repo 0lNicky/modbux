@@ -63,10 +63,12 @@ addresses after it. A mapping gives a data type to the first address only.
 
 ## Byte order
 
-A client configuration has one byte order for every point, held as two flags
-in \`registerConfig\`: \`littleEndian\` reverses the order of the words, and
-\`byteSwap\` swaps the two bytes inside each word. \`client_read_points\`
-answers the order by name as \`byteOrder\`.
+Each read group of input or holding registers has its own byte order,
+\`byteOrder\`, which \`client_read_points\` and \`client_list_read_groups\`
+answer per group and \`client_update_read_group\` changes. A new group, and a
+\`client_write\` that names no order, take the client's default, held as two
+flags in \`registerConfig\`: \`littleEndian\` reverses the order of the words,
+and \`byteSwap\` swaps the two bytes inside each word.
 
 | Order | littleEndian | byteSwap | 32-bit 0x12345678, words 0 and 1 | 64-bit 0x1122334455667788, words 0 to 3 |
 | ----- | ------------ | -------- | -------------------------------- | ---------------------------------------- |

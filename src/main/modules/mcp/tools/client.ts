@@ -19,11 +19,13 @@ import {
   PointAddressSchema,
   PointInterpolationSchema,
   PointSchema,
+  ReadGroupStatus,
   readWindowOf,
   RegisterData,
   RegisterMapValue,
   registerWidth,
   RegisterType,
+  RegisterTypeSchema,
   resolveAddress,
   UnitIdSchema,
   validatePointTable,
@@ -52,7 +54,7 @@ const clientGetConfig = defineTool({
   name: 'client_get_config',
   title: 'Get the client configuration',
   description:
-    'The Modbus client configuration as the ModKit window holds it: connection (protocol, host, port, unit id, serial settings), register config (register type, address base, default byte order), the register mapping per register type (data type, scaling factor, comment, interpolation per PDU address), and the current connect state.',
+    'The Modbus client configuration as the ModKit window holds it: connection (protocol, host, port, unit id, serial settings), register config (register type on screen, address base, the byte order a new read group starts with), the register mapping per register type (data type, scaling factor, comment, interpolation per PDU address), the read groups per register type (each one is a request: id, name, start address, length, byte order, hidden), and the current connect state.',
   inputSchema: {},
   annotations: { readOnlyHint: true, openWorldHint: false },
   run: async (_input, context) => {
@@ -151,11 +153,14 @@ const clientDisconnect = defineTool({
 //
 // client_read_points
 
+const noReadGroups = (verb: 'read' | 'poll'): string =>
+  `The client has no read groups, so there is nothing to ${verb}. Add one with client_add_read_group or client_apply_point_table.`
+
 /** Why a read put nothing on the wire, or brought back nothing to answer. */
 const READ_REFUSALS: Record<Extract<ReadOutcome, { read: false }>['reason'], string> = {
   busy: 'The client is busy with another request. Try again once it has finished.',
   not_connected: 'The client is not connected. Call client_connect first.',
-  no_groups: 'The client has no read groups, so there is nothing to read. Add one in ModKit first.',
+  no_groups: noReadGroups('read'),
   superseded:
     'The client configuration changed while the read was on the wire, so its values describe a configuration that is gone. Read again.'
 }
@@ -277,24 +282,36 @@ const failedSince = (context: McpToolContext, mark: number): { failedTransaction
   failedTransactions: context.client.transactions({ afterMark: mark, failedOnly: true })
 })
 
+/** One read group as `client_read_points` answers it. */
+interface GroupAnswer {
+  id: string
+  name: string
+  address: number
+  length: number
+  byteOrder?: string
+  /** Null where the connection dropped before the group was asked for. */
+  status: ReadGroupStatus | null
+  /** Empty for every status but `ok`. */
+  rows: PointRow[]
+}
+
 const clientReadPoints = defineTool({
   name: 'client_read_points',
   title: 'Read the client points',
   description:
-    'Read once from the connected device and answer every address read, with the raw 16-bit word (or the bit), and for each address the mapping gives a data type: its comment, scaling factor and the engineering value as the ModKit grid shows it. An unscaled int64 or uint64 value is a decimal string, so it keeps every digit. Every read group of every register type is read, and the rows answered are those of the register type the client shows. `unread` names the mapped addresses of the register type that got no row. Compare the words with the expected value to check the byte order and scaling.',
-  inputSchema: {},
+    'Read once from the connected device and answer the read groups of one register type (`registerType`, default the one the client shows), each with its id, name, start address, length, byte order, status (`ok`, `exception` with `exceptionCode`, `timeout` or `error`) and rows. A row has the raw 16-bit word (or the bit), and for an address the mapping gives a data type: its comment, scaling factor and the engineering value as the ModKit grid shows it. An unscaled int64 or uint64 value is a decimal string, so it keeps every digit. A group that failed has no rows. Every read group of every register type is read. `unread` names the mapped addresses of the register type that got no row. The result is an error where the register type has read groups and none of them is `ok`. Compare the words with the expected value to check the byte order and scaling.',
+  inputSchema: { registerType: RegisterTypeSchema.optional() },
   annotations: { readOnlyHint: true, openWorldHint: true },
-  run: async (_input, context) => {
+  run: async (input, context) => {
     const state = context.client.state
     if (state.connectState !== 'connected') return toolError(READ_REFUSALS.not_connected)
     const owner = clientOwner(state)
     if (owner) return toolError(`Cannot read during ${owner}. Try again once it has finished.`)
 
-    // Read before the read goes out. A change to the type or the unit id
-    // while it is out answers `superseded` rather than rows.
-    const { registerConfig } = context.appState
-    const { type, addressBase } = registerConfig
-    const byteOrder = byteOrderOf(registerConfig)
+    // Read before the read goes out. A change to a group's request or to the
+    // unit id while it is out answers `superseded` rather than rows.
+    const { addressBase } = context.appState.registerConfig
+    const type = input.registerType ?? context.appState.registerConfig.type
     const groups = context.appState.readGroups[type]
     const { unitId } = context.appState.connectionConfig
 
@@ -303,35 +320,31 @@ const clientReadPoints = defineTool({
     if (!outcome.read) return toolError(READ_REFUSALS[outcome.reason])
 
     const base = Number(addressBase)
-    const ranges = new Map<string, AddressGroup>(
-      groups.map(({ id, address, length }) => [id, [address, length]])
-    )
-    const rows: PointRow[] = []
-    const errors: { address: number; length: number; message: string }[] = []
-    let anyRead = false
-    for (const { groupId, status, rows: read } of outcome.results) {
-      const range = ranges.get(groupId)
-      // A group of another register type, which was read as well.
-      if (!range) continue
-      const [address, length] = range
-      if (status.outcome === 'ok') anyRead = true
-      else errors.push({ address, length, message: status.message ?? status.outcome })
-      rows.push(...read.map((row) => pointRow(row, type, base, context, range)))
-    }
-    rows.sort((a, b) => a.address - b.address)
+    const results = new Map(outcome.results.map((result) => [result.groupId, result]))
+    const answered: GroupAnswer[] = groups.map(({ id, name, address, length, byteOrder }) => {
+      const result = results.get(id)
+      return {
+        id,
+        name,
+        address,
+        length,
+        byteOrder,
+        status: result?.status ?? null,
+        rows: (result?.rows ?? []).map((row) =>
+          pointRow(row, type, base, context, [address, length])
+        )
+      }
+    })
+    const rows = answered.flatMap((group) => group.rows)
 
     const answer = {
       unitId,
       registerType: type,
       addressBase: base,
-      byteOrder,
-      rows,
-      unread: unreadAddresses(context, type, rows),
-      errors
+      groups: answered,
+      unread: unreadAddresses(context, type, rows)
     }
-    // Not one group of the type came back, and the result says why. A group
-    // missing from the results is one the connection dropped before.
-    if (groups.length > 0 && !anyRead) {
+    if (answered.length > 0 && !answered.some(({ status }) => status?.outcome === 'ok')) {
       return { ...toolResult({ ...answer, ...failedSince(context, mark) }), isError: true }
     }
     return toolResult(answer)
@@ -363,6 +376,8 @@ const clientStartPolling = defineTool({
     if (client.state.polling) return toolResult({ polling: true, message: 'Already polling' })
     const owner = clientOwner(client.state)
     if (owner) return toolError(`Cannot poll during ${owner}. Try again once it has finished.`)
+    const groups = Object.values(context.appState.readGroups)
+    if (groups.every((ofType) => ofType.length === 0)) return toolError(noReadGroups('poll'))
 
     // A poll stopped from the window may still have a read on the wire, and a
     // stop that arrives while this waits cancels the start.
@@ -448,7 +463,7 @@ const clientApplyPointTable = defineTool({
   name: 'client_apply_point_table',
   title: 'Apply a point table to the client',
   description:
-    "Map a device's point table onto the client: each point's address (in pdu0, one_based or modicon notation) is converted to a PDU address and register type, and its data type, scaling factor, interpolation and name/unit/comment become the register mapping. On apply, the mapping is replaced, the read groups of each register type with an accepted point are replaced by groups that cover its points, the client shows the first point's register type, and the table's byte order and unit id are set, as one undo step. The read groups of the other register types are left as they are. `window` answers the span of the points of the first point's register type. Every point is answered accepted or rejected with the reason; only accepted points are applied. Rejected: unknown data type, address out of range, overlapping points, a byte order that differs from the table's (one configuration has one byte order), a byte swap (BADC, DCBA) on a 16 bit type or utf8, a unit id other than the table's. dryRun answers the report and changes nothing.",
+    "Map a device's point table onto the client: each point's address (in pdu0, one_based or modicon notation) is converted to a PDU address and register type, and its data type, scaling factor, interpolation and name/unit/comment become the register mapping. On apply, the mapping is replaced, the read groups of each register type with an accepted point are replaced by groups that cover its points, the client shows the first point's register type, and the table's byte order and unit id are set, as one undo step. The read groups of the other register types are left as they are. `window` answers the span of the points of the first point's register type, and `readGroups` the groups the client holds afterwards. Every point is answered accepted or rejected with the reason; only accepted points are applied. Rejected: unknown data type, address out of range, overlapping points, a byte order that differs from the table's (one table has one byte order), a byte swap (BADC, DCBA) on a 16 bit type or utf8, a unit id other than the table's. dryRun answers the report and changes nothing.",
   inputSchema: {
     points: z.array(PointSchema).min(1).max(10000),
     notation: AddressNotationSchema.default('pdu0').describe(
@@ -496,6 +511,7 @@ const clientApplyPointTable = defineTool({
         byteOrder: byteOrderOf(result.registerConfig),
         unitId: result.unitId,
         ...covered,
+        readGroups: result.readGroups,
         report
       })
     } catch (error) {
@@ -537,7 +553,7 @@ const clientWrite = defineTool({
   name: 'client_write',
   title: 'Write to the device',
   description:
-    "Write coils or holding registers on the connected device, the way the ModKit write dialog does, then read back. The address is in pdu0 (default), one_based or modicon notation. For coils give `coils` (a list of booleans). For holding registers give either `value` with `dataType` (and optionally byteOrder, default the client's; scalingFactor and interpolate, so value is the engineering value and the raw value is computed), or `words` (raw 16 bit words, written as given). `single` uses FC5/FC6 (one coil or one word) instead of FC15/FC16. Answers the words or bits written. Needs writes allowed in ModKit's settings.",
+    "Write coils or holding registers on the connected device, the way the ModKit write dialog does, then read back. The address is in pdu0 (default), one_based or modicon notation. For coils give `coils` (a list of booleans). For holding registers give either `value` with `dataType` (and optionally byteOrder, default the client's; scalingFactor and interpolate, so value is the engineering value and the raw value is computed), or `words` (raw 16 bit words, written as given). The client's byte order is the default for a new read group, not the byte order of a group that covers the address, so name byteOrder where the two differ. An engineering value whose raw value is not a whole number is refused for an integer type, where the ModKit write dialog rounds it. `single` uses FC5/FC6 (one coil or one word) instead of FC15/FC16. Answers the words or bits written. Needs writes allowed in ModKit's settings.",
   inputSchema: CLIENT_WRITE_INPUT,
   annotations: {
     readOnlyHint: false,

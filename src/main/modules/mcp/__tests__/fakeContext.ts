@@ -15,6 +15,7 @@ import {
   MAIN_SERVER_UUID,
   NumberRegisters,
   ReadGroups,
+  ReadGroupStatus,
   RegisterMapping,
   WriteOutcome
 } from '@shared'
@@ -50,6 +51,8 @@ export interface FakeContext extends McpToolContext {
   setMapping: (mapping: RegisterMapping) => void
   /** The groups a read asks for, whose ids the results of `read` name. */
   setReadGroups: (groups: Partial<ReadGroups>) => void
+  /** How each group's last read went, by group id. */
+  setGroupStatuses: (statuses: Record<string, ReadGroupStatus>) => void
   setAllowWrites: (allowed: boolean) => void
   /** Put words in the stand-in server, from `address` on. */
   setServerWords: (
@@ -93,6 +96,7 @@ export const fakeContext = (answers: CommandAnswers = {}): FakeContext => {
   let mainWindowOpen = true
   let registerMapping: RegisterMapping | undefined = emptyRegisterMapping()
   let readGroups = emptyReadGroups()
+  let groupStatuses: Record<string, ReadGroupStatus> = {}
   let allowWrites = false
   // What the stand-in server holds, keyed `uuid/unitId/registerType/address`;
   // an address with no entry reads 0, as the real one does.
@@ -177,6 +181,9 @@ export const fakeContext = (answers: CommandAnswers = {}): FakeContext => {
       writeRaw,
       transactions,
       transactionMark: () => logged.length,
+      get groupStatuses() {
+        return groupStatuses
+      },
       get state() {
         return clientState
       },
@@ -222,6 +229,9 @@ export const fakeContext = (answers: CommandAnswers = {}): FakeContext => {
     },
     setReadGroups: (groups) => {
       readGroups = { ...emptyReadGroups(), ...groups }
+    },
+    setGroupStatuses: (statuses) => {
+      groupStatuses = statuses
     },
     setAllowWrites: (allowed) => {
       allowWrites = allowed

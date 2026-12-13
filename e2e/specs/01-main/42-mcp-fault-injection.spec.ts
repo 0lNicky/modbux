@@ -108,6 +108,12 @@ test.describe.serial('MCP fault injection', () => {
   test('connect the window client to the server, and it reads', async ({ mainPage }) => {
     await navigateToClient(mainPage)
     await connectClient(mainPage, '127.0.0.1', '502', '0')
+    const added = await call('client_add_read_group', {
+      registerType: 'holding_registers',
+      address: 0,
+      length: 8
+    })
+    expect(added.isError, added.text).toBe(false)
 
     expect((await call('client_read_points')).isError).toBe(false)
   })
@@ -143,22 +149,15 @@ test.describe.serial('MCP fault injection', () => {
   })
 
   test('server_get_requests shows the same request, decided by the rule', async () => {
-    const config = await call('client_get_config')
-    const { type, address, length } = config.json.registerConfig as {
-      type: string
-      address: number
-      length: number
-    }
-
     const answer = await call('server_get_requests', { sinceTimestamp: faultedAt })
 
     expect(answer.json.requests).toEqual([
       expect.objectContaining({
         unitId: 0,
         direction: 'read',
-        registerType: type,
-        address,
-        count: length,
+        registerType: 'holding_registers',
+        address: 0,
+        count: 8,
         outcome: 'exception',
         exceptionCode: 6,
         fault: { rule: 0 }

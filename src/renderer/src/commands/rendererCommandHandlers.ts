@@ -5,6 +5,7 @@ import { connectClient, disconnectClient } from '@renderer/context/clientConnect
 import { createConfigFileCommandHandlers } from './configFileCommandHandlers'
 import { RendererCommandHandlers } from './dispatchRendererCommand'
 import { createPointTableHandlers } from './pointTableHandlers'
+import { readGroupHandlers } from './readGroupHandlers'
 
 interface HandlerContext {
   /**
@@ -29,6 +30,8 @@ export const createRendererCommandHandlers = ({
   ...createPointTableHandlers(() => {
     if (serverViewSplitOut()) throw new Error(SPLIT_OUT)
   }),
+
+  ...readGroupHandlers,
 
   client_get_config: (): ClientConfigSnapshot => {
     const { name, connectionConfig, registerConfig, registerMapping, readGroups } =

@@ -85,6 +85,12 @@ test.describe.serial('MCP client transactions', () => {
     await expect(mainPage.getByTestId('section-holding_registers')).toContainText('(12)')
     await navigateToClient(mainPage)
     await connectClient(mainPage, '127.0.0.1', '502', '99')
+    const added = await call(client, 'client_add_read_group', {
+      registerType: 'holding_registers',
+      address: 0,
+      length: 8
+    })
+    expect(added.isError, added.text).toBe(false)
   })
 
   test('client_read_points fails with the exception 11 transaction', async () => {

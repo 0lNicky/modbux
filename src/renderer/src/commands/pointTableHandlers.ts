@@ -117,6 +117,7 @@ const clientApplyPointTable = async ({
   return {
     outcome,
     registerConfig: after.registerConfig,
+    readGroups: after.readGroups,
     unitId: after.connectionConfig.unitId
   }
 }

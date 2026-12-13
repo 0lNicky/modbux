@@ -3,7 +3,7 @@ import { ConnectionConfigSchema, RegisterConfigSchema, RegisterMappingSchema } f
 import { UnitIdStringSchema } from './unitid'
 import { ByteOrderSchema } from './byteOrder'
 import { PortSchema, RegisterAddressSchema, UnitIdSchema } from './ranges'
-import { ReadGroupsSchema } from './readGroup'
+import { ReadGroupSchema, ReadGroupsSchema } from './readGroup'
 import { RegisterTypeSchema } from './register'
 import { ServerRegistersPerUnitSchema, ServerUuidSchema } from './server'
 
@@ -180,9 +180,43 @@ export type ClientApplyPointTablePayload = z.infer<typeof ClientApplyPointTableP
 export const ClientApplyPointTableResultSchema = z.object({
   outcome: ClientWriteOutcomeSchema,
   registerConfig: RegisterConfigSchema,
+  readGroups: ReadGroupsSchema,
   unitId: UnitIdSchema
 })
 export type ClientApplyPointTableResult = z.infer<typeof ClientApplyPointTableResultSchema>
+
+// Read group commands: one edit of the client's groups, one undo step each.
+
+/** A group to add to `registerType`. A blank name gets the one made from the range. */
+export const ClientAddReadGroupPayloadSchema = ReadGroupSchema.pick({
+  name: true,
+  address: true,
+  length: true,
+  byteOrder: true
+}).extend({ registerType: RegisterTypeSchema })
+export type ClientAddReadGroupPayload = z.infer<typeof ClientAddReadGroupPayloadSchema>
+
+export const ClientRemoveReadGroupPayloadSchema = z.object({
+  registerType: RegisterTypeSchema,
+  id: ReadGroupSchema.shape.id
+})
+export type ClientRemoveReadGroupPayload = z.infer<typeof ClientRemoveReadGroupPayloadSchema>
+
+/** The fields of group `id` to change, the rest kept. */
+export const ClientUpdateReadGroupPayloadSchema = ClientRemoveReadGroupPayloadSchema.extend({
+  changes: ReadGroupSchema.omit({ id: true }).partial()
+})
+export type ClientUpdateReadGroupPayload = z.infer<typeof ClientUpdateReadGroupPayloadSchema>
+
+/**
+ * What a read group command did. `refused` leaves the groups as they were.
+ * `group` is the one added or changed.
+ */
+export const ClientReadGroupResultSchema = z.object({
+  outcome: z.enum(['done', 'refused']),
+  group: ReadGroupSchema.optional()
+})
+export type ClientReadGroupResult = z.infer<typeof ClientReadGroupResultSchema>
 
 /**
  * What `server_apply_point_table` takes: the units whose registers the table
@@ -261,6 +295,16 @@ export interface RendererCommandMap {
     result: ClientApplyPointTableResult
   }
   ['server_apply_point_table']: { payload: ServerApplyPointTablePayload; result: ServerValues }
+  // Read group commands
+  ['client_add_read_group']: { payload: ClientAddReadGroupPayload; result: ClientReadGroupResult }
+  ['client_update_read_group']: {
+    payload: ClientUpdateReadGroupPayload
+    result: ClientReadGroupResult
+  }
+  ['client_remove_read_group']: {
+    payload: ClientRemoveReadGroupPayload
+    result: ClientReadGroupResult
+  }
   ['server_get_values']: { payload: { uuid: string }; result: ServerValues }
   ['server_set_values']: { payload: ServerSetValuesPayload; result: ServerSetValuesResult }
 }
@@ -311,6 +355,18 @@ export const RENDERER_COMMAND_SCHEMAS: {
   client_apply_point_table: {
     payload: ClientApplyPointTablePayloadSchema,
     result: ClientApplyPointTableResultSchema
+  },
+  client_add_read_group: {
+    payload: ClientAddReadGroupPayloadSchema,
+    result: ClientReadGroupResultSchema
+  },
+  client_update_read_group: {
+    payload: ClientUpdateReadGroupPayloadSchema,
+    result: ClientReadGroupResultSchema
+  },
+  client_remove_read_group: {
+    payload: ClientRemoveReadGroupPayloadSchema,
+    result: ClientReadGroupResultSchema
   },
   server_apply_point_table: {
     payload: ServerApplyPointTablePayloadSchema,

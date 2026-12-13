@@ -5,6 +5,7 @@ import { registerPrompts } from './prompts'
 import { clientTools } from './tools/client'
 import { configFileTools } from './tools/configFiles'
 import { projectTools } from './tools/project'
+import { readGroupTools } from './tools/readGroups'
 import { scanTools } from './tools/scan'
 import { serverTools } from './tools/servers'
 import { serverPointTools } from './tools/serverPoints'
@@ -19,6 +20,7 @@ import { serverFaultTools } from './tools/serverFaults'
  */
 export const TOOL_GROUPS: readonly (readonly McpTool[])[] = [
   clientTools,
+  readGroupTools,
   configFileTools,
   serverTools,
   projectTools,

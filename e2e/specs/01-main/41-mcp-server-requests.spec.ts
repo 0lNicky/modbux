@@ -88,15 +88,14 @@ test.describe.serial('MCP server request log', () => {
   test('connect the window client to the server', async ({ mainPage }) => {
     await navigateToClient(mainPage)
     await connectClient(mainPage, '127.0.0.1', '502', '0')
+    await callJson('client_add_read_group', {
+      registerType: 'holding_registers',
+      address: 0,
+      length: 8
+    })
   })
 
   test('server_get_requests answers the read the client sent', async () => {
-    const config = await callJson('client_get_config')
-    const { type, address, length } = config.registerConfig as {
-      type: string
-      address: number
-      length: number
-    }
     readAt = Date.now()
 
     await callJson('client_read_points')
@@ -106,9 +105,9 @@ test.describe.serial('MCP server request log', () => {
       expect.objectContaining({
         unitId: 0,
         direction: 'read',
-        registerType: type,
-        address,
-        count: length,
+        registerType: 'holding_registers',
+        address: 0,
+        count: 8,
         outcome: 'ok'
       })
     ])

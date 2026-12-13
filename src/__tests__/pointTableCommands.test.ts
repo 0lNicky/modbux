@@ -218,6 +218,7 @@ describe('client_apply_point_table', () => {
     expect(client().connectionConfig.unitId).toBe(3)
     expect(client().name).toBe(before.name)
     expect(result).toMatchObject({ unitId: 3, registerConfig: { littleEndian: true } })
+    expect(result.readGroups).toEqual(client().readGroups)
 
     expect(await undoClient()).toBe('done')
     expect(client().registerMapping).toEqual(before.mapping)
@@ -323,6 +324,24 @@ describe('client_apply_point_table', () => {
 // Two commands sent at once each record their own step only when the second
 // starts after the first has finished: run together, both snapshot the same
 // configuration as their step.
+describe('the read group commands', () => {
+  const held = { id: 'a', name: 'a', address: 0, length: 1, byteOrder: 'ABCD' as const }
+
+  it.each([
+    ['client_update_read_group', { registerType: 'coils', id: 'a', changes: { hidden: true } }],
+    ['client_remove_read_group', { registerType: 'coils', id: 'a' }]
+  ] as const)('%s answers refused for an id the type does not hold', async (name, payload) => {
+    const commands = await wireUp()
+    const { client } = await stores()
+    await client().setReadGroups({ ...emptyReadGroups(), holding_registers: [held] })
+
+    const result = await commands.send(name, payload)
+
+    expect(result.outcome).toBe('refused')
+    expect(client().readGroups.holding_registers).toEqual([held])
+  })
+})
+
 describe('commands sent at once', () => {
   it('run one after the other, each its own undo step', async () => {
     const commands = await wireUp()
