@@ -15,10 +15,6 @@ const v3RegisterConfig = (): Record<string, unknown> => {
 }
 
 describe('the client store step to v4', () => {
-  it('is the current version', () => {
-    expect(CURRENT_CLIENT_ZUSTAND_VERSION).toBe(4)
-  })
-
   it('gives a v3 register config the byte swap it means, and keeps the rest', () => {
     const state = migrateClientState({ registerConfig: v3RegisterConfig() }, 3)
 

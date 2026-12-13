@@ -13,6 +13,7 @@ import {
 import { RegisterType, RegisterTypeSchema } from './register'
 import { SerialPortOptionsSchema } from './serial'
 import { ConfigByteSwapSchema } from './byteOrder'
+import { ReadGroupsSchema } from './readGroup'
 
 //
 //
@@ -284,21 +285,26 @@ export type RegisterConfig = z.infer<typeof RegisterConfigSchema>
 
 /**
  * The read settings a client config file carries: the register config without
- * the byte order, which the file keeps at its top level as it did before v3.
+ * the byte order, which the file keeps at its top level as it did before v3,
+ * and without the range, which is in the file's `readGroups`.
  */
 export const ClientConfigReadSettingsSchema = RegisterConfigSchema.omit({
   littleEndian: true,
-  byteSwap: true
+  byteSwap: true,
+  address: true,
+  length: true
 })
 export type ClientConfigReadSettings = z.infer<typeof ClientConfigReadSettingsSchema>
 
 /**
- * A client config file, v3.
+ * A client config file, v4.
  *
- * `connectionConfig` and `registerConfig` arrived in v3 and are optional,
- * because a file migrated from v2 has neither. Opening a file without them
- * keeps the connection and read settings the client holds; opening one with
- * them applies them.
+ * `connectionConfig`, `registerConfig` and `readGroups` are optional, because a
+ * file migrated from v2 has none of them. Opening a file without them keeps the
+ * ones the client holds; opening one with them applies them.
+ *
+ * `littleEndian` and `byteSwap` are the byte order a new group starts with.
+ * Each register group carries its own.
  */
 export const RegisterMapConfigSchema = z.object({
   version: z.number(),
@@ -308,6 +314,7 @@ export const RegisterMapConfigSchema = z.object({
   byteSwap: ConfigByteSwapSchema,
   connectionConfig: ConnectionConfigSchema.optional(),
   registerConfig: ClientConfigReadSettingsSchema.optional(),
+  readGroups: ReadGroupsSchema.optional(),
   registerMapping: RegisterMappingSchema
 })
 export type RegisterMapConfig = z.infer<typeof RegisterMapConfigSchema>

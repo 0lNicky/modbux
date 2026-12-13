@@ -270,6 +270,38 @@ describe('a client config file with connection and read settings', () => {
     expectSavedSettings(client)
   })
 
+  it('carries the range as the one read group of its type', async () => {
+    const modules = await loadClient()
+    const { readGroups, registerConfig } = JSON.parse(await savedClientThenMoved(modules))
+
+    expect(readGroups).toEqual({
+      coils: [],
+      discrete_inputs: [],
+      input_registers: [],
+      holding_registers: [
+        {
+          id: expect.any(String),
+          name: 'Holding Registers 41–60',
+          address: 40,
+          length: 20,
+          byteOrder: 'CDAB'
+        }
+      ]
+    })
+    expect(registerConfig).not.toHaveProperty('address')
+  })
+
+  it('keeps the range the client holds where its type has no read group', async () => {
+    const modules = await loadClient()
+    const { client, file } = modules
+    const saved = JSON.parse(await savedClientThenMoved(modules))
+    saved.readGroups.coils = [{ id: 'valves', name: 'Valves', address: 7, length: 3 }]
+    saved.readGroups.holding_registers = []
+
+    expect(await file.importClientConfig(JSON.stringify(saved))).toMatchObject({ ok: true })
+    expect(client().registerConfig).toMatchObject({ address: 0, length: 10, pollRate: 3000 })
+  })
+
   it('is refused whole while a connection stands, and records nothing', async () => {
     const modules = await loadClient()
     const { client, undo, file, setConnected } = modules

@@ -1,13 +1,18 @@
+import z from 'zod'
 import { RegisterMapConfigSchema, RegisterMapConfig, RegisterMapping } from '../../types/client'
 import { emptyRegisterMapping } from '../../default'
+import { groupsFromToolbarRange } from '../../readGroups'
 import { repairPersisted } from '../../repairPersisted'
+import { ConfigByteSwapSchema } from '../../types/byteOrder'
 import { MigrationResult, Migration } from '../types'
 import {
   dropUnreadableConfigMapping,
+  dropUnreadableGroupsIn,
   formatZodError,
   parseConfigFile,
   refuseOtherSidesConfig,
-  renameLegacyRegisterTypeKeys
+  renameLegacyRegisterTypeKeys,
+  ToolbarRangeSchema
 } from '../shared'
 
 /**
@@ -17,7 +22,7 @@ import {
  * the loop below counts the steps and this number only says where to stop, so
  * v1 to v2 writes 2 whatever this becomes.
  */
-export const CURRENT_CLIENT_CONFIG_VERSION = 3
+export const CURRENT_CLIENT_CONFIG_VERSION = 4
 
 interface V1ClientConfig {
   name?: string
@@ -26,8 +31,9 @@ interface V1ClientConfig {
 
 const CLIENT_CONFIG_MIGRATIONS: Record<number, Migration<RegisterMapConfig>> = {
   1: migrateClientV1toV2,
-  2: migrateClientV2toV3
-  // Future: 3: migrateClientV3toV4
+  2: migrateClientV2toV3,
+  3: migrateClientV3toV4
+  // Future: 4: migrateClientV4toV5
 }
 
 /**
@@ -67,6 +73,37 @@ function migrateClientV2toV3(v2Config: unknown): RegisterMapConfig {
   }
 }
 
+const V3RangeSchema = z.object({
+  littleEndian: z.boolean(),
+  byteSwap: ConfigByteSwapSchema,
+  registerConfig: ToolbarRangeSchema.optional()
+})
+
+/**
+ * Migrate client config from v3 to v4: the toolbar's range becomes one read
+ * group, in the byte order the file names.
+ *
+ * The range is checked here, because `RegisterMapConfigSchema` no longer names
+ * it and strips it off `registerConfig`. A file without `registerConfig` gets
+ * no `readGroups`, and opening it keeps the groups the client holds.
+ */
+function migrateClientV3toV4(v3Config: unknown): RegisterMapConfig {
+  const range = V3RangeSchema.safeParse(v3Config)
+  if (!range.success) throw new Error(`Invalid client config v3: ${formatZodError(range.error)}`)
+
+  const config: RegisterMapConfig = { ...(v3Config as RegisterMapConfig), version: 4 }
+  // v3 never wrote this field, so one in a hand-edited file is not applied.
+  delete config.readGroups
+
+  const { registerConfig, littleEndian, byteSwap = false } = range.data
+  if (registerConfig) {
+    config.readGroups = groupsFromToolbarRange({ ...registerConfig, littleEndian, byteSwap }, () =>
+      crypto.randomUUID()
+    )
+  }
+  return config
+}
+
 /**
  * Migrate client config to current version
  */
@@ -76,6 +113,7 @@ export function migrateClientConfig(raw: string): MigrationResult<RegisterMapCon
 
   // Current version - no migration needed
   if (detectedVersion === CURRENT_CLIENT_CONFIG_VERSION) {
+    dropUnreadableGroupsIn(parsed)
     const result = RegisterMapConfigSchema.safeParse(parsed)
     if (!result.success) {
       throw new Error(
@@ -100,6 +138,7 @@ export function migrateClientConfig(raw: string): MigrationResult<RegisterMapCon
     // thing in the client store built by hand, so one address this version
     // cannot read would cost the whole mapping.
     dropUnreadableConfigMapping(parsed)
+    dropUnreadableGroupsIn(parsed)
 
     const repair = repairPersisted(
       RegisterMapConfigSchema,

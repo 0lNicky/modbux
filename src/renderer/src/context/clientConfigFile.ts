@@ -1,6 +1,9 @@
 import {
   ConfigFileResult,
+  groupsFromToolbarRange,
   parseClientConfig,
+  ReadGroups,
+  RegisterConfig,
   RegisterMapConfig,
   serializeClientConfig
 } from '@shared'
@@ -17,6 +20,23 @@ import { useLayoutZustand } from './layout.zustand'
  * channel from main in `docs/design/json-config-and-mcp.md` is to call the same.
  */
 
+/** The store holds the toolbar's range and no groups yet, so a file gets that range as its one group. */
+export const toolbarReadGroups = (registerConfig: RegisterConfig): ReadGroups =>
+  groupsFromToolbarRange(registerConfig, () => crypto.randomUUID())
+
+/**
+ * The other way: the toolbar's range from the first group of the type the file
+ * selects. A file without one keeps the range the client holds.
+ */
+const toolbarRangeOf = (
+  config: RegisterMapConfig,
+  current: RegisterConfig
+): Pick<RegisterConfig, 'address' | 'length'> => {
+  const type = config.registerConfig?.type ?? current.type
+  const { address, length } = config.readGroups?.[type][0] ?? current
+  return { address, length }
+}
+
 /** The client config file for what the store holds now, as the text Save writes. */
 export const exportClientConfig = (): string => {
   const { name, connectionConfig, registerConfig, registerMapping } = useClientZustand.getState()
@@ -26,6 +46,7 @@ export const exportClientConfig = (): string => {
     name,
     connectionConfig,
     registerConfig,
+    readGroups: toolbarReadGroups(registerConfig),
     registerMapping
   })
 }
@@ -58,6 +79,7 @@ export const applyClientConfig = async (
       connectionConfig: config.connectionConfig ?? current.connectionConfig,
       registerConfig: {
         ...(config.registerConfig ?? current.registerConfig),
+        ...toolbarRangeOf(config, current.registerConfig),
         littleEndian: config.littleEndian,
         byteSwap: config.byteSwap ?? false
       },
@@ -75,8 +97,8 @@ export const clientRefusal = (outcome: 'refused' | 'refused-connected'): string 
  * Reads a client config file into the store, as one step to undo.
  *
  * A file that does not parse changes nothing. A file that does sets the byte
- * order, the mapping and the name when it carries one. A v3 file carries the
- * connection and read settings too, and those are applied; a file migrated
+ * order, the mapping and the name when it carries one. A file from v3 on carries
+ * the connection and read settings too, and those are applied; a file migrated
  * from v2 carries neither, and the client keeps the ones it holds. Applying
  * other connection settings while a connection stands is refused, whole.
  */

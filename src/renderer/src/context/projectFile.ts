@@ -8,7 +8,7 @@ import {
 } from '@shared'
 import { v4 } from 'uuid'
 import { useClientZustand } from './client.zustand'
-import { applyClientConfig, clientRefusal } from './clientConfigFile'
+import { applyClientConfig, clientRefusal, toolbarReadGroups } from './clientConfigFile'
 import { useLayoutZustand } from './layout.zustand'
 import { getDefaultSerialConfig } from './server.zustand.helpers'
 import { useServerZustand } from './server.zustand'
@@ -45,7 +45,14 @@ export const exportProject = (): string => {
 
   return serializeProject({
     modkitVersion,
-    client: { modkitVersion, name, connectionConfig, registerConfig, registerMapping },
+    client: {
+      modkitVersion,
+      name,
+      connectionConfig,
+      registerConfig,
+      readGroups: toolbarReadGroups(registerConfig),
+      registerMapping
+    },
     servers: uuids.flatMap((uuid) => {
       const server = servers[uuid]
       if (!server) return []

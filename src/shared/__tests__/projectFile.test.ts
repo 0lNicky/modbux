@@ -11,6 +11,7 @@ import {
   CURRENT_SERVER_CONFIG_VERSION,
   defaultConnectionConfig,
   defaultRegisterConfig,
+  emptyReadGroups,
   emptyRegisterMapping,
   migrateClientConfig,
   migrateServerConfig,
@@ -71,6 +72,12 @@ const source = (): ProjectSource => ({
     name: 'boiler',
     connectionConfig: { ...defaultConnectionConfig, unitId: 17 },
     registerConfig: { ...defaultRegisterConfig, littleEndian: true, byteSwap: true },
+    readGroups: {
+      ...emptyReadGroups(),
+      holding_registers: [
+        { id: 'setpoints', name: 'Setpoints', address: 0, length: 4, byteOrder: 'DCBA' }
+      ]
+    },
     registerMapping: {
       ...emptyRegisterMapping(),
       holding_registers: { 0: { dataType: 'int16', comment: 'setpoint' } }
@@ -103,6 +110,7 @@ describe('a project file', () => {
     expect(config.client.connectionConfig?.unitId).toBe(17)
     expect(config.client.littleEndian).toBe(true)
     expect(config.client.byteSwap).toBe(true)
+    expect(config.client.readGroups).toEqual(source().client.readGroups)
     expect(
       config.servers.map((server) => [
         server.name,

@@ -124,7 +124,7 @@ describe('client_export_config and client_import_config', () => {
     client.getState().setRegisterMapping(3, 'comment', 'pump')
 
     const json = await ok(mcp, 'client_export_config')
-    expect(JSON.parse(json)).toMatchObject({ name: 'boiler', version: 3 })
+    expect(JSON.parse(json)).toMatchObject({ name: 'boiler', version: 4 })
 
     client.getState().setName('changed')
     client.getState().setRegisterMapping(3, 'comment', 'other')
