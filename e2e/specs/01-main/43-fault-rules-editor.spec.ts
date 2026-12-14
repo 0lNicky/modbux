@@ -13,6 +13,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { resolve } from 'path'
 import {
+  addReadGroup,
   cleanServerState,
   closeFaultRules,
   connectClient,
@@ -145,6 +146,7 @@ test.describe.serial('fault rules editor', () => {
     await cleanServerState(mainPage)
     await loadServerConfig(mainPage, SERVER_CONFIG)
     await navigateToClient(mainPage)
+    await addReadGroup(mainPage, { address: 0, length: 10 })
     await connectClient(mainPage, '127.0.0.1', '502', '0')
 
     expect((await call('client_read_points')).isError).toBe(false)

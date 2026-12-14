@@ -12,14 +12,16 @@ import {
   convertBitData,
   convertRegisterData,
   createRegisters,
-  emptyRegisterMapping
+  emptyRegisterMapping,
+  RegisterData,
+  RegisterType
 } from '@shared'
 import { RendererCommandError } from '../../rendererCommands'
 import { defineTool, MAIN_WINDOW_CLOSED, toolResult, WRITES_NOT_ALLOWED } from '../registry'
 import { CLIENT_CONFIG_RESOURCE_URI, ENCODING_NOTES, ENCODING_RESOURCE_URI } from '../resources'
-import { CONFIG, connectInMemory, fakeContext, jsonOf, textOf } from './fakeContext'
+import { CONFIG, connectInMemory, FakeContext, fakeContext, jsonOf, textOf } from './fakeContext'
 
-/** Registers as modbus-serial answers them, converted the way `_read` does. */
+/** Registers as modbus-serial answers them, converted the way `_readGroup` does. */
 const holdingRows = (
   address: number,
   words: number[],
@@ -233,6 +235,44 @@ const connected = () => {
   return context
 }
 
+/** Give the client groups of one type, and have a read answer rows or a failure for each. */
+const readAnswers = (
+  context: FakeContext,
+  type: RegisterType,
+  groups: [address: number, length: number, answer: RegisterData[] | string][],
+  byteOrder?: ByteOrder
+): void => {
+  const id = (address: number): string => `${type} ${address}`
+  context.setReadGroups({
+    [type]: groups.map(([address, length]) => ({
+      id: id(address),
+      name: id(address),
+      address,
+      length,
+      byteOrder
+    }))
+  })
+  context.read.mockResolvedValue({
+    read: true,
+    results: groups.map(([address, , answer]) => ({
+      groupId: id(address),
+      type,
+      rows: typeof answer === 'string' ? [] : answer,
+      status: {
+        attemptedAt: 0,
+        durationMs: 1,
+        ...(typeof answer === 'string'
+          ? { outcome: 'error', message: answer, consecutiveFailures: 1 }
+          : { outcome: 'ok', consecutiveFailures: 0 })
+      }
+    }))
+  })
+}
+
+/** The rows of every group a `client_read_points` answer holds, in its order. */
+const rowsOf = (answer: Record<string, unknown>): unknown[] =>
+  (answer.groups as { rows: unknown[] }[]).flatMap((group) => group.rows)
+
 describe('client_read_points', () => {
   it('answers each address with its word, and the mapped ones with their value', async () => {
     const context = connected()
@@ -242,12 +282,7 @@ describe('client_read_points', () => {
     mapping.holding_registers[10] = { dataType: 'float', comment: 'Voltage L1' }
     mapping.holding_registers[12] = { dataType: 'uint16', scalingFactor: 0.1, comment: 'U' }
     context.setMapping(mapping)
-    context.read.mockResolvedValue({
-      read: true,
-      data: holdingRows(10, [0x4369, 0x0000, 2301]),
-      groups: [[10, 3]],
-      errors: []
-    })
+    readAnswers(context, 'holding_registers', [[10, 3, holdingRows(10, [0x4369, 0x0000, 2301])]])
     const client = await connectInMemory(context)
 
     const answer = jsonOf(await client.callTool({ name: 'client_read_points', arguments: {} }))
@@ -255,11 +290,9 @@ describe('client_read_points', () => {
     expect(answer).toMatchObject({
       unitId: 7,
       registerType: 'holding_registers',
-      addressBase: 1,
-      byteOrder: 'ABCD',
-      errors: []
+      addressBase: 1
     })
-    expect(answer.rows).toEqual([
+    expect(rowsOf(answer)).toEqual([
       {
         address: 10,
         displayAddress: 11,
@@ -289,18 +322,18 @@ describe('client_read_points', () => {
     const mapping = emptyRegisterMapping()
     mapping.holding_registers[0] = { dataType: 'uint32' }
     context.setMapping(mapping)
-    context.read.mockResolvedValue({
-      read: true,
-      data: holdingRows(0, UINT32_WORDS[order], byteOrderFlags(order)),
-      groups: [[0, 2]],
-      errors: []
-    })
+    readAnswers(
+      context,
+      'holding_registers',
+      [[0, 2, holdingRows(0, UINT32_WORDS[order], byteOrderFlags(order))]],
+      order
+    )
     const client = await connectInMemory(context)
 
     const answer = jsonOf(await client.callTool({ name: 'client_read_points', arguments: {} }))
 
-    expect(answer.byteOrder).toBe(order)
-    expect((answer.rows as { value?: number }[])[0]?.value).toBe(0x12345678)
+    expect((answer.groups as { byteOrder?: string }[])[0]?.byteOrder).toBe(order)
+    expect((rowsOf(answer) as { value?: number }[])[0]?.value).toBe(0x12345678)
   })
 
   // 2^53 + 1 has no double of its own, and Number() rounds it to 2^53.
@@ -312,35 +345,56 @@ describe('client_read_points', () => {
     const mapping = emptyRegisterMapping()
     mapping.holding_registers[0] = { dataType }
     context.setMapping(mapping)
-    context.read.mockResolvedValue({
-      read: true,
-      data: holdingRows(0, [...words]),
-      groups: [[0, 4]],
-      errors: []
-    })
+    readAnswers(context, 'holding_registers', [[0, 4, holdingRows(0, [...words])]])
     const client = await connectInMemory(context)
 
     const answer = jsonOf(await client.callTool({ name: 'client_read_points', arguments: {} }))
 
-    expect((answer.rows as { value?: unknown }[])[0]?.value).toBe(expected)
+    expect((rowsOf(answer) as { value?: unknown }[])[0]?.value).toBe(expected)
   })
+
+  it.each([
+    ['float', [0x3f80]],
+    ['uint32', [1]],
+    ['uint64', [1, 2, 3]],
+    ['int64', [1]],
+    ['double', [0x3ff0, 0, 0]],
+    ['unix', [1]],
+    ['datetime', [0x0018, 0x0101, 0x0c1e]]
+  ] as const)(
+    'answers the word and no value for a %s its group cuts short',
+    async (dataType, words) => {
+      const context = connected()
+      const mapping = emptyRegisterMapping()
+      mapping.holding_registers[0] = { dataType }
+      context.setMapping(mapping)
+      readAnswers(context, 'holding_registers', [[0, words.length, holdingRows(0, [...words])]])
+      const client = await connectInMemory(context)
+
+      const answer = jsonOf(await client.callTool({ name: 'client_read_points', arguments: {} }))
+
+      const [word] = words
+      expect(rowsOf(answer)[0]).toEqual({
+        address: 0,
+        displayAddress: 0,
+        word,
+        hex: word.toString(16).padStart(4, '0'),
+        dataType
+      })
+    }
+  )
 
   it('answers a scaled uint64 as the number the grid shows', async () => {
     const context = connected()
     const mapping = emptyRegisterMapping()
     mapping.holding_registers[0] = { dataType: 'uint64', scalingFactor: 0.1 }
     context.setMapping(mapping)
-    context.read.mockResolvedValue({
-      read: true,
-      data: holdingRows(0, [0, 0, 0, 2301]),
-      groups: [[0, 4]],
-      errors: []
-    })
+    readAnswers(context, 'holding_registers', [[0, 4, holdingRows(0, [0, 0, 0, 2301])]])
     const client = await connectInMemory(context)
 
     const answer = jsonOf(await client.callTool({ name: 'client_read_points', arguments: {} }))
 
-    expect((answer.rows as { value?: unknown }[])[0]?.value).toBe(230.1)
+    expect((rowsOf(answer) as { value?: unknown }[])[0]?.value).toBe(230.1)
   })
 
   it('answers an interpolated uint64 as the number the grid shows', async () => {
@@ -351,20 +405,15 @@ describe('client_read_points', () => {
       interpolate: { x1: '0', x2: '10000', y1: '0', y2: '100' }
     }
     context.setMapping(mapping)
-    context.read.mockResolvedValue({
-      read: true,
-      data: holdingRows(0, [0, 0, 0, 2301]),
-      groups: [[0, 4]],
-      errors: []
-    })
+    readAnswers(context, 'holding_registers', [[0, 4, holdingRows(0, [0, 0, 0, 2301])]])
     const client = await connectInMemory(context)
 
     const answer = jsonOf(await client.callTool({ name: 'client_read_points', arguments: {} }))
 
-    expect((answer.rows as { value?: unknown }[])[0]?.value).toBe(23)
+    expect((rowsOf(answer) as { value?: unknown }[])[0]?.value).toBe(23)
   })
 
-  // The toolbar's read stops at 125 registers, so a point at 200 gets no row.
+  // The one group ends at 124, so a point at 200 gets no row.
   it('names the mapped addresses the read brought back no row for', async () => {
     const context = connected()
     const mapping = emptyRegisterMapping()
@@ -372,12 +421,9 @@ describe('client_read_points', () => {
     mapping.holding_registers[200] = { dataType: 'uint16' }
     mapping.holding_registers[300] = { comment: 'no data type, nothing to read' }
     context.setMapping(mapping)
-    context.read.mockResolvedValue({
-      read: true,
-      data: holdingRows(0, new Array<number>(125).fill(0)),
-      groups: [[0, 125]],
-      errors: []
-    })
+    readAnswers(context, 'holding_registers', [
+      [0, 125, holdingRows(0, new Array<number>(125).fill(0))]
+    ])
     const client = await connectInMemory(context)
 
     const answer = jsonOf(await client.callTool({ name: 'client_read_points', arguments: {} }))
@@ -391,15 +437,10 @@ describe('client_read_points', () => {
     mapping.holding_registers[0] = { dataType: 'uint16' }
     mapping.holding_registers[200] = { dataType: 'uint16' }
     context.setMapping(mapping)
-    context.read.mockResolvedValue({
-      read: true,
-      data: [...holdingRows(0, [1]), ...holdingRows(200, [2])],
-      groups: [
-        [0, 1],
-        [200, 1]
-      ],
-      errors: []
-    })
+    readAnswers(context, 'holding_registers', [
+      [0, 1, holdingRows(0, [1])],
+      [200, 1, holdingRows(200, [2])]
+    ])
     const client = await connectInMemory(context)
 
     const answer = jsonOf(await client.callTool({ name: 'client_read_points', arguments: {} }))
@@ -407,13 +448,13 @@ describe('client_read_points', () => {
     expect(answer.unread).toEqual([])
   })
 
-  it('names a mapped coil outside the window unread', async () => {
+  it('names a mapped coil outside the group unread', async () => {
     const context = connected()
     context.appState.registerConfig.type = 'coils'
     const mapping = emptyRegisterMapping()
     mapping.coils[3000] = { comment: 'Run' }
     context.setMapping(mapping)
-    context.read.mockResolvedValue({ read: true, data: [], groups: [[0, 2000]], errors: [] })
+    readAnswers(context, 'coils', [[0, 2000, []]])
     const client = await connectInMemory(context)
 
     const answer = jsonOf(await client.callTool({ name: 'client_read_points', arguments: {} }))
@@ -424,17 +465,14 @@ describe('client_read_points', () => {
   it('answers a bit for coils', async () => {
     const context = connected()
     context.appState.registerConfig.type = 'coils'
-    context.read.mockResolvedValue({
-      read: true,
-      data: convertBitData({ data: [true, false], buffer: Buffer.from([1]) }, 4, 2, false),
-      groups: [[4, 2]],
-      errors: []
-    })
+    readAnswers(context, 'coils', [
+      [4, 2, convertBitData({ data: [true, false], buffer: Buffer.from([1]) }, 4, 2, false)]
+    ])
     const client = await connectInMemory(context)
 
     const answer = jsonOf(await client.callTool({ name: 'client_read_points', arguments: {} }))
 
-    expect(answer.rows).toEqual([
+    expect(rowsOf(answer)).toEqual([
       { address: 4, displayAddress: 4, bit: true },
       { address: 5, displayAddress: 5, bit: false }
     ])
@@ -465,6 +503,7 @@ describe('client_read_points', () => {
   it.each([
     ['busy', 'The client is busy with another request.'],
     ['not_connected', 'The client is not connected.'],
+    ['no_groups', 'The client has no read groups'],
     ['superseded', 'The client configuration changed while the read was on the wire']
   ] as const)('answers a read refused as %s with an error', async (reason, message) => {
     const context = connected()
@@ -477,41 +516,102 @@ describe('client_read_points', () => {
     expect(textOf(result)).toContain(message)
   })
 
-  it('answers the rows of a read where one group of two failed, as a success', async () => {
+  it('answers a failed group beside a good one as a success, with no rows for it', async () => {
     const context = connected()
+    readAnswers(context, 'holding_registers', [
+      [0, 1, holdingRows(0, [5])],
+      [100, 1, 'Illegal data address']
+    ])
+    const client = await connectInMemory(context)
+
+    const result = await client.callTool({ name: 'client_read_points', arguments: {} })
+
+    expect(result.isError).toBeUndefined()
+    expect(jsonOf(result).groups).toEqual([
+      expect.objectContaining({
+        id: 'holding_registers 0',
+        address: 0,
+        length: 1,
+        status: expect.objectContaining({ outcome: 'ok' }),
+        rows: [expect.objectContaining({ address: 0, word: 5 })]
+      }),
+      expect.objectContaining({
+        id: 'holding_registers 100',
+        status: expect.objectContaining({ outcome: 'error', message: 'Illegal data address' }),
+        rows: []
+      })
+    ])
+  })
+
+  it('answers a read where every group failed as an error, with the reasons', async () => {
+    const context = connected()
+    readAnswers(context, 'holding_registers', [[0, 1, 'Timed out']])
+    const client = await connectInMemory(context)
+
+    const result = await client.callTool({ name: 'client_read_points', arguments: {} })
+
+    expect(result.isError).toBe(true)
+    expect(jsonOf(result).groups).toMatchObject([{ status: { message: 'Timed out' }, rows: [] }])
+  })
+
+  it('leaves out what another register type answered', async () => {
+    const context = connected()
+    readAnswers(context, 'holding_registers', [[0, 1, holdingRows(0, [5])]])
+    const answered = await context.read()
+    if (!answered.read) throw new Error(`the read was refused: ${answered.reason}`)
     context.read.mockResolvedValue({
       read: true,
-      data: holdingRows(0, [5]),
-      groups: [
-        [0, 1],
-        [100, 1]
-      ],
-      errors: [{ group: [100, 1], message: 'Illegal data address' }]
+      results: [
+        {
+          groupId: 'a coil group',
+          type: 'coils',
+          rows: [],
+          status: {
+            outcome: 'timeout',
+            message: 'Timed out',
+            attemptedAt: 0,
+            durationMs: 1,
+            consecutiveFailures: 1
+          }
+        },
+        ...answered.results
+      ]
     })
     const client = await connectInMemory(context)
 
     const result = await client.callTool({ name: 'client_read_points', arguments: {} })
 
     expect(result.isError).toBeUndefined()
-    expect(jsonOf(result).errors).toEqual([
-      { address: 100, length: 1, message: 'Illegal data address' }
-    ])
+    expect(jsonOf(result).groups).toHaveLength(1)
+    expect(rowsOf(jsonOf(result))).toMatchObject([{ address: 0, word: 5 }])
   })
 
-  it('answers a read where every group failed as an error, with the reasons', async () => {
+  // The connection can drop before a group answers, and then it has no result.
+  it('answers an error when not one group of the type came back', async () => {
     const context = connected()
-    context.read.mockResolvedValue({
-      read: true,
-      data: [],
-      groups: [[0, 1]],
-      errors: [{ group: [0, 1], message: 'Timed out' }]
-    })
+    readAnswers(context, 'holding_registers', [[0, 1, holdingRows(0, [5])]])
+    context.read.mockResolvedValue({ read: true, results: [] })
     const client = await connectInMemory(context)
 
     const result = await client.callTool({ name: 'client_read_points', arguments: {} })
 
     expect(result.isError).toBe(true)
-    expect(jsonOf(result).errors).toEqual([{ address: 0, length: 1, message: 'Timed out' }])
+    expect(jsonOf(result).groups).toMatchObject([{ status: null, rows: [] }])
+  })
+
+  it('answers the register type asked for, not the one on screen', async () => {
+    const context = connected()
+    readAnswers(context, 'coils', [
+      [4, 1, convertBitData({ data: [true], buffer: Buffer.from([1]) }, 4, 1, false)]
+    ])
+    const client = await connectInMemory(context)
+
+    const answer = jsonOf(
+      await client.callTool({ name: 'client_read_points', arguments: { registerType: 'coils' } })
+    )
+
+    expect(answer.registerType).toBe('coils')
+    expect(rowsOf(answer)).toEqual([{ address: 4, displayAddress: 4, bit: true }])
   })
 })
 
@@ -519,8 +619,29 @@ describe('client_start_polling', () => {
   const start = (client: Awaited<ReturnType<typeof connectInMemory>>) =>
     client.callTool({ name: 'client_start_polling', arguments: {} })
 
-  it('starts the poll of a connected client', async () => {
+  const connectedWithAGroup = () => {
     const context = connected()
+    context.setReadGroups({
+      holding_registers: [{ id: 'a', name: 'a', address: 0, length: 1, byteOrder: 'ABCD' }]
+    })
+    return context
+  }
+
+  it('says there are no read groups, and starts nothing', async () => {
+    const context = connected()
+    const client = await connectInMemory(context)
+
+    const result = await start(client)
+
+    expect(result.isError).toBe(true)
+    expect(textOf(result)).toBe(
+      'The client has no read groups, so there is nothing to poll. Add one with client_add_read_group or client_apply_point_table.'
+    )
+    expect(context.startPollingWhenSettled).not.toHaveBeenCalled()
+  })
+
+  it('starts the poll of a connected client', async () => {
+    const context = connectedWithAGroup()
     const client = await connectInMemory(context)
 
     const result = await start(client)
@@ -582,7 +703,7 @@ describe('client_start_polling', () => {
   })
 
   it('answers an error when the start is cancelled or refused', async () => {
-    const context = connected()
+    const context = connectedWithAGroup()
     context.startPollingWhenSettled.mockResolvedValue(false)
     const client = await connectInMemory(context)
 
@@ -690,6 +811,12 @@ describe('the resources', () => {
         text: expect.stringContaining('| float     | 2 |')
       }
     ])
+  })
+
+  it('says each register read group has its own byte order', () => {
+    expect(ENCODING_NOTES).toContain(
+      'Each read group of input or holding registers has its own byte order'
+    )
   })
 
   // The table is prose an agent acts on, so its words are checked against the encoder.

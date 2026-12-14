@@ -26,27 +26,15 @@ vi.mock('../BitIndicator', async () => {
   }
 })
 
-import { act, render } from '@testing-library/react'
+import { render } from '@testing-library/react'
 import { useClientZustand } from '@renderer/context/client.zustand'
 import { useDataZustand } from '@renderer/context/data.zustand'
-import { defaultClientState, RegisterData } from '@shared'
+import { defaultClientState } from '@shared'
 import BitMapDetailPanel from '../BitMapDetailPanel'
 
-const row = (uint16: number): RegisterData =>
-  ({
-    id: 0,
-    buffer: new Uint8Array(2),
-    hex: uint16.toString(16).padStart(4, '0'),
-    words: { uint16 },
-    bit: false,
-    isScanned: false
-  }) as unknown as RegisterData
-
-const poll = (uint16: number): void => {
-  act(() => {
-    useDataZustand.setState({ registerData: [row(uint16)] })
-  })
-}
+const panel = (word: number): JSX.Element => (
+  <BitMapDetailPanel groupId="a" address={0} byteOrder="ABCD" word={word} />
+)
 
 beforeEach(() => {
   rendered.length = 0
@@ -55,7 +43,6 @@ beforeEach(() => {
     ready: true,
     registerConfig: { ...useClientZustand.getState().registerConfig, type: 'holding_registers' }
   } as never)
-  useDataZustand.setState({ registerData: [row(0)] })
 })
 
 // `meme` is `memo` with `deepEqual`, which compares a function by identity. An
@@ -63,34 +50,34 @@ beforeEach(() => {
 // indicators redrew on every poll.
 describe('BitMapDetailPanel and what a poll redraws', () => {
   it('draws every bit once on mount', () => {
-    render(<BitMapDetailPanel address={0} />)
+    render(panel(0))
 
     expect(rendered.length).toBe(16)
   })
 
   it('redraws nothing when the word comes back the same', () => {
-    render(<BitMapDetailPanel address={0} />)
+    const { rerender } = render(panel(0))
     rendered.length = 0
 
-    poll(0)
+    rerender(panel(0))
 
     expect(rendered).toEqual([])
   })
 
   it('redraws the one bit that changed', () => {
-    render(<BitMapDetailPanel address={0} />)
+    const { rerender } = render(panel(0))
     rendered.length = 0
 
-    poll(0b100)
+    rerender(panel(0b100))
 
     expect(rendered).toEqual([2])
   })
 
   it('redraws every bit that changed and no other', () => {
-    render(<BitMapDetailPanel address={0} />)
+    const { rerender } = render(panel(0))
     rendered.length = 0
 
-    poll(0b1000000000000101)
+    rerender(panel(0b1000000000000101))
 
     expect(rendered.sort((a, b) => a - b)).toEqual([0, 2, 15])
   })

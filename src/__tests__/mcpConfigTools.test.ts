@@ -12,7 +12,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import Ajv from 'ajv'
 import type { WebContents } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { MAIN_SERVER_UUID } from '@shared'
+import { defaultClientState, MAIN_SERVER_UUID } from '@shared'
 import { fireEvent, recordApiCalls, stubRenderer } from '@renderer/context/__tests__/stubRenderer'
 import type { ApiCall } from '@renderer/context/__tests__/stubRenderer'
 import { getDefaultServer } from '@renderer/context/server.zustand.helpers'
@@ -63,8 +63,16 @@ const connect = async (): Promise<Client> => {
   calls = []
   recordApiCalls(calls)
   await import('@renderer/commands')
+  const { useClientZustand } = await import('@renderer/context/client.zustand')
 
   const context = {
+    appState: {
+      // The copy main holds, which the store writes once main took it.
+      get readGroups() {
+        return useClientZustand.getState().readGroups
+      }
+    },
+    client: { groupStatuses: {}, state: defaultClientState },
     rendererCommands: commands,
     mainWindowOpen: () => true,
     allowWrites: () => false
@@ -124,7 +132,7 @@ describe('client_export_config and client_import_config', () => {
     client.getState().setRegisterMapping(3, 'comment', 'pump')
 
     const json = await ok(mcp, 'client_export_config')
-    expect(JSON.parse(json)).toMatchObject({ name: 'boiler', version: 3 })
+    expect(JSON.parse(json)).toMatchObject({ name: 'boiler', version: 4 })
 
     client.getState().setName('changed')
     client.getState().setRegisterMapping(3, 'comment', 'other')
@@ -161,6 +169,35 @@ describe('client_export_config and client_import_config', () => {
     expect(result.isError).toBe(true)
     expect(result.text.length).toBeGreaterThan(0)
     expect(client.getState().name).toBe('keep')
+  })
+})
+
+describe('the read group tools', () => {
+  it('adds, changes and removes a group in the store, each as one undo step', async () => {
+    const mcp = await connect()
+    const { client, undo } = await stores()
+    client.getState().init()
+    const held = () => client.getState().readGroups.holding_registers
+
+    const added = JSON.parse(
+      await ok(mcp, 'client_add_read_group', {
+        registerType: 'holding_registers',
+        address: 10,
+        length: 2
+      })
+    )
+    expect(held()).toEqual([added.group])
+    expect(added.group).toMatchObject({ name: 'Holding Registers 10–11', byteOrder: 'ABCD' })
+
+    await ok(mcp, 'client_update_read_group', { id: added.group.id, length: 4, name: 'Power' })
+    expect(held()).toMatchObject([{ address: 10, length: 4, name: 'Power' }])
+
+    await ok(mcp, 'client_remove_read_group', { id: added.group.id })
+    expect(held()).toEqual([])
+    expect(undo.getState().client.past).toHaveLength(3)
+
+    const config = JSON.parse(await ok(mcp, 'client_get_config'))
+    expect(config.readGroups.holding_registers).toEqual([])
   })
 })
 

@@ -17,6 +17,7 @@ export interface McpToolContext {
     ModbusClient,
     | 'read'
     | 'state'
+    | 'groupStatuses'
     | 'lastConnectError'
     | 'scanRegisters'
     | 'scanUnitIds'
@@ -28,10 +29,7 @@ export interface McpToolContext {
     | 'transactions'
     | 'transactionMark'
   >
-  appState: Pick<
-    AppState,
-    'connectionConfig' | 'registerConfig' | 'registerMapping' | 'readConfiguration'
-  >
+  appState: Pick<AppState, 'connectionConfig' | 'registerConfig' | 'registerMapping' | 'readGroups'>
   /** The Modbus servers' registers, the requests masters sent them, and their fault rules. */
   server: Pick<
     ModbusServer,

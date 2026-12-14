@@ -4,6 +4,7 @@ import {
   RegisterMapConfig,
   RegisterMapping
 } from './types/client'
+import type { ReadGroups } from './types/readGroup'
 import { RegisterTypeSchema } from './types/register'
 import { ServerConfig, ServerRegistersPerUnit } from './types/server'
 import { checkHasConfig } from './utils'
@@ -53,6 +54,7 @@ export interface ClientConfigSource {
   name: string
   connectionConfig: ConnectionConfig
   registerConfig: RegisterConfig
+  readGroups: ReadGroups
   registerMapping: RegisterMapping
 }
 
@@ -76,15 +78,17 @@ export const buildClientConfig = (source: ClientConfigSource): RegisterMapConfig
     }
   }
 
-  const { littleEndian, byteSwap, ...readSettings } = source.registerConfig
+  const { type, pollRate, timeout, advancedMode, show64BitValues, addressBase } =
+    source.registerConfig
   return {
     version: CURRENT_CLIENT_CONFIG_VERSION,
     modkitVersion: source.modkitVersion,
     name: source.name,
-    littleEndian,
-    byteSwap,
+    littleEndian: source.registerConfig.littleEndian,
+    byteSwap: source.registerConfig.byteSwap,
     connectionConfig: source.connectionConfig,
-    registerConfig: readSettings,
+    registerConfig: { type, pollRate, timeout, advancedMode, show64BitValues, addressBase },
+    readGroups: source.readGroups,
     registerMapping
   }
 }

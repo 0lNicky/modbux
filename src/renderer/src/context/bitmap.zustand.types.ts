@@ -1,7 +1,7 @@
 export interface BitMapZustand {
-  /** Address of the currently expanded bitmap row, null if none. */
-  expandedAddress: number | null
-  toggleExpanded: (address: number) => void
+  /** Grid row id of the expanded bitmap row, null if none. */
+  expandedRowId: string | null
+  toggleExpanded: (rowId: string) => void
   /**
    * How tall the expanded detail panel renders, measured rather than assumed.
    *

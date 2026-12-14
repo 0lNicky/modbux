@@ -4,7 +4,13 @@
 // text comes back in as one step to undo. A file that does not parse changes
 // nothing and records nothing.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defaultClientState, MAIN_SERVER_UUID } from '@shared'
+import {
+  defaultClientState,
+  emptyReadGroups,
+  getDummyRegisterData,
+  MAIN_SERVER_UUID,
+  type ReadGroups
+} from '@shared'
 import { recordApiCalls, stubRenderer, type ApiCall } from './stubRenderer'
 import { getDefaultServer } from '../server.zustand.helpers'
 
@@ -106,6 +112,24 @@ describe('the client', () => {
     expect(client().registerMapping.holding_registers[3]).toBeUndefined()
   })
 
+  // The groups can come back under the ids they had, and the values were read
+  // under another configuration.
+  it('forgets the values on screen', async () => {
+    const { client, file } = await loadClient()
+    const { useDataZustand } = await import('../data.zustand')
+    await client().setReadGroups({
+      ...emptyReadGroups(),
+      holding_registers: [{ id: 'a', name: 'a', address: 7, length: 1, byteOrder: 'ABCD' }]
+    })
+    const saved = file.exportClientConfig()
+    useDataZustand.setState({ groupRows: { a: [getDummyRegisterData(7)] } })
+
+    expect(await file.importClientConfig(saved)).toMatchObject({ ok: true })
+
+    expect(client().readGroups.holding_registers).toHaveLength(1)
+    expect(useDataZustand.getState().groupRows).toEqual({})
+  })
+
   it('changes nothing and records nothing for a file that does not parse', async () => {
     const { client, undo, file } = await loadClient()
     await client().setType('holding_registers')
@@ -192,6 +216,20 @@ describe('the server', () => {
 
 type ClientModules = Awaited<ReturnType<typeof loadClient>>
 
+const SAVED_GROUPS: ReadGroups = {
+  ...emptyReadGroups(),
+  coils: [{ id: 'valves', name: 'Valves', address: 7, length: 3, hidden: true }],
+  holding_registers: [
+    { id: 'setpoints', name: 'Setpoints', address: 40, length: 20, byteOrder: 'DCBA' },
+    { id: 'meter', name: 'Meter', address: 100, length: 2, byteOrder: 'CDAB' }
+  ]
+}
+
+const MOVED_GROUPS: ReadGroups = {
+  ...emptyReadGroups(),
+  input_registers: [{ id: 'other', name: 'Other', address: 0, length: 1, byteOrder: 'ABCD' }]
+}
+
 /** A client with a mapping and every setting off its default, saved, then moved elsewhere. */
 const savedClientThenMoved = async ({ client, file }: ClientModules): Promise<string> => {
   await client().setType('holding_registers')
@@ -204,8 +242,7 @@ const savedClientThenMoved = async ({ client, file }: ClientModules): Promise<st
   await client().setBaudRate('19200')
   await client().setParity('even')
   await client().setUnitId('17')
-  await client().setAddress('40')
-  await client().setLength('20', true)
+  await client().setReadGroups(SAVED_GROUPS)
   await client().setPollRate(3000)
   await client().setAddressBase('1')
   await client().setByteOrder('CDAB')
@@ -218,8 +255,7 @@ const savedClientThenMoved = async ({ client, file }: ClientModules): Promise<st
   await client().setBaudRate('9600')
   await client().setParity('none')
   await client().setUnitId('1')
-  await client().setAddress('0')
-  await client().setLength('10', true)
+  await client().setReadGroups(MOVED_GROUPS)
   await client().setPollRate(1000)
   await client().setAddressBase('0')
   await client().setByteOrder('ABCD')
@@ -239,12 +275,11 @@ const expectSavedSettings = (state: ClientModules['client']): void => {
     }
   })
   expect(state().registerConfig).toMatchObject({
-    address: 40,
-    length: 20,
     pollRate: 3000,
     addressBase: '1',
     littleEndian: true
   })
+  expect(state().readGroups).toEqual(SAVED_GROUPS)
 }
 
 describe('a client config file with connection and read settings', () => {
@@ -263,11 +298,34 @@ describe('a client config file with connection and read settings', () => {
     expect(client().connectionConfig.protocol).toBe('ModbusTcp')
     expect(client().connectionConfig.tcp.host).toBe('192.168.1.10')
     expect(client().connectionConfig.unitId).toBe(1)
-    expect(client().registerConfig.address).toBe(0)
+    expect(client().readGroups).toEqual(MOVED_GROUPS)
+    expect(calls.findLast(({ method }) => method === 'setReadGroups')?.payload).toEqual(
+      MOVED_GROUPS
+    )
     expect(client().registerConfig.littleEndian).toBe(false)
 
     expect(await clientUndo.redoClient()).toBe('done')
     expectSavedSettings(client)
+  })
+
+  it('carries the read groups the store holds, and not the range', async () => {
+    const modules = await loadClient()
+    const { readGroups, registerConfig } = JSON.parse(await savedClientThenMoved(modules))
+
+    expect(readGroups).toEqual(SAVED_GROUPS)
+    expect(registerConfig).not.toHaveProperty('address')
+  })
+
+  // A file migrated from v2 carries none.
+  it('keeps the read groups the client holds when the file has none', async () => {
+    const modules = await loadClient()
+    const { client, file } = modules
+    const saved = JSON.parse(await savedClientThenMoved(modules))
+    delete saved.readGroups
+
+    expect(await file.importClientConfig(JSON.stringify(saved))).toMatchObject({ ok: true })
+    expect(client().registerConfig.pollRate).toBe(3000)
+    expect(client().readGroups).toEqual(MOVED_GROUPS)
   })
 
   it('is refused whole while a connection stands, and records nothing', async () => {
@@ -282,7 +340,10 @@ describe('a client config file with connection and read settings', () => {
       error: 'The file holds other connection settings. Disconnect first, then open it again.'
     })
     expect(client().connectionConfig.protocol).toBe('ModbusTcp')
-    expect(client().registerConfig.address).toBe(0)
+    expect(client().readGroups).toEqual(MOVED_GROUPS)
+    expect(calls.findLast(({ method }) => method === 'setReadGroups')?.payload).toEqual(
+      MOVED_GROUPS
+    )
     expect(client().registerMapping.holding_registers[3]).toBeUndefined()
     expect(undo().client.past).toHaveLength(steps)
   })
@@ -291,15 +352,27 @@ describe('a client config file with connection and read settings', () => {
     const { client, file, setConnected } = await loadClient()
     await client().setType('holding_registers')
     client().setRegisterMapping(3, 'comment', 'pump')
-    await client().setAddress('40')
+    await client().setReadGroups(SAVED_GROUPS)
     const saved = file.exportClientConfig()
     await client().clearRegisterMapping()
-    await client().setAddress('0')
+    await client().setReadGroups(MOVED_GROUPS)
     setConnected(true)
 
     expect(await file.importClientConfig(saved)).toMatchObject({ ok: true })
-    expect(client().registerConfig.address).toBe(40)
+    expect(client().readGroups).toEqual(SAVED_GROUPS)
     expect(client().registerMapping.holding_registers[3]).toEqual({ comment: 'pump' })
+  })
+
+  it('puts the settings back when main refuses the read groups', async () => {
+    const modules = await loadClient()
+    const { client, file } = modules
+    const saved = await savedClientThenMoved(modules)
+    refuse('setReadGroups')
+
+    expect(await file.importClientConfig(saved)).toMatchObject({ ok: false })
+    expect(client().connectionConfig.protocol).toBe('ModbusTcp')
+    expect(client().readGroups).toEqual(MOVED_GROUPS)
+    expect(client().registerMapping.holding_registers[3]).toBeUndefined()
   })
 
   it('puts the settings back when main refuses the mapping', async () => {
@@ -315,7 +388,10 @@ describe('a client config file with connection and read settings', () => {
     })
     expect(client().connectionConfig.protocol).toBe('ModbusTcp')
     expect(client().connectionConfig.unitId).toBe(1)
-    expect(client().registerConfig.address).toBe(0)
+    expect(client().readGroups).toEqual(MOVED_GROUPS)
+    expect(calls.findLast(({ method }) => method === 'setReadGroups')?.payload).toEqual(
+      MOVED_GROUPS
+    )
     expect(client().registerConfig.littleEndian).toBe(false)
     expect(undo().client.past).toHaveLength(steps)
   })
@@ -326,7 +402,7 @@ describe('a client config file from v2', () => {
     const { client, file } = await loadClient()
     await client().setHost('10.0.0.5', true)
     await client().setUnitId('17')
-    await client().setAddress('40')
+    await client().setPollRate(4000)
     const v2 = JSON.stringify({
       version: 2,
       modkitVersion: '2.2.0',
@@ -343,7 +419,7 @@ describe('a client config file from v2', () => {
     expect(await file.importClientConfig(v2)).toMatchObject({ ok: true, migrated: true })
     expect(client().connectionConfig.tcp.host).toBe('10.0.0.5')
     expect(client().connectionConfig.unitId).toBe(17)
-    expect(client().registerConfig.address).toBe(40)
+    expect(client().registerConfig.pollRate).toBe(4000)
     expect(client().registerConfig.littleEndian).toBe(true)
     expect(client().registerMapping.holding_registers[3]).toEqual({ comment: 'pump' })
   })

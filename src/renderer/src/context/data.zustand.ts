@@ -1,33 +1,39 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
 import { create } from 'zustand'
-import { DataZustand } from './data.zustand.types'
+import { DataZustand, ScanGroup } from './data.zustand.types'
 import { mutative } from 'zustand-mutative'
 import { DateTime } from 'luxon'
-// This import closes a cycle: `client.zustand.ts` imports this module for
-// `showMapping` and for the store its guards read `connectState` out of. Both
-// sides hold because every name either side reaches across the cycle is
-// reached from inside a function body, which runs after both modules have
-// evaluated. Neither tail may name one: `useClientZustand.getState()` beside
-// the `create` call below threw "Cannot read properties of undefined (reading
-// 'getState')" before `client.zustand.test.ts` ran a single case, and at
-// startup there is no React render behind that to catch it.
-import { useClientZustand } from './client.zustand'
 import { onEvent } from '@renderer/events'
 import {
   ClientState,
+  ConnectionHealth,
   MAX_TRANSACTIONS,
+  ReadGroupState,
   RegisterData,
+  RegisterType,
   ScanUnitIDResult,
   Transaction,
-  defaultClientState,
-  dummyWords
+  defaultClientState
 } from '@shared'
+
+/** Built fresh at each call, because the store writes into it. */
+const noScanGroups = (): Record<RegisterType, ScanGroup | undefined> => ({
+  coils: undefined,
+  discrete_inputs: undefined,
+  input_registers: undefined,
+  holding_registers: undefined
+})
+
+/** How long the header of a group shows the result of a write. */
+const WRITE_RESULT_MS = 10_000
+
+const writeResultTimeouts = new Map<string, ReturnType<typeof setTimeout>>()
 
 /**
  * What main pushes about the client, held for as long as the window lives.
  *
- * Six of the ten `EVENTS_TO_RENDERER` are the client's and all six land here.
- * The other four drive a server, the windows or the snackbar.
+ * Every event of `EVENTS_TO_RENDERER` about the client's state and what it reads
+ * lands here.
  *
  * Nothing here is persisted, and that is the point. zustand's persist wraps
  * `setState` and serializes the whole partialized state on every call with no
@@ -41,22 +47,85 @@ import {
  * transaction per request.
  */
 export const useDataZustand = create<DataZustand, [['zustand/mutative', never]]>(
-  mutative((set) => ({
-    // Register data
-    registerData: [],
-    setRegisterData: (data) =>
+  mutative((set, get) => ({
+    // Register scans
+    scanGroups: noScanGroups(),
+    startScanGroup: ({ type, range }) =>
       set((state) => {
-        state.registerData = data
+        state.scanGroups[type] = { type, range, scannedAt: DateTime.now().toMillis(), rows: [] }
       }),
-    appendRegisterData: (data) =>
+    addScanRows: (type, rows) =>
       set((state) => {
-        state.registerData.push(...data)
+        const scanGroup = state.scanGroups[type]
+        if (!scanGroup) return
+        // Main reads whole chunks, so the last one can reach past the range.
+        const [first, last] = scanGroup.range
+        scanGroup.rows.push(...rows.filter(({ id }) => id >= first && id <= last))
       }),
-    // Address groups
-    addressGroups: [],
-    setAddressGroups: (groups) =>
+    clearScanGroup: (type) =>
       set((state) => {
-        state.addressGroups = groups
+        state.scanGroups[type] = undefined
+      }),
+
+    clearRegisterData: () =>
+      set((state) => {
+        state.scanGroups = noScanGroups()
+        state.groupRows = {}
+      }),
+
+    // Read groups
+    groupStatuses: {},
+    groupRows: {},
+    clearGroupRows: () =>
+      set((state) => {
+        state.groupRows = {}
+      }),
+    setGroupResult: ({ groupId, status, rows }) =>
+      set((state) => {
+        state.groupStatuses[groupId] = status
+        state.groupRows[groupId] = rows
+      }),
+    forgetGroups: (ids) =>
+      set((state) => {
+        for (const id of ids) {
+          delete state.groupStatuses[id]
+          delete state.groupRows[id]
+        }
+      }),
+    adoptGroupStatuses: (statuses) =>
+      set((state) => {
+        state.groupStatuses = { ...statuses, ...state.groupStatuses }
+      }),
+    clearGroupStatuses: () =>
+      set((state) => {
+        state.groupStatuses = {}
+      }),
+
+    // Writes
+    writeResults: {},
+    setWriteResult: (groupId, result) => {
+      clearTimeout(writeResultTimeouts.get(groupId))
+      writeResultTimeouts.set(
+        groupId,
+        setTimeout(() => get().dismissWriteResult(groupId), WRITE_RESULT_MS)
+      )
+      set((state) => {
+        state.writeResults[groupId] = { ...result, at: DateTime.now().toMillis() }
+      })
+    },
+    dismissWriteResult: (groupId) => {
+      clearTimeout(writeResultTimeouts.get(groupId))
+      writeResultTimeouts.delete(groupId)
+      set((state) => {
+        delete state.writeResults[groupId]
+      })
+    },
+
+    // Connection health
+    connectionHealth: { lastResponseAt: undefined, reconnectAttempt: 0 },
+    setConnectionHealth: (health) =>
+      set((state) => {
+        state.connectionHealth = health
       }),
 
     // State
@@ -108,30 +177,6 @@ export const useDataZustand = create<DataZustand, [['zustand/mutative', never]]>
   }))
 )
 
-/** Populate grid with configured register placeholders */
-export const showMapping = (): void => {
-  const registerData: RegisterData[] = []
-  const registerMapping = useClientZustand.getState().registerMapping
-  const type = useClientZustand.getState().registerConfig.type
-
-  Object.entries(registerMapping[type]).forEach(([addressString, mapValue]) => {
-    if (!mapValue || mapValue.dataType === 'none' || !mapValue.dataType) return
-    const address = parseInt(addressString, 10)
-
-    const row: RegisterData = {
-      id: address,
-      buffer: new Uint8Array([0, 0]),
-      hex: '0000',
-      words: { ...dummyWords },
-      bit: false,
-      isScanned: false
-    }
-    registerData.push(row)
-  })
-
-  useDataZustand.getState().setRegisterData(registerData)
-}
-
 /**
  * Rows found by a scan, held back and written in batches.
  *
@@ -148,18 +193,15 @@ const SCAN_FLUSH_MS = 100
 let pendingScanRows: RegisterData[] = []
 let scanFlushTimeout: NodeJS.Timeout | undefined
 
+/** The type of the scan that started last, which is the one rows arrive from. */
+let scannedType: RegisterType | undefined
+
 const flushScanRows = (): void => {
   clearTimeout(scanFlushTimeout)
   scanFlushTimeout = undefined
-  if (pendingScanRows.length === 0) return
-  useDataZustand.getState().appendRegisterData(pendingScanRows)
-  pendingScanRows = []
-}
-
-/** Nothing may survive into the next scan, which starts from an empty grid. */
-export const dropPendingScanRows = (): void => {
-  clearTimeout(scanFlushTimeout)
-  scanFlushTimeout = undefined
+  if (scannedType && pendingScanRows.length > 0) {
+    useDataZustand.getState().addScanRows(scannedType, pendingScanRows)
+  }
   pendingScanRows = []
 }
 
@@ -197,6 +239,11 @@ const pendingUnitIdResults = heldOnTimer<ScanUnitIDResult>((results) =>
   useDataZustand.getState().addScanUnitIdResults(results)
 )
 
+const pendingHealth = heldOnTimer<ConnectionHealth>((healths) =>
+  // The last one alone, because each replaces the one before it.
+  healths.slice(-1).forEach((health) => useDataZustand.getState().setConnectionHealth(health))
+)
+
 const pendingTransactions = heldOnTimer<Transaction>((transactions) =>
   useDataZustand.getState().addTransactions(transactions)
 )
@@ -215,16 +262,31 @@ const adoptAnsweredClientState = (clientState: ClientState): void => {
   useDataZustand.getState().setClientState(clientState)
 }
 
+/** Whether a `connection_health` push has landed since the module was evaluated. */
+let connectionHealthPushed = false
+
+/**
+ * Write what main answered about the read groups, under what it pushed since.
+ *
+ * Main keeps no rows, so an adopted group has a status and no values until it
+ * is read again.
+ */
+const adoptReadGroupState = ({ statuses, health }: ReadGroupState): void => {
+  const dataZustand = useDataZustand.getState()
+  dataZustand.adoptGroupStatuses(statuses)
+  if (!connectionHealthPushed) dataZustand.setConnectionHealth(health)
+}
+
 /**
  * Ask main what the client is doing, because a push says only that it changed.
  *
  * Main pushes `client_state` on a change, so a window opened after the last
  * one starts on the literal above: on macos the app outlives its windows, and
  * the window that comes back showed Connect over a client that was connected
- * and polling. The ask sits here rather than in `client.zustand`'s `init`
- * because these two modules import each other, and a name reached across that
- * cycle while the other half is still evaluating is a name in its temporal
- * dead zone. It threw into `init`'s catch, which reported nothing.
+ * and polling.
+ *
+ * `get_read_group_state` is asked for the same reason: a group already read came
+ * back as unread in a window that reloaded.
  *
  * The guard is the one `init` carries: `client_state` is about the one client
  * main holds, and the split out server window shows none of it.
@@ -234,27 +296,41 @@ if (!window.api.isServerWindow) {
     .getClientState()
     .then(adoptAnsweredClientState)
     .catch((error) => console.error('The client state main holds was not read:', error))
+  window.api
+    .getReadGroupState()
+    .then(adoptReadGroupState)
+    .catch((error) => console.error('The read group state main holds was not read:', error))
 }
 
-// Data read from the registers
-onEvent('register_data', (registerData) => {
-  const dataZustand = useDataZustand.getState()
-
-  if (dataZustand.clientState.scanningRegisters) {
-    pendingScanRows.push(...registerData)
-    if (!scanFlushTimeout) scanFlushTimeout = setTimeout(flushScanRows, SCAN_FLUSH_MS)
-  } else {
-    // A poll replaces the grid, so anything a scan left waiting is stale.
-    dropPendingScanRows()
-    dataZustand.setRegisterData(registerData)
-  }
-
-  dataZustand.setLastSuccessfulTransactionMillis(DateTime.now().toMillis())
+// A register scan starts. The rows still held back are of the one before it.
+onEvent('scan_started', (scan) => {
+  flushScanRows()
+  scannedType = scan.type
+  useDataZustand.getState().startScanGroup(scan)
 })
 
-onEvent('address_groups', (addressGroups) => {
+// Rows a register scan found
+onEvent('register_data', (registerData) => {
+  pendingScanRows.push(...registerData)
+  if (!scanFlushTimeout) scanFlushTimeout = setTimeout(flushScanRows, SCAN_FLUSH_MS)
+  useDataZustand.getState().setLastSuccessfulTransactionMillis(DateTime.now().toMillis())
+})
+
+// One read group, read
+onEvent('read_group_result', (result) => {
   const dataZustand = useDataZustand.getState()
-  dataZustand.setAddressGroups(addressGroups)
+  dataZustand.setGroupResult(result)
+  if (result.status.outcome === 'ok') {
+    dataZustand.setLastSuccessfulTransactionMillis(DateTime.now().toMillis())
+  }
+})
+
+// A scan sends one per request, so those wait for the timer its rows wait for.
+onEvent('connection_health', (health) => {
+  connectionHealthPushed = true
+  pendingHealth.push(health)
+  const { scanningRegisters, scanningUnitIds } = useDataZustand.getState().clientState
+  if (!scanningRegisters && !scanningUnitIds) pendingHealth.flush()
 })
 
 // Client state, like polling, scanning, etc.
@@ -264,6 +340,7 @@ onEvent('client_state', (clientState) => {
   // written before the button says the scan stopped, not up to a flush later.
   if (!clientState.scanningRegisters) flushScanRows()
   if (!clientState.scanningUnitIds) pendingUnitIdResults.flush()
+  if (!clientState.scanningRegisters && !clientState.scanningUnitIds) pendingHealth.flush()
   const dataZustand = useDataZustand.getState()
   dataZustand.setClientState(clientState)
 })

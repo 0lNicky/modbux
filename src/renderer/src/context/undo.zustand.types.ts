@@ -3,6 +3,7 @@ import {
   ByteOrder,
   ConnectionConfig,
   Parity,
+  ReadGroups,
   RegisterConfig,
   RegisterMapping,
   RegisterMapValue,
@@ -87,8 +88,7 @@ export interface ClientConfiguration {
   connectionConfig: ConnectionConfig
   registerConfig: RegisterConfig
   registerMapping: RegisterMapping
-  /** Whether main reads the mapping's groups, which replacing the mapping turns off. */
-  readConfiguration: boolean
+  readGroups: ReadGroups
 }
 
 export interface ClientConfigurationStep {
@@ -96,7 +96,17 @@ export interface ClientConfigurationStep {
   value: ClientConfiguration
 }
 
-export type ClientUndoStep = ClientFieldStep | ClientMappingStep | ClientConfigurationStep
+/** The read groups of every type, as they were before one edit of them. */
+export interface ClientReadGroupsStep {
+  kind: 'readGroups'
+  value: ReadGroups
+}
+
+export type ClientUndoStep =
+  | ClientFieldStep
+  | ClientMappingStep
+  | ClientReadGroupsStep
+  | ClientConfigurationStep
 
 /**
  * A whole server as it was, or `undefined` for a server that did not exist.

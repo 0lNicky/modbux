@@ -1,27 +1,25 @@
 // @vitest-environment happy-dom
 /// <reference types="@testing-library/jest-dom/vitest" />
 import { render } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { emptyRegisterMapping } from '@shared'
+import { stubRenderer } from '@renderer/context/__tests__/stubRenderer'
 
-// Address 10 is mapped as a float and address 11 is not mapped at all, which is
-// the pair the dialog has to tell apart.
-vi.mock('@renderer/context/client.zustand', () => ({
-  useClientZustand: Object.assign(() => undefined, {
-    getState: () => ({
-      registerMapping: { holding_registers: { 10: { dataType: 'float' } } },
-      registerConfig: { type: 'holding_registers' }
-    })
-  })
-}))
-vi.mock('@renderer/context/data.zustand', () => ({
-  useDataZustand: Object.assign(() => undefined, { getState: () => ({ registerData: [] }) })
-}))
-
-import { DataTypeSelect } from '../WriteModal'
-import { useValueInputZustand } from '../writeModal.zustand'
+stubRenderer()
+const { useClientZustand } = await import('@renderer/context/client.zustand')
+const { useValueInputZustand } = await import('../writeModal.zustand')
+const { DataTypeSelect } = await import('../WriteModal')
 
 describe('the data type the dialog opens with', () => {
+  // Address 10 is mapped as a float and address 11 is not mapped at all, which
+  // is the pair the dialog has to tell apart.
   beforeEach(() => {
+    useClientZustand.setState({
+      registerMapping: {
+        ...emptyRegisterMapping(),
+        holding_registers: { 10: { dataType: 'float' } }
+      }
+    })
     useValueInputZustand.setState({ dataType: 'int16' })
   })
 

@@ -35,25 +35,15 @@ vi.mock('../BitIndicator', async () => {
 import { act, render } from '@testing-library/react'
 import { useClientZustand } from '@renderer/context/client.zustand'
 import { useDataZustand } from '@renderer/context/data.zustand'
-import { BitMapConfig, defaultClientState, emptyRegisterMapping, RegisterData } from '@shared'
+import { BitMapConfig, defaultClientState, emptyRegisterMapping } from '@shared'
 import BitMapDetailPanel from '../BitMapDetailPanel'
-
-const row = (uint16: number): RegisterData =>
-  ({
-    id: 0,
-    buffer: new Uint8Array(2),
-    hex: uint16.toString(16).padStart(4, '0'),
-    words: { uint16 },
-    bit: false,
-    isScanned: false
-  }) as unknown as RegisterData
 
 /** The panel, drawn over a mapping that holds this bitmap at address 0. */
 const panelOver = (bitMap: BitMapConfig): void => {
   const mapping = emptyRegisterMapping()
   mapping.holding_registers[0] = { bitMap }
   useClientZustand.setState({ registerMapping: mapping } as never)
-  render(<BitMapDetailPanel address={0} />)
+  render(<BitMapDetailPanel groupId="a" address={0} byteOrder="ABCD" word={0} />)
 }
 
 const bitMapNow = (): BitMapConfig | undefined =>
@@ -77,7 +67,6 @@ beforeEach(() => {
     ready: true,
     registerConfig: { ...useClientZustand.getState().registerConfig, type: 'holding_registers' }
   } as never)
-  useDataZustand.setState({ registerData: [row(0)] })
 })
 
 describe('what a bit keeps in the mapping', () => {
@@ -93,7 +82,7 @@ describe('what a bit keeps in the mapping', () => {
   // `bitMap: undefined` rather than deleting the register, and `SaveButton`
   // deletes only an entry whose `dataType` is `none`, so the file carries
   // `"0": {}`. Every field of `RegisterMapValueSchema` is optional, so it loads
-  // again, and `showMapping` skips an entry with no data type.
+  // again.
   it('drops a comment that was emptied, and the bit with it', () => {
     panelOver({ '3': { comment: 'the run signal' } })
 

@@ -26,12 +26,11 @@ export async function selectUnitId(p: Page, unitId: string, fast = false): Promi
   await p.waitForTimeout(t(200, fast))
 }
 
-/** Select a register type in the client RegisterConfig */
+/** Put a register type on screen in the client, by the name on its tab */
 export async function selectRegisterType(p: Page, name: string): Promise<void> {
-  await p.getByTestId('reg-type-select').click()
-  await p.waitForTimeout(200)
-  await p.getByRole('option', { name }).click()
-  await p.waitForTimeout(200)
+  const tab = p.getByTestId(`type-tab-${name.toLowerCase().replace(' ', '_')}`)
+  await tab.click()
+  await expect(tab).toHaveAttribute('aria-selected', 'true')
 }
 
 /**
@@ -56,9 +55,20 @@ export async function clearClientConfig(p: Page, confirms = true): Promise<void>
   await expect(confirm).toHaveCount(0)
 }
 
-/** Locate a specific cell in the MUI DataGrid (client side) */
-export function cellLocator(p: Page, rowId: number, field: string): Locator {
-  return p.locator(`.MuiDataGrid-row[data-id="${rowId}"] [data-field="${field}"]`)
+/**
+ * The row of an address in the register grid, under the read group at
+ * `groupIndex` of the list, hidden groups counted. An address in two groups has
+ * two rows.
+ */
+export function rowLocator(p: Page, address: number, groupIndex = 0): Locator {
+  return p.locator(
+    `.register-grid .MuiDataGrid-row[data-group-index="${groupIndex}"][data-id$=":${address}"]`
+  )
+}
+
+/** One cell of the row `rowLocator` finds */
+export function cellLocator(p: Page, address: number, field: string, groupIndex = 0): Locator {
+  return rowLocator(p, address, groupIndex).locator(`[data-field="${field}"]`)
 }
 
 /**
@@ -69,18 +79,23 @@ export function cellLocator(p: Page, rowId: number, field: string): Locator {
  * so a spec that names a far column without this passes on one machine and
  * fails on another. CI is the case that matters: nothing pins the size there.
  *
- * With a row id it waits for that row's cell rather than the column header,
+ * With an address it waits for that row's cell rather than the column header,
  * because the header of a column can be rendered while its cells are not.
  * Starts from the left each time, so a scroll a previous call left behind
  * cannot hide the target. Returns at once when it is already there, which is
  * every call on a window wide enough.
  */
-export async function scrollToColumn(p: Page, field: string, rowId?: number): Promise<void> {
+export async function scrollToColumn(
+  p: Page,
+  field: string,
+  address?: number,
+  groupIndex = 0
+): Promise<void> {
   const grid = p.locator('.register-grid')
   const target =
-    rowId === undefined
+    address === undefined
       ? grid.locator(`.MuiDataGrid-columnHeader[data-field="${field}"]`)
-      : grid.locator(`.MuiDataGrid-row[data-id="${rowId}"] [data-field="${field}"]`)
+      : cellLocator(p, address, field, groupIndex)
   if ((await target.count()) > 0) return
 
   const scroller = grid.locator('.MuiDataGrid-virtualScroller')
@@ -118,9 +133,14 @@ export async function expectColumn(p: Page, field: string, present: boolean): Pr
  * depends on the window and CI pins no size. A Windows runner with a smaller
  * screen renders fewer of both than this machine does.
  */
-export async function scrollToCell(p: Page, rowId: number, field: string): Promise<void> {
-  await scrollToRow(p, rowId)
-  await scrollToColumn(p, field, rowId)
+export async function scrollToCell(
+  p: Page,
+  address: number,
+  field: string,
+  groupIndex = 0
+): Promise<void> {
+  await scrollToRow(p, address, groupIndex)
+  await scrollToColumn(p, field, address, groupIndex)
 }
 
 /**
@@ -132,9 +152,14 @@ export async function scrollToCell(p: Page, rowId: number, field: string): Promi
  * read's data while a new read or a freshly loaded mapping is on its way, and a
  * snapshot has no second chance.
  */
-export async function cell(p: Page, rowId: number, field: string): Promise<string> {
-  await scrollToCell(p, rowId, field)
-  return ((await cellLocator(p, rowId, field).textContent()) ?? '').trim()
+export async function cell(
+  p: Page,
+  address: number,
+  field: string,
+  groupIndex = 0
+): Promise<string> {
+  await scrollToCell(p, address, field, groupIndex)
+  return ((await cellLocator(p, address, field, groupIndex).textContent()) ?? '').trim()
 }
 
 /**
@@ -153,32 +178,34 @@ export async function sectionCount(p: Page, registerType: string): Promise<numbe
 /** Assert a cell's text, retrying until it matches or the timeout expires. */
 export async function expectCell(
   p: Page,
-  rowId: number,
+  address: number,
   field: string,
-  expected: string | RegExp
+  expected: string | RegExp,
+  groupIndex = 0
 ): Promise<void> {
-  await scrollToCell(p, rowId, field)
-  await expect(cellLocator(p, rowId, field)).toHaveText(expected)
+  await scrollToCell(p, address, field, groupIndex)
+  await expect(cellLocator(p, address, field, groupIndex)).toHaveText(expected)
 }
 
 /** Assert a cell contains a substring, retrying until it does or the timeout expires. */
 export async function expectCellContains(
   p: Page,
-  rowId: number,
+  address: number,
   field: string,
   expected: string,
-  options?: { ignoreCase?: boolean }
+  options?: { ignoreCase?: boolean },
+  groupIndex = 0
 ): Promise<void> {
-  await scrollToCell(p, rowId, field)
-  await expect(cellLocator(p, rowId, field)).toContainText(expected, options)
+  await scrollToCell(p, address, field, groupIndex)
+  await expect(cellLocator(p, address, field, groupIndex)).toContainText(expected, options)
 }
 
 /**
  * Assert a cell of the newest row in the transaction log, which must be open.
  *
- * The register grid helpers above address a row by a numeric id; a transaction's
- * id is a string, and the grid lists the newest first, so the newest is the
- * first row under the header.
+ * The register grid helpers above find a row by its address, which is not what a
+ * transaction is filed under. The grid lists the newest first, so the newest is
+ * the first row under the header.
  */
 export async function expectNewestTransactionCell(
   p: Page,
@@ -304,15 +331,155 @@ export async function addDiscreteInputs(p: Page, address: number, fast = false):
   }
 }
 
-/** Set client address and length, then read */
-export async function readRegisters(p: Page, address: string, length: string): Promise<void> {
-  const addressInput = p.getByTestId('reg-address-input').locator('input')
-  await addressInput.fill(address)
-  const lengthInput = p.getByTestId('reg-length-input').locator('input')
-  await lengthInput.fill(length)
+/** A read group as the dialog takes it, the address in the address base on screen. */
+export interface ReadGroupFields {
+  address: number | string
+  length: number | string
+  name?: string
+  byteOrder?: 'ABCD' | 'CDAB' | 'BADC' | 'DCBA'
+}
+
+/** The rows of the read group list, in order. */
+export const groupRows = (p: Page): Locator => p.locator('[data-testid^="group-row-"]')
+
+/** Add a read group of the type on screen, after the ones there are */
+export async function addReadGroup(
+  p: Page,
+  { address, length, name, byteOrder }: ReadGroupFields
+): Promise<void> {
+  await test.step(`add read group ${address}, ${length} long`, async () => {
+    const before = await groupRows(p).count()
+    await p.getByTestId('group-add-btn').click()
+
+    await p.getByTestId('group-address-input').locator('input').fill(String(address))
+    await p.getByTestId('group-length-input').locator('input').fill(String(length))
+    if (name !== undefined) await p.getByTestId('group-name-input').locator('input').fill(name)
+    if (byteOrder) {
+      await p.getByTestId('group-byte-order-select').click()
+      await p.getByRole('option', { name: byteOrder }).click()
+    }
+
+    await p.getByTestId('group-submit-btn').click()
+    await expect(p.getByTestId('group-submit-btn')).toHaveCount(0)
+    await expect(groupRows(p)).toHaveCount(before + 1)
+  })
+}
+
+/** Leave the type on screen with this one read group. The other types keep theirs. */
+export async function setOnlyReadGroup(
+  p: Page,
+  address: number | string,
+  length: number | string
+): Promise<void> {
+  for (let left = await groupRows(p).count(); left > 0; left--) {
+    await p.getByTestId(`group-delete-${left - 1}`).click()
+    await expect(groupRows(p)).toHaveCount(left - 1)
+  }
+  await addReadGroup(p, { address, length })
+}
+
+/** Read one range of the type on screen, as its only read group */
+export async function readRegisters(
+  p: Page,
+  address: number | string,
+  length: number | string
+): Promise<void> {
+  await setOnlyReadGroup(p, address, length)
   await p.getByTestId('read-btn').click()
-  // Wait for at least one row to appear with the requested start address
-  await expect(p.locator(`.MuiDataGrid-row[data-id="${address}"]`)).toBeVisible({ timeout: 5000 })
+  // The rows are there before the read, so the header says when it is done.
+  await expect(p.getByTestId('group-header-0')).not.toHaveAttribute('data-outcome', 'unread')
+}
+
+/** With an empty mapping, Group from mapping has nothing to offer */
+export async function expectNothingToGroup(p: Page): Promise<void> {
+  await p.getByTestId('group-auto-btn').click()
+  await expect(p.getByTestId('group-auto-replace-btn')).toBeDisabled()
+  await expect(p.getByTestId('group-auto-append-btn')).toBeDisabled()
+  await p.getByTestId('group-auto-cancel-btn').click()
+  await expect(p.getByTestId('group-auto-cancel-btn')).toHaveCount(0)
+}
+
+/** Make the groups of the type on screen from its mapping, in place of the ones there are */
+export async function groupFromMapping(p: Page): Promise<void> {
+  await p.getByTestId('group-auto-btn').click()
+  await p.getByTestId('group-auto-replace-btn').click()
+  await expect(p.getByTestId('group-auto-replace-btn')).toHaveCount(0)
+  await expect(groupRows(p)).not.toHaveCount(0)
+}
+
+/** The place in the list of the first group of the type on screen that holds an address */
+export async function groupIndexOf(p: Page, address: number): Promise<number> {
+  const index = await p.evaluate((wanted) => {
+    const { state } = JSON.parse(localStorage.getItem('client.zustand') ?? '{}')
+    const groups: { address: number; length: number }[] =
+      state.readGroups[state.registerConfig.type]
+    return groups.findIndex((g) => wanted >= g.address && wanted < g.address + g.length)
+  }, address)
+  if (index < 0) throw new Error(`no read group on screen holds address ${address}`)
+  return index
+}
+
+/**
+ * Press Read and wait until every group of the type on screen is answered.
+ *
+ * A group keeps its last outcome until the next one, so groups that were all
+ * read before pass at once.
+ */
+export async function readGroups(p: Page): Promise<void> {
+  const count = await groupRows(p).count()
+  await p.getByTestId('read-btn').click()
+  await expect(p.locator('[data-testid^="group-row-"][data-outcome="ok"]')).toHaveCount(count, {
+    timeout: 15_000
+  })
+}
+
+/** The `groupIndex` of the rows a register scan found, which are in no read group. */
+export const SCAN_ROWS = -1
+
+/** The rows a register scan found, in the register grid */
+export const scanRows = (p: Page): Locator =>
+  p.locator(`.register-grid .MuiDataGrid-row[data-group-index="${SCAN_ROWS}"]`)
+
+/** Fill in the open register scan dialog */
+export async function fillScanDialog(
+  p: Page,
+  { address, length, chunkSize }: { address: number; length: number; chunkSize: number }
+): Promise<void> {
+  await p.getByTestId('scan-address-input').locator('input').fill(String(address))
+  await p.getByTestId('scan-length-input').locator('input').fill(String(length))
+  await p.getByTestId('scan-chunk-size-input').locator('input').fill(String(chunkSize))
+  await p.getByTestId('scan-timeout-input').locator('input').fill('500')
+}
+
+/** Open the register scan dialog for the type on screen */
+export async function openScanDialog(p: Page): Promise<void> {
+  await p.getByTestId('menu-btn').click()
+  await p.getByTestId('scan-registers-btn').click()
+  await expect(p.getByTestId('scan-address-input')).toBeVisible()
+}
+
+/** Start the scan in the open dialog, wait for its end and close the dialog */
+export async function runScan(p: Page): Promise<void> {
+  await p.getByTestId('scan-start-stop-btn').click()
+  // The group is there before the first request, and the button says when the
+  // scan is done.
+  await expect(p.getByTestId('scan-group-row')).toBeVisible()
+  await expect(p.getByTestId('scan-start-stop-btn')).toContainText('Start Scanning', {
+    timeout: 30000
+  })
+  // The dialog covers the toolbar.
+  await p.getByTestId('scan-registers-close-btn').click()
+  await expect(p.getByTestId('scan-start-stop-btn')).toHaveCount(0)
+}
+
+/** Scan a range of the type on screen */
+export async function scanRange(
+  p: Page,
+  range: { address: number; length: number; chunkSize: number }
+): Promise<void> {
+  await openScanDialog(p)
+  await fillScanDialog(p, range)
+  await runScan(p)
 }
 
 /** Clear the client data grid */
@@ -562,32 +729,38 @@ export async function cleanServerState(p: Page): Promise<void> {
   await p.waitForTimeout(500)
 }
 
+/** Open the View menu of the register grid */
+export async function openViewMenu(p: Page): Promise<void> {
+  await p.getByTestId('view-menu-btn').click()
+  await expect(p.getByTestId('view-mapped-only')).toBeVisible()
+}
+
+/** Close the View menu */
+export async function closeViewMenu(p: Page): Promise<void> {
+  await p.keyboard.press('Escape')
+  await expect(p.getByTestId('view-mapped-only')).toHaveCount(0)
+}
+
+/** Switch one checkbox of the open View menu on or off, whatever it is now */
+export async function setViewOption(p: Page, testId: string, checked: boolean): Promise<void> {
+  const box = p.getByTestId(testId).locator('input[type="checkbox"]')
+  await box.setChecked(checked)
+  await expect(box).toBeChecked({ checked })
+}
+
 /**
- * Toggle advanced mode (and 64-bit values) in the client menu.
- * Idempotent: only clicks checkboxes when their state doesn't match `enabled`.
+ * Show or hide the decoded columns, the 64 bit ones with them, in the View menu.
+ *
+ * The menu has them for the register types alone, so switching them on goes to
+ * Holding Registers first.
  */
 export async function setAdvancedMode(p: Page, enabled: boolean): Promise<void> {
   if (enabled) await selectRegisterType(p, 'Holding Registers')
 
-  await p.getByTestId('menu-btn').click()
-  await p.getByTestId('advanced-mode-checkbox').waitFor({ state: 'visible', timeout: 5000 })
-
-  const advInput = p.getByTestId('advanced-mode-checkbox').locator('input[type="checkbox"]')
-  if ((await advInput.isChecked()) !== enabled) {
-    await p.getByTestId('advanced-mode-checkbox').click()
-    await p.waitForTimeout(200)
-  }
-
-  if (enabled) {
-    const show64Input = p.getByTestId('show-64bit-checkbox').locator('input[type="checkbox"]')
-    if (!(await show64Input.isChecked())) {
-      await p.getByTestId('show-64bit-checkbox').click()
-      await p.waitForTimeout(200)
-    }
-  }
-
-  await p.keyboard.press('Escape')
-  await p.waitForTimeout(200)
+  await openViewMenu(p)
+  await setViewOption(p, 'view-advanced-mode', enabled)
+  if (enabled) await setViewOption(p, 'view-64bit', true)
+  await closeViewMenu(p)
 }
 
 /** Convenience alias for setAdvancedMode(p, true) */
@@ -596,38 +769,18 @@ export const enableAdvancedMode = (p: Page): Promise<void> => setAdvancedMode(p,
 /** Convenience alias for setAdvancedMode(p, false) */
 export const disableAdvancedMode = (p: Page): Promise<void> => setAdvancedMode(p, false)
 
-/** Set readConfiguration toggle to the desired state */
-export async function setReadConfiguration(p: Page, enabled: boolean): Promise<void> {
-  const btn = p.getByTestId('reg-read-config-btn')
-  const isSelected = await btn.evaluate((el) => el.classList.contains('Mui-selected'))
-  if (isSelected !== enabled) {
-    await btn.click()
-  }
-  if (enabled) {
-    await expect(btn).toHaveClass(/Mui-selected/)
-  } else {
-    await expect(btn).not.toHaveClass(/Mui-selected/)
-  }
+/** Leave the rows with a data type or, for a bit, a comment, or bring every row back */
+export async function setMappedPointsOnly(p: Page, enabled: boolean): Promise<void> {
+  await openViewMenu(p)
+  await setViewOption(p, 'view-mapped-only', enabled)
+  await closeViewMenu(p)
 }
 
-/** Convenience alias for setReadConfiguration(p, true) */
-export const enableReadConfiguration = (p: Page): Promise<void> => setReadConfiguration(p, true)
-
-/** Convenience alias for setReadConfiguration(p, false) */
-export const disableReadConfiguration = (p: Page): Promise<void> => setReadConfiguration(p, false)
-
-/** Set RAW toggle button to the desired state */
+/** Switch raw values on or off in the View menu, with a register type on screen */
 export async function setClientRawMode(p: Page, enabled: boolean): Promise<void> {
-  const rawBtn = p.getByTestId('raw-btn')
-  const classes = await rawBtn.getAttribute('class')
-  // MUI v9 split composite class names: the on-state is `contained` plus
-  // `colorWarning` as two classes rather than a single `containedWarning`.
-  const isEnabled = classes?.includes('MuiButton-colorWarning') ?? false
-
-  if (enabled !== isEnabled) await rawBtn.click()
-
-  if (enabled) await expect(rawBtn).toHaveClass(/MuiButton-colorWarning/)
-  else await expect(rawBtn).not.toHaveClass(/MuiButton-colorWarning/)
+  await openViewMenu(p)
+  await setViewOption(p, 'view-raw-values', enabled)
+  await closeViewMenu(p)
 }
 
 /** Convenience alias for setClientRawMode(p, true) */
@@ -641,16 +794,12 @@ export const disableClientRawMode = (p: Page): Promise<void> => setClientRawMode
 /**
  * Scroll the DataGrid virtual scroller so a specific row is visible.
  *
- * Scoped to the register grid where there is one: the transaction log is a
- * second DataGrid, and an unscoped scroller is a strict-mode failure whenever
- * the log is open.
+ * Scoped to the register grid: the transaction log is a second DataGrid, and an
+ * unscoped scroller is a strict-mode failure whenever the log is open.
  */
-export async function scrollToRow(p: Page, rowId: number): Promise<void> {
-  const registerGrid = p.locator('.register-grid')
-  const grid =
-    (await registerGrid.count()) > 0 ? registerGrid : p.locator('.MuiDataGrid-root').first()
-  const row = grid.locator(`.MuiDataGrid-row[data-id="${rowId}"]`)
-  const scroller = grid.locator('.MuiDataGrid-virtualScroller')
+export async function scrollToRow(p: Page, address: number, groupIndex = 0): Promise<void> {
+  const row = rowLocator(p, address, groupIndex)
+  const scroller = p.locator('.register-grid .MuiDataGrid-virtualScroller')
 
   // If already visible, nothing to do
   if ((await row.count()) > 0 && (await row.isVisible())) return
@@ -666,9 +815,13 @@ export async function scrollToRow(p: Page, rowId: number): Promise<void> {
 }
 
 /** Read a cell value, scrolling to its row and its column if needed */
-export async function scrollCell(p: Page, rowId: number, field: string): Promise<string> {
-  await scrollToRow(p, rowId)
-  return cell(p, rowId, field)
+export async function scrollCell(
+  p: Page,
+  address: number,
+  field: string,
+  groupIndex = 0
+): Promise<string> {
+  return cell(p, address, field, groupIndex)
 }
 
 /**
@@ -684,11 +837,31 @@ export async function setServerEndianness(p: Page, endian: Endian): Promise<void
   await expect(btn).toHaveClass(/Mui-selected/)
 }
 
-/** Set client endianness (must be on the client view) */
-export async function setClientEndianness(p: Page, endian: Endian): Promise<void> {
-  const btn = p.getByTestId(`endian-${endian}-btn`)
-  await btn.click()
-  await expect(btn).toHaveClass(/Mui-selected/)
+/** Take away the result of a write before, so the next one is not read off it. */
+async function dismissWriteResult(p: Page, groupIndex: number): Promise<void> {
+  const result = p.getByTestId(`group-write-result-${groupIndex}`)
+  // It also goes by itself, and can do so between a look and a press.
+  if ((await result.count()) > 0) {
+    await p
+      .getByTestId(`group-write-result-dismiss-${groupIndex}`)
+      .click({ timeout: 2000 })
+      .catch(() => undefined)
+  }
+  await expect(result).toHaveCount(0)
+}
+
+/** Wait for the header of a group to say that a write was taken */
+export async function expectWritten(p: Page, groupIndex = 0): Promise<void> {
+  await expect(p.getByTestId(`group-write-result-${groupIndex}`)).toHaveAttribute('data-ok', 'true')
+}
+
+/** Open the write dialog of a holding register, from its row in one group */
+export async function openWriteRegister(p: Page, address: number, groupIndex = 0): Promise<void> {
+  // The write button lives in the rightmost column, which column
+  // virtualisation drops on a window narrow enough.
+  await scrollToCell(p, address, 'actions', groupIndex)
+  await rowLocator(p, address, groupIndex).getByTestId(`write-action-${address}`).click()
+  await expect(p.getByTestId('write-value-input')).toBeVisible()
 }
 
 /** Write a value to a holding register via the write dialog */
@@ -697,81 +870,65 @@ export async function writeRegister(
   address: number,
   value: string,
   fc: 'fc6' | 'fc16',
-  dataType?: string
+  dataType?: string,
+  groupIndex = 0
 ): Promise<void> {
-  // The write button lives in the rightmost column, which column
-  // virtualisation drops on a window narrow enough.
-  await scrollToColumn(p, 'actions', address)
-  await p.getByTestId(`write-action-${address}`).click()
-  await expect(p.getByTestId('write-value-input')).toBeVisible()
-
-  if (dataType) {
-    await selectDataType(p, dataType)
-  }
-
-  const valueInput = p.getByTestId('write-value-input').locator('input')
-  await valueInput.fill(value)
+  await dismissWriteResult(p, groupIndex)
+  await openWriteRegister(p, address, groupIndex)
+  if (dataType) await selectDataType(p, dataType)
+  await p.getByTestId('write-value-input').locator('input').fill(value)
 
   await p.getByTestId(`write-${fc}-btn`).click()
-  // Close the write dialog
-  await p.keyboard.press('Escape')
-  await expect(p.getByTestId('write-value-input')).not.toBeVisible({ timeout: 5000 })
+  await expect(p.getByTestId('write-value-input')).toHaveCount(0)
+  await expectWritten(p, groupIndex)
 }
 
-/** Write a coil state via the write dialog */
-export async function writeCoil(p: Page, address: number, state: boolean): Promise<void> {
-  // The write button lives in the rightmost column, which column
-  // virtualisation drops on a window narrow enough.
-  await scrollToColumn(p, 'actions', address)
-  await p.getByTestId(`write-action-${address}`).click()
-  await expect(p.getByTestId(`write-coil-${address}-select-btn`)).toBeVisible()
-
-  await setCoilButton(p, address, state)
-
-  await p.getByTestId('write-fc5-btn').click()
-  await p.getByTestId('write-submit-btn').click()
-
-  // Close the dialog
-  await p.keyboard.press('Escape')
-  await expect(p.getByTestId(`write-coil-${address}-select-btn`)).not.toBeVisible()
+/** Write one coil with the ON or OFF of its row in one group */
+export async function writeCoil(
+  p: Page,
+  address: number,
+  state: boolean,
+  groupIndex = 0
+): Promise<void> {
+  await dismissWriteResult(p, groupIndex)
+  await scrollToCell(p, address, 'control', groupIndex)
+  await rowLocator(p, address, groupIndex)
+    .getByTestId(`coil-${state ? 'on' : 'off'}-${address}`)
+    .click()
+  await p.getByTestId('coil-confirm-btn').click()
+  await expect(p.getByTestId('coil-confirm-btn')).toHaveCount(0)
+  await expectWritten(p, groupIndex)
 }
 
 /**
- * Click a coil button only when it is not already showing the state you want.
+ * Write the coils of a group from `address` to its end with one FC15, the ones
+ * in `states` changed and the others as they were read.
  *
- * The dialog opens with what the grid holds, so a coil the device already
- * answered TRUE for opens pressed, and clicking it would send the opposite of
- * what the caller asked for.
+ * `address` is typed as it is, so the address base on screen has to be 0.
  */
-async function setCoilButton(p: Page, address: number, state: boolean): Promise<void> {
-  const coil = p.getByTestId(`write-coil-${address}-select-btn`)
-  if ((await coil.getAttribute('aria-pressed')) !== String(state)) await coil.click()
-}
-
-/** Open the write dialog on `address`, set the given coils, and send FC15 */
 export async function writeCoilsFc15(
   p: Page,
   address: number,
-  states: Record<number, boolean>
+  states: Record<number, boolean>,
+  groupIndex = 0
 ): Promise<void> {
-  // The write button lives in the rightmost column, which column
-  // virtualisation drops on a window narrow enough.
-  await scrollToColumn(p, 'actions', address)
-  await p.getByTestId(`write-action-${address}`).click()
-  await expect(p.getByTestId(`write-coil-${address}-select-btn`)).toBeVisible()
-
-  await p.getByTestId('write-fc15-btn').click()
+  await dismissWriteResult(p, groupIndex)
+  await p.getByTestId(`group-header-write-multiple-${groupIndex}`).click()
+  await p.getByTestId('write-coils-from-input').locator('input').fill(String(address))
 
   for (const [coilAddress, state] of Object.entries(states)) {
-    await expect(p.getByTestId(`write-coil-${coilAddress}-select-btn`)).toBeVisible()
-    await setCoilButton(p, Number(coilAddress), state)
+    const cell = p.getByTestId(`write-coils-cell-${coilAddress}`)
+    const wanted = state ? '1' : '0'
+    // A cell nobody read turns ON first, and OFF at the next press.
+    for (let presses = 0; presses < 2; presses++) {
+      if ((await cell.getAttribute('data-value')) !== wanted) await cell.click()
+    }
+    await expect(cell).toHaveAttribute('data-value', wanted)
   }
 
-  await p.getByTestId('write-submit-btn').click()
-
-  // Close the dialog
-  await p.keyboard.press('Escape')
-  await expect(p.getByTestId(`write-coil-${address}-select-btn`)).not.toBeVisible()
+  await p.getByTestId('write-coils-submit-btn').click()
+  await expect(p.getByTestId('write-coils-submit-btn')).toHaveCount(0)
+  await expectWritten(p, groupIndex)
 }
 
 /** Ensure a server panel is in the desired collapse state */
@@ -816,22 +973,13 @@ export async function clearRegisterType(
   await expect(p.getByTestId(`section-${type}`)).toContainText('(0)')
 }
 
-/** Load dummy data at a specific address range (must be disconnected) */
+/**
+ * Show a range to edit without reading it. A group that was never read has a
+ * row for each of its addresses.
+ */
 export async function loadDummyData(p: Page, address: string, length: string): Promise<void> {
-  await test.step(`load dummy data @ ${address} (len ${length})`, async () => {
-    const addressInput = p.getByTestId('reg-address-input').locator('input')
-    await addressInput.fill(address)
-    const lengthInput = p.getByTestId('reg-length-input').locator('input')
-    await lengthInput.fill(length)
-
-    await p.getByTestId('menu-btn').click()
-    const dummyBtn = p.getByTestId('load-dummy-data-btn')
-    await expect(dummyBtn).toBeVisible()
-    await dummyBtn.click()
-
-    // Wait for the first row of this range to appear
-    await expect(p.locator(`.MuiDataGrid-row[data-id="${address}"]`)).toBeVisible()
-  })
+  await setOnlyReadGroup(p, address, length)
+  await expect(rowLocator(p, Number(address))).toBeVisible()
 }
 
 /** Get the port of the second server (navigates to server view and back to client) */

@@ -981,14 +981,15 @@ describe('every channel that reaches main’s client is placed', () => {
    *
    * The two serial ones enumerate hardware rather than touch the client, and
    * `server.zustand.ts refreshSerialPorts` calls the first of the two for the
-   * RTU server's COM field. `get_client_state` answers a `ClientState` rather
-   * than `undefined`, so a refusal has nothing to hand back, and reading what
-   * main is doing changes nothing about it.
+   * RTU server's COM field. `get_client_state` and `get_read_group_state` each
+   * answer a value rather than `undefined`, so a refusal has nothing to hand
+   * back, and reading what main is doing changes nothing about it.
    */
   const ALLOWED_FROM_EITHER_WINDOW = [
     'list_serial_ports',
     'validate_serial_port',
-    'get_client_state'
+    'get_client_state',
+    'get_read_group_state'
   ]
 
   const ipc = parse(join(repoRoot, 'src/main/ipc.ts'))

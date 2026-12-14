@@ -4,14 +4,15 @@ import {
   connectClient,
   disconnectClient,
   enableAdvancedMode,
-  enableReadConfiguration,
-  disableReadConfiguration,
   cleanServerState,
   loadServerConfig,
   loadClientConfig,
   selectRegisterType,
-  scrollCell,
-  expectCell
+  expectCell,
+  groupFromMapping,
+  groupRows,
+  readGroups,
+  rowLocator
 } from '../../fixtures/helpers'
 import { resolve } from 'path'
 
@@ -23,7 +24,7 @@ test.beforeAll(async ({ electronApp, mainPage }) => {
   await resetApp(electronApp, mainPage)
 })
 
-test.describe.serial('Large Config (>100 registers) with readConfiguration', () => {
+test.describe.serial('Large Config (>100 registers), grouped from the mapping', () => {
   // ─── Setup ──────────────────────────────────────────────────────
 
   test('clean server state', async ({ mainPage }) => {
@@ -41,58 +42,53 @@ test.describe.serial('Large Config (>100 registers) with readConfiguration', () 
     await loadClientConfig(mainPage, CLIENT_CONFIG)
   })
 
-  test('connect and enable readConfiguration', async ({ mainPage }) => {
-    await connectClient(mainPage, '127.0.0.1', '502', '0')
-    await enableReadConfiguration(mainPage)
+  test('120 registers make a group of 100 and one of the rest', async ({ mainPage }) => {
+    await groupFromMapping(mainPage)
+
+    await expect(groupRows(mainPage)).toHaveCount(2)
+    await expect(mainPage.getByTestId('group-row-0')).toContainText('0 to 99 · 100 registers')
+    await expect(mainPage.getByTestId('group-row-1')).toContainText('100 to 119 · 20 registers')
   })
 
   // ─── Read all configured registers ──────────────────────────────
 
-  test('readConfiguration reads all 120 registers', async ({ mainPage }) => {
-    await mainPage.getByTestId('read-btn').click()
-    await mainPage.waitForTimeout(3000)
+  test('Read brings all 120 registers', async ({ mainPage }) => {
+    await connectClient(mainPage, '127.0.0.1', '502', '0')
+    await readGroups(mainPage)
 
-    // Pagination should show 120 total rows
-    const paginationText = await mainPage.locator('.MuiTablePagination-displayedRows').textContent()
-    expect(paginationText).toContain('120')
+    // The header of each group is a row as well.
+    await expect(
+      mainPage.locator('.register-grid .MuiTablePagination-displayedRows')
+    ).toContainText('122')
   })
 
-  // ─── Page 1: addresses 0–99, group 1 ───────────────────────────
+  // ─── Page 1: the header of group 0 and addresses 0–98 ──────────
 
-  test('verify page 1 data (addresses 0–99)', async ({ mainPage }) => {
+  test('verify page 1 data (addresses 0–98)', async ({ mainPage }) => {
     await expectCell(mainPage, 0, 'word_uint16', '1')
-    expect(await scrollCell(mainPage, 50, 'word_uint16')).toBe('51')
-    expect(await scrollCell(mainPage, 99, 'word_uint16')).toBe('100')
+    await expectCell(mainPage, 50, 'word_uint16', '51')
+    await expectCell(mainPage, 98, 'word_uint16', '99')
   })
 
-  test('page 1 groupIndex is 1 (addresses 0–99)', async ({ mainPage }) => {
-    expect(await scrollCell(mainPage, 0, 'groupIndex')).toBe('1')
-    expect(await scrollCell(mainPage, 99, 'groupIndex')).toBe('1')
-  })
-
-  // ─── Page 2: addresses 100–119, group 2 ────────────────────────
+  // ─── Page 2: address 99, and group 1 ───────────────────────────
 
   test('navigate to page 2', async ({ mainPage }) => {
     await mainPage.getByRole('button', { name: 'Go to next page' }).click()
-    await mainPage.waitForTimeout(500)
 
-    // First row on page 2 should be address 100
-    await expect(mainPage.locator('.MuiDataGrid-row[data-id="100"]')).toBeVisible()
+    await expect(rowLocator(mainPage, 99)).toBeVisible()
+    await expect(mainPage.getByTestId('group-header-1')).toBeVisible()
+    await expect(rowLocator(mainPage, 100, 1)).toBeVisible()
   })
 
-  test('verify page 2 data (addresses 100–119)', async ({ mainPage }) => {
-    await expectCell(mainPage, 100, 'word_uint16', '101')
-    expect(await scrollCell(mainPage, 119, 'word_uint16')).toBe('120')
+  test('verify page 2 data (addresses 99–119)', async ({ mainPage }) => {
+    await expectCell(mainPage, 99, 'word_uint16', '100')
+    await expectCell(mainPage, 100, 'word_uint16', '101', 1)
+    await expectCell(mainPage, 119, 'word_uint16', '120', 1)
   })
 
-  test('page 2 groupIndex is 2 (addresses 100–119)', async ({ mainPage }) => {
-    await expectCell(mainPage, 100, 'groupIndex', '2')
-    expect(await scrollCell(mainPage, 119, 'groupIndex')).toBe('2')
-  })
-
-  test('page 2 comments survived readConfiguration', async ({ mainPage }) => {
-    await expectCell(mainPage, 100, 'comment', 'reg-100')
-    expect(await scrollCell(mainPage, 119, 'comment')).toBe('reg-119')
+  test('page 2 has the comments of the mapping', async ({ mainPage }) => {
+    await expectCell(mainPage, 100, 'comment', 'reg-100', 1)
+    await expectCell(mainPage, 119, 'comment', 'reg-119', 1)
   })
 
   // ─── Polling with page switching ──────────────────────────────
@@ -103,8 +99,8 @@ test.describe.serial('Large Config (>100 registers) with readConfiguration', () 
   })
 
   test('page 2 data intact during polling', async ({ mainPage }) => {
-    await expectCell(mainPage, 100, 'word_uint16', '101')
-    expect(await scrollCell(mainPage, 119, 'word_uint16')).toBe('120')
+    await expectCell(mainPage, 100, 'word_uint16', '101', 1)
+    await expectCell(mainPage, 119, 'word_uint16', '120', 1)
   })
 
   test('switch to page 1 during polling', async ({ mainPage }) => {
@@ -112,15 +108,15 @@ test.describe.serial('Large Config (>100 registers) with readConfiguration', () 
     await mainPage.waitForTimeout(1000)
 
     await expectCell(mainPage, 0, 'word_uint16', '1')
-    expect(await scrollCell(mainPage, 99, 'word_uint16')).toBe('100')
+    await expectCell(mainPage, 98, 'word_uint16', '99')
   })
 
   test('switch back to page 2 during polling', async ({ mainPage }) => {
     await mainPage.getByRole('button', { name: 'Go to next page' }).click()
     await mainPage.waitForTimeout(1000)
 
-    await expectCell(mainPage, 100, 'word_uint16', '101')
-    expect(await scrollCell(mainPage, 119, 'word_uint16')).toBe('120')
+    await expectCell(mainPage, 100, 'word_uint16', '101', 1)
+    await expectCell(mainPage, 119, 'word_uint16', '120', 1)
   })
 
   test('stop polling', async ({ mainPage }) => {
@@ -130,7 +126,6 @@ test.describe.serial('Large Config (>100 registers) with readConfiguration', () 
   // ─── Cleanup ────────────────────────────────────────────────────
 
   test('cleanup', async ({ mainPage }) => {
-    await disableReadConfiguration(mainPage)
     await disconnectClient(mainPage)
   })
 })

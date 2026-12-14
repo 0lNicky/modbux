@@ -1,45 +1,107 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
 import { create } from 'zustand'
 import { mutative } from 'zustand-mutative'
-import { AppType, LayoutZustand } from './layout.zustand.types'
+import { createJSONStorage, persist } from 'zustand/middleware'
+import {
+  AppType,
+  defaultPersistedLayout,
+  LayoutZustand,
+  PersistedLayout,
+  PersistedLayoutSchema,
+  StaleAfterSecondsSchema
+} from './layout.zustand.types'
 import { onEvent } from '@renderer/events'
 
 const isServerWindow = window.api.isServerWindow
 
-export const useLayoutZustand = create<LayoutZustand, [['zustand/mutative', never]]>(
-  mutative((set) => ({
-    showLog: false,
-    version: '',
-    setVersion: (version) =>
-      set((state) => {
-        state.version = version
-      }),
-    hideHomeButton: isServerWindow,
-    showClientRawValues: false,
-    showGridWhileScanning: true,
-    toggleShowGridWhileScanning: () =>
-      set((state) => {
-        state.showGridWhileScanning = !state.showGridWhileScanning
-      }),
-    toggleShowClientRawValues: () =>
-      set((state) => {
-        state.showClientRawValues = !state.showClientRawValues
-      }),
+/**
+ * `localStorage`, which the split out server window only reads.
+ *
+ * Both windows share the key and persist writes every field on every `set`, so
+ * a `set` in that window would put back the values it loaded over the ones the
+ * main window wrote since.
+ */
+const layoutStorage = createJSONStorage<PersistedLayout>(() => ({
+  getItem: (key) => localStorage.getItem(key),
+  setItem: (key, value) => {
+    if (!isServerWindow) localStorage.setItem(key, value)
+  },
+  removeItem: (key) => localStorage.removeItem(key)
+}))
 
-    setHideHomeButton: (hide) =>
-      set((state) => {
-        state.hideHomeButton = hide
+export const useLayoutZustand = create<
+  LayoutZustand,
+  [['zustand/persist', PersistedLayout], ['zustand/mutative', never]]
+>(
+  persist(
+    mutative((set) => ({
+      showLog: false,
+      version: '',
+      setVersion: (version) =>
+        set((state) => {
+          state.version = version
+        }),
+      hideHomeButton: isServerWindow,
+      showClientRawValues: false,
+      showGridWhileScanning: true,
+      toggleShowGridWhileScanning: () =>
+        set((state) => {
+          state.showGridWhileScanning = !state.showGridWhileScanning
+        }),
+      toggleShowClientRawValues: () =>
+        set((state) => {
+          state.showClientRawValues = !state.showClientRawValues
+        }),
+
+      setHideHomeButton: (hide) =>
+        set((state) => {
+          state.hideHomeButton = hide
+        }),
+      toggleShowLog: () =>
+        set((state) => {
+          state.showLog = !state.showLog
+        }),
+      appType: isServerWindow ? 'server' : undefined,
+      setAppType: (appType: AppType | undefined) =>
+        set((state) => {
+          state.appType = appType
+        }),
+
+      ...defaultPersistedLayout(),
+      toggleGroupList: () =>
+        set((state) => {
+          state.groupListCollapsed = !state.groupListCollapsed
+        }),
+      setStaleAfterSeconds: (seconds) =>
+        set((state) => {
+          if (StaleAfterSecondsSchema.safeParse(seconds).success) state.staleAfterSeconds = seconds
+        }),
+      setClientColumn: (type, column, visible) =>
+        set((state) => {
+          state.clientColumns[type][column] = visible
+        }),
+      toggleMappedPointsOnly: () =>
+        set((state) => {
+          state.mappedPointsOnly = !state.mappedPointsOnly
+        }),
+      scrollToGroupId: undefined,
+      requestScrollToGroup: (id) =>
+        set((state) => {
+          state.scrollToGroupId = id
+        })
+    })),
+    {
+      name: 'layout.zustand',
+      storage: layoutStorage,
+      partialize: ({ groupListCollapsed, staleAfterSeconds, clientColumns, mappedPointsOnly }) => ({
+        groupListCollapsed,
+        staleAfterSeconds,
+        clientColumns,
+        mappedPointsOnly
       }),
-    toggleShowLog: () =>
-      set((state) => {
-        state.showLog = !state.showLog
-      }),
-    appType: isServerWindow ? 'server' : undefined,
-    setAppType: (appType: AppType | undefined) =>
-      set((state) => {
-        state.appType = appType
-      })
-  }))
+      merge: (persisted, current) => ({ ...current, ...PersistedLayoutSchema.parse(persisted) })
+    }
+  )
 )
 
 /**

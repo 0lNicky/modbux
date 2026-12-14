@@ -7,7 +7,14 @@ import {
   enableAdvancedMode,
   selectRegisterType,
   cleanServerState,
-  clearData
+  clearData,
+  fillScanDialog,
+  openScanDialog,
+  rowLocator,
+  runScan,
+  SCAN_ROWS,
+  scanRange,
+  scanRows
 } from '../../fixtures/helpers'
 import { resolve } from 'path'
 
@@ -162,174 +169,73 @@ test.describe.serial('Scan Registers', () => {
   // ─── Scan execution: narrow range ──────────────────────────────────
 
   test('open dialog and configure narrow scan range', async ({ mainPage }) => {
-    await mainPage.getByTestId('menu-btn').click()
-    await mainPage.getByTestId('scan-registers-btn').click()
-    await expect(mainPage.getByTestId('scan-address-input')).toBeVisible()
-
-    const address = mainPage.getByTestId('scan-address-input').locator('input')
-    await address.fill('0')
-    const length = mainPage.getByTestId('scan-length-input').locator('input')
-    await length.fill('26')
-    const chunkSize = mainPage.getByTestId('scan-chunk-size-input').locator('input')
-    await chunkSize.fill('1')
-    const timeout = mainPage.getByTestId('scan-timeout-input').locator('input')
-    await timeout.fill('500')
+    await openScanDialog(mainPage)
+    await fillScanDialog(mainPage, { address: 0, length: 26, chunkSize: 1 })
   })
 
   test('start scan and wait for completion', async ({ mainPage }) => {
-    await mainPage.getByTestId('scan-start-stop-btn').click()
-    await expect(mainPage.getByTestId('scan-start-stop-btn')).toContainText('Start Scanning', {
-      timeout: 30000
-    })
-    // The dialog stays open now that the grid fills behind it, and it covers
-    // the toolbar the next steps reach for.
-    await mainPage.getByTestId('scan-registers-close-btn').click()
-    await expect(mainPage.getByTestId('scan-start-stop-btn')).toHaveCount(0)
+    await runScan(mainPage)
   })
 
   test('scan found registers in the expected range', async ({ mainPage }) => {
-    const rows = mainPage.locator('.MuiDataGrid-row')
-    await expect(rows.first()).toBeVisible({ timeout: 5000 })
-
     // Server has holding registers at addresses 0,1,2,4,6,8,12,16,20,25 in range 0-25
     // Scan with chunkSize=1 probes each address individually
-    const count = await rows.count()
-    expect(count).toBeGreaterThanOrEqual(9)
+    await expect(scanRows(mainPage).first()).toBeVisible()
+    expect(await scanRows(mainPage).count()).toBeGreaterThanOrEqual(9)
   })
 
   test('scan results include known addresses', async ({ mainPage }) => {
     // Verify specific known holding register addresses from server config
-    await expect(mainPage.locator('.MuiDataGrid-row[data-id="0"]')).toBeVisible()
-    await expect(mainPage.locator('.MuiDataGrid-row[data-id="1"]')).toBeVisible()
-    await expect(mainPage.locator('.MuiDataGrid-row[data-id="6"]')).toBeVisible()
+    for (const address of [0, 1, 6]) {
+      await expect(rowLocator(mainPage, address, SCAN_ROWS)).toBeVisible()
+    }
   })
 
   // ─── Scan with larger chunk size ────────────────────────────────────
 
-  test('clear data and open dialog for larger-chunk scan', async ({ mainPage }) => {
+  test('clear data takes the scan results away', async ({ mainPage }) => {
     await clearData(mainPage)
-    await mainPage.getByTestId('menu-btn').click()
-    await mainPage.getByTestId('scan-registers-btn').click()
-    await expect(mainPage.getByTestId('scan-address-input')).toBeVisible()
-
-    const address = mainPage.getByTestId('scan-address-input').locator('input')
-    await address.fill('0')
-    const length = mainPage.getByTestId('scan-length-input').locator('input')
-    await length.fill('31')
-    const chunkSize = mainPage.getByTestId('scan-chunk-size-input').locator('input')
-    await chunkSize.fill('10')
-    const timeout = mainPage.getByTestId('scan-timeout-input').locator('input')
-    await timeout.fill('500')
+    await expect(mainPage.getByTestId('scan-group-row')).toHaveCount(0)
+    await expect(mainPage.getByTestId('scan-group-header')).toHaveCount(0)
+    await expect(scanRows(mainPage)).toHaveCount(0)
   })
 
   test('scan with chunkSize=10 completes and shows results', async ({ mainPage }) => {
-    await mainPage.getByTestId('scan-start-stop-btn').click()
-    await expect(mainPage.getByTestId('scan-start-stop-btn')).toContainText('Start Scanning', {
-      timeout: 30000
-    })
-    // The dialog stays open now that the grid fills behind it, and it covers
-    // the toolbar the next steps reach for.
-    await mainPage.getByTestId('scan-registers-close-btn').click()
-    await expect(mainPage.getByTestId('scan-start-stop-btn')).toHaveCount(0)
+    await scanRange(mainPage, { address: 0, length: 31, chunkSize: 10 })
 
-    // Should have multiple rows (10-register chunks covering 0-30)
-    const rows = mainPage.locator('.MuiDataGrid-row')
-    await expect(rows.first()).toBeVisible({ timeout: 5000 })
-    const count = await rows.count()
-    expect(count).toBeGreaterThanOrEqual(4)
+    await expect(scanRows(mainPage).first()).toBeVisible()
+    expect(await scanRows(mainPage).count()).toBeGreaterThanOrEqual(4)
   })
 
   // ─── Scan coils (TRUE Bits) ────────────────────────────────────────
 
   test('scan coils finds TRUE bits', async ({ mainPage }) => {
-    await clearData(mainPage)
     await selectRegisterType(mainPage, 'Coils')
-
-    await mainPage.getByTestId('menu-btn').click()
-    await expect(mainPage.getByTestId('scan-registers-btn')).toContainText('Scan TRUE Bits')
-    await mainPage.getByTestId('scan-registers-btn').click()
-    await expect(mainPage.getByTestId('scan-address-input')).toBeVisible()
-
-    const address = mainPage.getByTestId('scan-address-input').locator('input')
-    await address.fill('0')
-    const length = mainPage.getByTestId('scan-length-input').locator('input')
-    await length.fill('16')
-    const chunkSize = mainPage.getByTestId('scan-chunk-size-input').locator('input')
-    await chunkSize.fill('1')
-    const timeout = mainPage.getByTestId('scan-timeout-input').locator('input')
-    await timeout.fill('500')
-
-    await mainPage.getByTestId('scan-start-stop-btn').click()
-    await expect(mainPage.getByTestId('scan-start-stop-btn')).toContainText('Start Scanning', {
-      timeout: 30000
-    })
-    // The dialog stays open now that the grid fills behind it, and it covers
-    // the toolbar the next steps reach for.
-    await mainPage.getByTestId('scan-registers-close-btn').click()
-    await expect(mainPage.getByTestId('scan-start-stop-btn')).toHaveCount(0)
+    await scanRange(mainPage, { address: 0, length: 16, chunkSize: 1 })
 
     // Server config has coil 5 = true, so scan should find at least that
-    const rows = mainPage.locator('.MuiDataGrid-row')
-    await expect(rows.first()).toBeVisible({ timeout: 5000 })
-    const count = await rows.count()
-    expect(count).toBeGreaterThanOrEqual(1)
+    await expect(rowLocator(mainPage, 5, SCAN_ROWS)).toBeVisible()
   })
 
   // ─── Scan input registers ──────────────────────────────────────────
 
   test('scan input registers finds configured values', async ({ mainPage }) => {
-    await clearData(mainPage)
     await selectRegisterType(mainPage, 'Input Registers')
-
-    await mainPage.getByTestId('menu-btn').click()
-    await expect(mainPage.getByTestId('scan-registers-btn')).toContainText('Scan Registers')
-    await mainPage.getByTestId('scan-registers-btn').click()
-    await expect(mainPage.getByTestId('scan-address-input')).toBeVisible()
-
-    const address = mainPage.getByTestId('scan-address-input').locator('input')
-    await address.fill('0')
-    const length = mainPage.getByTestId('scan-length-input').locator('input')
-    await length.fill('6')
-    const chunkSize = mainPage.getByTestId('scan-chunk-size-input').locator('input')
-    await chunkSize.fill('1')
-    const timeout = mainPage.getByTestId('scan-timeout-input').locator('input')
-    await timeout.fill('500')
-
-    await mainPage.getByTestId('scan-start-stop-btn').click()
-    await expect(mainPage.getByTestId('scan-start-stop-btn')).toContainText('Start Scanning', {
-      timeout: 30000
-    })
-    // The dialog stays open now that the grid fills behind it, and it covers
-    // the toolbar the next steps reach for.
-    await mainPage.getByTestId('scan-registers-close-btn').click()
-    await expect(mainPage.getByTestId('scan-start-stop-btn')).toHaveCount(0)
+    await scanRange(mainPage, { address: 0, length: 6, chunkSize: 1 })
 
     // Server has input registers at 0, 1, 3
-    const rows = mainPage.locator('.MuiDataGrid-row')
-    await expect(rows.first()).toBeVisible({ timeout: 5000 })
-    const count = await rows.count()
-    expect(count).toBeGreaterThanOrEqual(3)
+    for (const address of [0, 1, 3]) {
+      await expect(rowLocator(mainPage, address, SCAN_ROWS)).toBeVisible()
+    }
   })
 
   // ─── Fields disabled during scanning + stop mid-scan ─────────────
 
   test('fields are disabled while scanning and stop works', async ({ mainPage }) => {
-    await clearData(mainPage)
     await selectRegisterType(mainPage, 'Holding Registers')
-
-    await mainPage.getByTestId('menu-btn').click()
-    await mainPage.getByTestId('scan-registers-btn').click()
-    await expect(mainPage.getByTestId('scan-address-input')).toBeVisible()
-
-    // Configure a very large range so scanning takes time
-    const address = mainPage.getByTestId('scan-address-input').locator('input')
-    await address.fill('0')
-    const length = mainPage.getByTestId('scan-length-input').locator('input')
-    await length.fill('65535')
-    const chunkSize = mainPage.getByTestId('scan-chunk-size-input').locator('input')
-    await chunkSize.fill('1')
-    const timeout = mainPage.getByTestId('scan-timeout-input').locator('input')
-    await timeout.fill('500')
+    await openScanDialog(mainPage)
+    // A very large range, so scanning takes time
+    await fillScanDialog(mainPage, { address: 0, length: 65535, chunkSize: 1 })
 
     await mainPage.getByTestId('scan-start-stop-btn').click()
     await expect(mainPage.getByTestId('scan-start-stop-btn')).toContainText('Stop Scanning')
@@ -340,6 +246,11 @@ test.describe.serial('Scan Registers', () => {
     await expect(mainPage.getByTestId('scan-length-input').locator('input')).toBeDisabled()
     await expect(mainPage.getByTestId('scan-chunk-size-input').locator('input')).toBeDisabled()
     await expect(mainPage.getByTestId('scan-timeout-input').locator('input')).toBeDisabled()
+    for (const place of ['scan-group-row', 'scan-group-header']) {
+      const group = mainPage.getByTestId(place)
+      await expect(group.getByTestId('scan-group-convert-btn')).toBeDisabled()
+      await expect(group.getByTestId('scan-group-clear-btn')).toBeDisabled()
+    }
 
     // Stop scan
     await mainPage.getByTestId('scan-start-stop-btn').click()
@@ -360,9 +271,8 @@ test.describe.serial('Scan Registers', () => {
     //
     // What stopping means is that no more rows arrive, so that is what this
     // waits to see.
-    const rows = mainPage.locator('.MuiDataGrid-row')
-    await expect(rows.first()).toBeVisible({ timeout: 5000 })
-    await expect(mainPage.locator('.MuiDataGrid-row[data-id="0"]')).toBeVisible()
+    const rows = scanRows(mainPage)
+    await expect(rowLocator(mainPage, 0, SCAN_ROWS)).toBeVisible()
 
     const whenStopped = await rows.count()
     await mainPage.waitForTimeout(1000)

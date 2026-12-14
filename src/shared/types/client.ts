@@ -12,7 +12,8 @@ import {
 } from './ranges'
 import { RegisterType, RegisterTypeSchema } from './register'
 import { SerialPortOptionsSchema } from './serial'
-import { ConfigByteSwapSchema } from './byteOrder'
+import { ByteOrderSchema, ConfigByteSwapSchema } from './byteOrder'
+import { ReadGroupsSchema } from './readGroup'
 
 //
 //
@@ -171,15 +172,17 @@ export const WriteParametersSchema = z
       z.object({
         type: z.literal('coils'),
         // FC15 carries the data as well as the address and the quantity, so it
-        // stops 32 bits short of what FC01 answers. The dialog writes over the
-        // window the toolbar read, and that window is 2000 wide.
+        // stops 32 bits short of what FC01 answers, which is as wide as a read
+        // group is.
         value: z.array(z.boolean()).max(MAX_WRITE_BITS),
         dataType: z.undefined()
       }),
       z.object({
         type: z.literal('holding_registers'),
         value: z.number(),
-        dataType: BaseDataTypeSchema
+        dataType: BaseDataTypeSchema,
+        /** Left out, the value goes out in the register config's byte order. */
+        byteOrder: ByteOrderSchema.optional()
       })
     ])
   )
@@ -197,6 +200,19 @@ export const WriteParametersSchema = z
     })
   })
 export type WriteParameters = z.infer<typeof WriteParametersSchema>
+
+/**
+ * What a write did.
+ *
+ * A write refused before it goes out answers `written: false`: `not_connected`
+ * is a port that is shut, `busy` another owner holding the client, and
+ * `refused` a request ModKit cannot put on the wire. A write that went out
+ * answers `written: true`, with the device's error where it answered one. Each
+ * refusal has already put its message in the window.
+ */
+export type WriteOutcome =
+  | { written: false; reason: 'not_connected' | 'busy' | 'refused' }
+  | { written: true; error?: string }
 
 //
 //
@@ -219,17 +235,6 @@ export const ConnectStateSchema = z.enum([
  * `partialize` persists `connectionConfig` and not `valid`.
  */
 export const isConnectionAddressGiven = (value: string): boolean => value.trim().length > 0
-
-/**
- * Whether a read length asks for any registers.
- *
- * `RegisterConfigSchema` takes 0, which its own docblock calls a shipped state:
- * `setLength` keeps a cleared field in the store and marks it invalid rather
- * than sending it. So the flag is what says the field is empty, and `init` has
- * to answer it for a blob coming off disk the way it does for the two
- * addresses.
- */
-export const isReadLengthGiven = (length: number): boolean => length > 0
 
 export const ClientStateSchema = z.object({
   connectState: ConnectStateSchema,
@@ -255,18 +260,15 @@ export type ClientState = z.infer<typeof ClientStateSchema>
 const ReadTimingSchema = z.number().int().min(1000).max(10000).multipleOf(1000)
 
 /**
- * What the client reads, and how long it gives the device to answer.
+ * The register type on screen, how often the client reads and how long it gives
+ * the device to answer, and how addresses and values are shown. What it reads
+ * is in the read groups.
  *
  * This is both the `update_register_config` payload and the persisted half of
  * the client store, so the rules here decide what a hand-edited `localStorage`
- * blob keeps. `length` admits 0 for that reason: emptying the length field
- * keeps the value in the store and marks it invalid rather than sending it, so
- * 0 is a shipped state and 65536 is not. A length above the 16 bit range
- * reached `buf.writeUInt16BE` and threw a Node range error into a snackbar.
+ * blob keeps.
  */
 export const RegisterConfigSchema = z.object({
-  address: RegisterAddressSchema,
-  length: z.number().int().min(0).max(65535),
   type: RegisterTypeSchema,
   pollRate: ReadTimingSchema,
   timeout: ReadTimingSchema,
@@ -293,12 +295,14 @@ export const ClientConfigReadSettingsSchema = RegisterConfigSchema.omit({
 export type ClientConfigReadSettings = z.infer<typeof ClientConfigReadSettingsSchema>
 
 /**
- * A client config file, v3.
+ * A client config file, v4.
  *
- * `connectionConfig` and `registerConfig` arrived in v3 and are optional,
- * because a file migrated from v2 has neither. Opening a file without them
- * keeps the connection and read settings the client holds; opening one with
- * them applies them.
+ * `connectionConfig`, `registerConfig` and `readGroups` are optional, because a
+ * file migrated from v2 has none of them. Opening a file without them keeps the
+ * ones the client holds; opening one with them applies them.
+ *
+ * `littleEndian` and `byteSwap` are the byte order a new group starts with.
+ * Each register group carries its own.
  */
 export const RegisterMapConfigSchema = z.object({
   version: z.number(),
@@ -308,6 +312,7 @@ export const RegisterMapConfigSchema = z.object({
   byteSwap: ConfigByteSwapSchema,
   connectionConfig: ConnectionConfigSchema.optional(),
   registerConfig: ClientConfigReadSettingsSchema.optional(),
+  readGroups: ReadGroupsSchema.optional(),
   registerMapping: RegisterMappingSchema
 })
 export type RegisterMapConfig = z.infer<typeof RegisterMapConfigSchema>
@@ -323,20 +328,24 @@ export interface RegisterData {
   bit: boolean
   isScanned: boolean
   error?: string
-  groupIndex?: number
 }
 
+/**
+ * What the registers from one address on stand for, by data type.
+ *
+ * A type is undefined where the read ended before its last register.
+ */
 export interface RegisterDataWords {
   ['int16']: number
   ['uint16']: number
-  ['int32']: number
-  ['uint32']: number
-  ['unix']: string
-  ['float']: number
-  ['int64']: bigint
-  ['uint64']: bigint
-  ['double']: number
-  ['datetime']: string
+  ['int32']: number | undefined
+  ['uint32']: number | undefined
+  ['unix']: string | undefined
+  ['float']: number | undefined
+  ['int64']: bigint | undefined
+  ['uint64']: bigint | undefined
+  ['double']: number | undefined
+  ['datetime']: string | undefined
   /**
    * The raw bytes from this register to the end of the read, each null as a
    * space. Bytes rather than a string, because decoding the whole read at once

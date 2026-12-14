@@ -6,13 +6,14 @@ import Typography from '@mui/material/Typography'
 import { Theme } from '@mui/material/styles'
 import { alpha } from '@mui/material/styles'
 import { meme } from '@renderer/components/shared/inputs/meme'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BitColor } from '@shared'
 import BitSettingsPopover from './BitSettingsPopover'
 
 interface BitIndicatorProps {
   bitIndex: number
-  value: boolean
+  /** Undefined while nothing was read, which draws a ring. */
+  value: boolean | undefined
   comment: string | undefined
   color: BitColor | undefined
   invert: boolean | undefined
@@ -54,7 +55,7 @@ const BitIndicator = meme(
     const hasMapped = !!comment?.length
     const [settingsAnchor, setSettingsAnchor] = useState<Element | null>(null)
 
-    const displayValue = invert ? !value : value
+    const displayValue = value !== undefined && (invert ? !value : value)
 
     // Keep draft in sync when comment changes externally
     useEffect(() => {
@@ -72,7 +73,10 @@ const BitIndicator = meme(
     // What the panel hands over is about a bit; what goes to the circle and to
     // the popover is about this one. Both ends are stable, so a poll that
     // changes one word renders the indicator it belongs to.
-    const handleToggle = useCallback(() => onToggle(bitIndex, value), [bitIndex, onToggle, value])
+    const handleToggle = useMemo(
+      () => (writable && value !== undefined ? (): void => onToggle(bitIndex, value) : undefined),
+      [bitIndex, onToggle, value, writable]
+    )
 
     const handleColorChange = useCallback(
       (color: BitColor | undefined) => onColorChange(bitIndex, color),
@@ -111,7 +115,7 @@ const BitIndicator = meme(
         {/* Circle toggle — shows RAW value; uses primary when inverted so it's independent of signal color */}
         <Box
           data-testid={`bit-circle-${bitIndex}`}
-          onClick={writable ? handleToggle : undefined}
+          onClick={handleToggle}
           sx={(theme) => {
             const circleColor = invert ? theme.palette.primary.main : resolveColor(color, theme)
             return {
@@ -120,10 +124,14 @@ const BitIndicator = meme(
               borderRadius: '50%',
               flexShrink: 0,
               background: value ? circleColor : theme.palette.action.disabled,
+              ...(value === undefined && {
+                background: 'none',
+                border: `1px solid ${theme.palette.action.disabled}`
+              }),
               boxShadow: value ? `0 0 5px ${circleColor}` : 'none',
               transition: 'background 0.15s, box-shadow 0.15s',
-              cursor: writable ? 'pointer' : 'default',
-              '&:hover': writable
+              cursor: handleToggle ? 'pointer' : 'default',
+              '&:hover': handleToggle
                 ? { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 1 }
                 : {}
             }

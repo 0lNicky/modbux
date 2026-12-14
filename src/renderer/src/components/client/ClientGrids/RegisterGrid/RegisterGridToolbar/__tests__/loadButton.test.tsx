@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 // the boundary has to answer before this file's own imports are evaluated.
 // `stubRenderer` answers each channel with the schema `main/ipc.ts` guards it
 // with, and `isServerWindow` as the boolean the preload exposes.
-vi.hoisted(async () => {
+await vi.hoisted(async () => {
   ;(globalThis as { window?: unknown }).window ??= globalThis
   const { stubRenderer } = await import('@renderer/context/__tests__/stubRenderer')
   stubRenderer()
@@ -25,7 +25,7 @@ import { useClientZustand } from '@renderer/context/client.zustand'
 import LoadButton from '../LoadButton'
 
 const CONFIG = JSON.stringify({
-  version: 3,
+  version: 4,
   modkitVersion: '2.0.0',
   name: 'Test Client',
   littleEndian: false,

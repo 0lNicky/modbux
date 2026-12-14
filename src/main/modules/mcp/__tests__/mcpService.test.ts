@@ -262,7 +262,7 @@ describe('a point table over HTTP', () => {
           2: { comment: 'Frequency', dataType: 'uint16', scalingFactor: 0.01 }
         }
       },
-      window: { type: 'input_registers', address: 0, length: 3 },
+      registerType: 'input_registers',
       byteOrder: 'CDAB',
       unitId: 1
     })

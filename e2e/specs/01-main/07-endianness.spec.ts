@@ -1,9 +1,10 @@
 import { test, expect, resetApp } from '../../fixtures/electron-app'
 import {
   selectUnitId,
+  addReadGroup,
   cell,
   cellLocator,
-  readRegisters,
+  readGroups,
   clearData,
   loadServerConfig,
   connectClient,
@@ -13,14 +14,17 @@ import {
   enableAdvancedMode,
   cleanServerState,
   setServerEndianness,
-  setClientEndianness,
   expectCell,
-  expectCellContains
+  expectCellContains,
+  scrollToCell
 } from '../../fixtures/helpers'
 import { resolve } from 'path'
 
 const CONFIG_DIR = resolve(__dirname, '../../fixtures/config-files')
 const SERVER_CONFIG = resolve(CONFIG_DIR, 'server-integration.json')
+
+/** The place in the list of the group that reads the LE registers as BE. */
+const BE_GROUP = 1
 
 test.beforeAll(async ({ electronApp, mainPage }) => {
   await resetApp(electronApp, mainPage)
@@ -50,12 +54,10 @@ test.describe.serial('Endianness — Little Endian round-trip', () => {
     await connectClient(mainPage, '127.0.0.1', '502', '0')
   })
 
-  test('switch client to Little Endian', async ({ mainPage }) => {
-    await setClientEndianness(mainPage, 'le')
-  })
-
-  test('read holding registers 0-28 in LE', async ({ mainPage }) => {
-    await readRegisters(mainPage, '0', '28')
+  test('read holding registers 0-28 in LE, and the same ones in BE', async ({ mainPage }) => {
+    await addReadGroup(mainPage, { address: 0, length: 28, name: 'LE', byteOrder: 'CDAB' })
+    await addReadGroup(mainPage, { address: 0, length: 28, name: 'BE', byteOrder: 'ABCD' })
+    await readGroups(mainPage)
   })
 
   // ─── 16-bit values: LE has no effect ───────────────────────────────
@@ -130,31 +132,44 @@ test.describe.serial('Endianness — Little Endian round-trip', () => {
     await expectCell(mainPage, 27, 'hex', '6553')
   })
 
-  // ─── Toggling reads again ──────────────────────────────────────────
+  // ─── The same registers in the other byte order ────────────────────
 
-  test('toggling endianness reads again instead of leaving the rows stale', async ({
+  test('the BE group reads other numbers from the same registers', async ({ mainPage }) => {
+    // The registers are the ones the LE group holds, so the order is what differs.
+    await expectCell(mainPage, 2, 'hex', 'EE90', BE_GROUP)
+    await expectCell(mainPage, 3, 'hex', 'FFFE', BE_GROUP)
+    // 0xEE90FFFE, and 0x86A00001 unsigned.
+    await expectCell(mainPage, 2, 'word_int32', '-292487170', BE_GROUP)
+    await expectCell(mainPage, 4, 'word_uint32', '2258632705', BE_GROUP)
+    await expectCell(mainPage, 1, 'word_uint16', '500', BE_GROUP)
+  })
+
+  // ─── Changing the byte order of a group ────────────────────────────
+
+  test('a group in a new byte order shows no value until it is read in it', async ({
     mainPage
   }) => {
+    await mainPage.getByTestId(`group-edit-${BE_GROUP}`).click()
+    await mainPage.getByTestId('group-byte-order-select').click()
+    await mainPage.getByRole('option', { name: 'CDAB' }).click()
+    await mainPage.getByTestId('group-submit-btn').click()
+
+    await expect(mainPage.getByTestId(`group-row-${BE_GROUP}`)).toHaveAttribute(
+      'data-outcome',
+      'unread'
+    )
+    await scrollToCell(mainPage, 2, 'word_int32', BE_GROUP)
+    await expect(cellLocator(mainPage, 2, 'word_int32', BE_GROUP)).toHaveText('')
     await expectCell(mainPage, 2, 'word_int32', '-70000')
 
-    // The server stays little endian, so reading the same registers as big
-    // endian gives a different number. It can only show up without pressing
-    // Read if the toggle asked for one.
-    await setClientEndianness(mainPage, 'be')
-    await expect(cellLocator(mainPage, 2, 'word_int32')).not.toHaveText('-70000')
-
-    await setClientEndianness(mainPage, 'le')
-    await expectCell(mainPage, 2, 'word_int32', '-70000')
+    await readGroups(mainPage)
+    await expectCell(mainPage, 2, 'word_int32', '-70000', BE_GROUP)
   })
 
   // ─── Cleanup: restore Big Endian ───────────────────────────────────
 
   test('clear LE holding data', async ({ mainPage }) => {
     await clearData(mainPage)
-  })
-
-  test('switch client back to Big Endian', async ({ mainPage }) => {
-    await setClientEndianness(mainPage, 'be')
   })
 
   test('disconnect from server 1', async ({ mainPage }) => {

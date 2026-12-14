@@ -1,6 +1,7 @@
+import z from 'zod'
 import type { ZodError, ZodIssue } from 'zod'
 import { PROJECT_KIND } from '../types/project'
-import { RegisterAddressKeySchema } from '../types/ranges'
+import { RegisterAddressKeySchema, RegisterAddressSchema } from '../types/ranges'
 import { RegisterMapValueSchema } from '../types/client'
 import {
   RegisterParamsSchema,
@@ -18,6 +19,7 @@ import {
   UnitIdStringSchema
 } from '../types'
 import { getUsedAddresses, holdsExact64Bits } from '../encoding'
+import { dropUnreadableReadGroups } from '../readGroups'
 
 /**
  * Replace a stored parity that `ParitySchema` no longer names, at `path` from
@@ -377,6 +379,29 @@ export function dropUnreadableConfigMapping(parsed: Record<string, unknown>): vo
       delete entriesByAddress[address]
     }
   }
+}
+
+/**
+ * The range the client toolbar held, in a client config file up to v3 and in a
+ * client store up to v4.
+ *
+ * Its own schema rather than a pick from `RegisterConfigSchema`, so a step
+ * keeps reading what those versions wrote when that schema changes.
+ */
+export const ToolbarRangeSchema = z.object({
+  type: RegisterTypeSchema,
+  address: RegisterAddressSchema,
+  length: z.number().int().min(0).max(65535),
+  addressBase: z.enum(['0', '1'])
+})
+
+/**
+ * Drop the read groups a blob carries that cannot be read, so the ones beside
+ * them survive. A blob without `readGroups` keeps none.
+ */
+export function dropUnreadableGroupsIn(holder: Record<string, unknown>): void {
+  if (holder.readGroups === undefined) return
+  holder.readGroups = dropUnreadableReadGroups(holder.readGroups)
 }
 
 /**

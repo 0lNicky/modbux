@@ -1,8 +1,16 @@
 import { describe, it, expect } from 'vitest'
-import type { AddressGroup, RegisterData, RegisterMapObject } from '../types'
+import type { AddressGroup, DataType, RegisterData, RegisterMapObject } from '../types'
+import { scalableDataTypes } from '../types/datatype'
 import { convertRegisterData } from '../conversion'
 import { byteOrderFlags } from '../types/byteOrder'
-import { engineeringValue, linearInterpolate, scaleValue } from '../engineeringValue'
+import {
+  engineeringValue,
+  isScaled,
+  linearInterpolate,
+  nearestRawValue,
+  scaleValue,
+  scalingHasInverse
+} from '../engineeringValue'
 
 /** A row carrying the utf8 the read buffer holds from this address onward. */
 const rowAt = (address: number, utf8: string | Uint8Array): RegisterData => ({
@@ -50,22 +58,24 @@ const numberRowAt = (address: number, value: number, time = ''): RegisterData =>
 const shown = (
   registerMap: RegisterMapObject,
   row: RegisterData,
-  groups: AddressGroup[] = [],
+  group?: AddressGroup,
   showRaw = false
-): number | string | undefined => engineeringValue(row, registerMap, groups, showRaw)
+): number | string | undefined => engineeringValue(row, registerMap, group, showRaw)
 
 describe('how much of a string engineeringValue answers', () => {
   // The group is [address, address + length), so four registers hold eight
   // characters and the ninth belongs to whatever was read after them.
   it('stops at the last register of the group', () => {
-    expect(shown({ 0: { dataType: 'utf8' } }, rowAt(0, 'ABCDEFGHIJKL'), [[0, 4]])).toBe('ABCDEFGH')
+    expect(shown({ 0: { dataType: 'utf8' } }, rowAt(0, 'ABCDEFGHIJKL'), [0, 4])).toBe('ABCDEFGH')
   })
 
   it('stops at the next register the mapping gives a type', () => {
     expect(
-      shown({ 0: { dataType: 'utf8' }, 3: { dataType: 'uint16' } }, rowAt(0, 'ABCDEFGHIJKL'), [
+      shown(
+        { 0: { dataType: 'utf8' }, 3: { dataType: 'uint16' } },
+        rowAt(0, 'ABCDEFGHIJKL'),
         [0, 8]
-      ])
+      )
     ).toBe('ABCDEF')
   })
 
@@ -74,22 +84,17 @@ describe('how much of a string engineeringValue answers', () => {
       shown(
         { 0: { dataType: 'utf8' }, 1: { dataType: 'none' }, 2: { dataType: 'uint16' } },
         rowAt(0, 'ABCDEFGH'),
-        [[0, 4]]
+        [0, 4]
       )
     ).toBe('ABCD')
   })
 
   it('counts from the address the string starts at, not from the group', () => {
-    expect(shown({ 2: { dataType: 'utf8' } }, rowAt(2, 'CDEFGHIJKL'), [[0, 6]])).toBe('CDEFGHIJ')
+    expect(shown({ 2: { dataType: 'utf8' } }, rowAt(2, 'CDEFGHIJKL'), [0, 6])).toBe('CDEFGHIJ')
   })
 
-  it('picks the group the address is in, among several', () => {
-    expect(
-      shown({ 10: { dataType: 'utf8' } }, rowAt(10, 'ABCDEFGH'), [
-        [0, 4],
-        [10, 2]
-      ])
-    ).toBe('ABCD')
+  it('starts with a group that starts at the string', () => {
+    expect(shown({ 10: { dataType: 'utf8' } }, rowAt(10, 'ABCDEFGH'), [10, 2])).toBe('ABCD')
   })
 
   it('stops at the length the mapping names, before the next typed register', () => {
@@ -97,13 +102,19 @@ describe('how much of a string engineeringValue answers', () => {
       shown(
         { 0: { dataType: 'utf8', length: 2 }, 10: { dataType: 'uint16' } },
         rowAt(0, 'ABCDxxxxxxxxxxxxxxxx'),
-        [[0, 11]]
+        [0, 11]
       )
     ).toBe('ABCD')
   })
 
-  it('answers nothing for an address outside every group', () => {
-    expect(shown({ 9: { dataType: 'utf8' } }, rowAt(9, 'ABCD'), [[0, 4]])).toBe(undefined)
+  it('answers nothing for an address outside the group, on either side', () => {
+    const registerMap: RegisterMapObject = { 4: { dataType: 'utf8' } }
+    expect(shown(registerMap, rowAt(4, 'ABCD'), [0, 4])).toBe(undefined)
+    expect(shown(registerMap, rowAt(4, 'ABCD'), [5, 4])).toBe(undefined)
+  })
+
+  it('answers nothing for a row no group holds', () => {
+    expect(shown({ 9: { dataType: 'utf8' } }, rowAt(9, 'ABCD'))).toBe(undefined)
   })
 
   // Two bytes per register, whatever characters they make: `中文` is six bytes
@@ -125,7 +136,7 @@ describe('how much of a string engineeringValue answers', () => {
     const shownAt = (address: number): number | string | undefined => {
       const row = rows.find((candidate) => candidate.id === address)
       if (!row) throw new Error(`No row at ${address}`)
-      return engineeringValue(row, registerMap, [[0, 5]], false)
+      return engineeringValue(row, registerMap, [0, 5], false)
     }
 
     it('keeps a multi-byte string to its own registers', () => {
@@ -155,7 +166,7 @@ describe('how much of a string engineeringValue answers', () => {
         return Object.keys(registerMap).map((key) => {
           const row = rows.find((candidate) => candidate.id === Number(key))
           if (!row) throw new Error(`No row at ${key}`)
-          return engineeringValue(row, registerMap, [[0, address]], false)
+          return engineeringValue(row, registerMap, [0, address], false)
         })
       }
 
@@ -188,7 +199,7 @@ describe('how much of a string engineeringValue answers', () => {
       )
       const first = ascii[0]
       if (!first) throw new Error('No row at 0')
-      expect(engineeringValue(first, { 0: { dataType: 'utf8', length: 2 } }, [[0, 4]], false)).toBe(
+      expect(engineeringValue(first, { 0: { dataType: 'utf8', length: 2 } }, [0, 4], false)).toBe(
         'ABCD'
       )
     })
@@ -210,7 +221,7 @@ describe('a row that carries no words', () => {
   })
 
   it('answers nothing for utf8', () => {
-    expect(shown({ 0: { dataType: 'utf8' } }, wordless(0), [[0, 4]])).toBe(undefined)
+    expect(shown({ 0: { dataType: 'utf8' } }, wordless(0), [0, 4])).toBe(undefined)
   })
 })
 
@@ -294,7 +305,7 @@ describe('the number engineeringValue answers', () => {
           }
         },
         numberRowAt(0, 123),
-        [],
+        undefined,
         true
       )
     ).toBe(123)
@@ -367,5 +378,137 @@ describe('scaleValue', () => {
         interpolate: { x1: '0', x2: '3', y1: '0', y2: '1' }
       })
     ).toBe(0)
+  })
+})
+
+describe('nearestRawValue', () => {
+  const milliamps = { x1: '4', x2: '20', y1: '0', y2: '100' }
+
+  // `raw` is what the register holds and `shown` what the grid makes of it, so
+  // a typed `shown` has to come back as `raw`.
+  it.each<[DataType, number, number, number]>([
+    ['int16', -250, 0.1, -25],
+    ['uint16', 253, 0.1, 25.3],
+    ['int32', -123457, 0.001, -123.457],
+    ['uint32', 4000000003, 0.01, 40000000.03],
+    ['int64', -9007199254, 0.5, -4503599627],
+    ['uint64', 9007199254, 10, 90071992540],
+    ['float', 31.4, 0.1, 3.14],
+    ['double', 2.718281828, 100, 271.8281828]
+  ])('gives back the %s the grid scaled: %d by %d', (dataType, raw, scalingFactor, shown) => {
+    const point = { dataType, scalingFactor }
+    expect(scaleValue(String(raw), dataType, point)).toBe(shown)
+
+    expect(nearestRawValue(shown, dataType, point)).toBe(raw)
+  })
+
+  it('has a round trip for each type the grid scales, through a factor and a line', () => {
+    for (const dataType of scalableDataTypes) {
+      const point = { dataType, scalingFactor: 0.5, interpolate: milliamps }
+      // 24 by 0.5 is 12 mA, which is halfway.
+      expect(scaleValue('24', dataType, point)).toBe(50)
+      expect(nearestRawValue(50, dataType, point)).toBe(24)
+    }
+  })
+
+  it.each<[DataType, number, number]>([
+    ['int16', 25.34, 253],
+    ['int16', 25.36, 254],
+    ['int32', -25.36, -254],
+    ['uint64', 0.04, 0],
+    ['float', 25.36, 253.6],
+    ['double', 25.36, 253.6],
+    ['double', 0.7, 7]
+  ])('rounds for an %s of %d, and keeps a fraction where the type does', (dataType, typed, raw) => {
+    expect(nearestRawValue(typed, dataType, { scalingFactor: 0.1 })).toBe(raw)
+  })
+
+  it('answers 0 and not -0 for a small negative number', () => {
+    expect(nearestRawValue(-0.04, 'int16', { scalingFactor: 0.1 })).toBe(0)
+  })
+})
+
+describe('scalingHasInverse', () => {
+  const line = { x1: '0', x2: '10', y1: '0', y2: '100' }
+
+  it.each([
+    ['no mapping', undefined, true],
+    ['a factor', { scalingFactor: 0.1 }, true],
+    ['a negative factor', { scalingFactor: -1 }, true],
+    ['a line', { interpolate: line }, true],
+    ['a factor of 0', { scalingFactor: 0 }, false],
+    ['a line with one x', { interpolate: { ...line, x1: '10.0' } }, false],
+    ['a line with one y', { interpolate: { ...line, y2: '0.0' } }, false],
+    ['an endpoint that is no number', { interpolate: { ...line, x1: '-' } }, false]
+  ])('of %s', (_name, scaling, answer) => {
+    expect(scalingHasInverse(scaling)).toBe(answer)
+  })
+})
+
+describe('isScaled', () => {
+  it.each([
+    ['no mapping', undefined, false],
+    ['a factor of 1', { scalingFactor: 1 }, false],
+    ['a factor', { scalingFactor: 0.1 }, true],
+    ['a factor of 0', { scalingFactor: 0 }, true],
+    [
+      'the line the dialog resets to',
+      { interpolate: { x1: '0', x2: '1', y1: '0', y2: '1' } },
+      false
+    ],
+    ['a line', { interpolate: { x1: '0', x2: '1', y1: '0', y2: '2' } }, true],
+    [
+      'a line that moves every value',
+      { interpolate: { x1: '0', x2: '1', y1: '5', y2: '6' } },
+      true
+    ],
+    ['a line with one x', { interpolate: { x1: '3', x2: '3', y1: '3', y2: '3' } }, true]
+  ])('of %s', (_name, scaling, answer) => {
+    expect(isScaled(scaling)).toBe(answer)
+  })
+})
+
+describe('a value some of whose registers the read does not hold', () => {
+  const firstOf = (words: number[]): RegisterData => {
+    const buffer = Buffer.alloc(words.length * 2)
+    words.forEach((word, index) => buffer.writeUInt16BE(word, index * 2))
+    const [row] = convertRegisterData({ data: words, buffer }, 0, byteOrderFlags('ABCD'), false)
+    if (!row) throw new Error('the read holds no register')
+    return row
+  }
+
+  it.each<[DataType, number[], number | string]>([
+    ['int32', [0xffff, 0xfffe], -2],
+    ['uint32', [0x0001, 0x0000], 65536],
+    ['float', [0x3f80, 0x0000], 1],
+    ['unix', [0x0000, 0x0000], '1970/01/01 00:00:00'],
+    ['int64', [0xffff, 0xffff, 0xffff, 0xfffe], -2],
+    ['uint64', [0, 0, 1, 0], 65536],
+    ['double', [0x3ff0, 0, 0, 0], 1],
+    ['datetime', [0x0018, 0x0101, 0x0c1e, 0x0000], '2024/01/01 12:30:00']
+  ])('is shown for a whole %s and for no shorter read', (dataType, words, whole) => {
+    const registerMap = { 0: { dataType } }
+    const shownFor = (length: number, showRaw: boolean): number | string | undefined =>
+      shown(registerMap, firstOf(words.slice(0, length)), [0, length], showRaw)
+
+    for (const showRaw of [false, true]) {
+      expect(shownFor(words.length, showRaw)).toBe(whole)
+      for (let length = 1; length < words.length; length++) {
+        expect(shownFor(length, showRaw)).toBeUndefined()
+      }
+    }
+  })
+
+  // An interpolation answers y1 for a 0, which looks even less like a gap.
+  it('is not scaled either', () => {
+    const registerMap: RegisterMapObject = {
+      0: { dataType: 'float', interpolate: { x1: '0', x2: '10', y1: '4', y2: '20' } }
+    }
+
+    expect(shown(registerMap, firstOf([0x3f80]), [0, 1])).toBeUndefined()
+  })
+
+  it('is still shown where the registers hold a 0', () => {
+    expect(shown({ 0: { dataType: 'float' } }, firstOf([0, 0]), [0, 2])).toBe(0)
   })
 })

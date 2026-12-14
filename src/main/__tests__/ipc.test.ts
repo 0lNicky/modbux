@@ -27,10 +27,12 @@ import {
   AddRegisterParamsSchema,
   ConnectionConfigSchema,
   CreateServerParamsSchema,
+  emptyReadGroups,
   MAX_FAULT_RULES,
   MAX_WRITE_BITS,
   PortSchema,
   PrivilegedPortFixModeSchema,
+  ReadGroupsSchema,
   RemoveRegisterParamsSchema,
   ResetBoolsParamsSchema,
   ResetRegistersParamsSchema,
@@ -204,14 +206,14 @@ describe('createIpcHandle', () => {
     const listener = vi.fn()
     const serverWindow = { id: 'the split out server window' }
 
-    ipcHandle('set_read_configuration', listener)
-    const returned = await invoke('set_read_configuration', false, serverWindow)
+    ipcHandle('start_polling', listener)
+    const returned = await invoke('start_polling', undefined, serverWindow)
 
     expect(listener).not.toHaveBeenCalled()
     expect(returned).toBeUndefined()
     expect(sent).toHaveLength(1)
     expect(sent[0]?.to).toBe(serverWindow)
-    expect(String(sent[0]?.message.error)).toContain('set_read_configuration')
+    expect(String(sent[0]?.message.error)).toContain('start_polling')
   })
 
   // A payload the schema also refuses is the input the two orders answer
@@ -249,10 +251,11 @@ describe('createIpcHandle', () => {
     const ipcHandle = createIpcHandle(windows)
     const listener = vi.fn()
 
-    ipcHandle('set_read_configuration', listener)
-    await invoke('set_read_configuration', true)
+    const groups = emptyReadGroups()
+    ipcHandle('set_read_groups', listener, ReadGroupsSchema)
+    await invoke('set_read_groups', groups)
 
-    expect(listener).toHaveBeenCalledWith({ sender: SENDER }, true)
+    expect(listener).toHaveBeenCalledWith({ sender: SENDER }, groups)
     expect(sent).toEqual([])
   })
 
@@ -305,7 +308,7 @@ describe('write-path schemas', () => {
 
   // FC01 answers 2000 bits and FC15 writes 1968, because the request carries
   // the data as well as the address and the quantity. The dialog writes over
-  // the window the toolbar read, and that window is 2000 wide.
+  // a read group, and a group can be 2000 wide.
   it('rejects more coils than one FC15 carries', () => {
     const coils = (count: number): unknown => ({
       address: 0,
@@ -516,12 +519,16 @@ describe('each guarded channel got its own schema', () => {
 
   const validPayloads: Record<string, unknown> = {
     update_connection_config: { unitId: 3 },
-    update_register_config: { address: 40, length: 10 },
+    update_register_config: { pollRate: 2000 },
     set_register_mapping: {
       coils: {},
       discrete_inputs: {},
       input_registers: {},
       holding_registers: {}
+    },
+    set_read_groups: {
+      ...emptyReadGroups(),
+      holding_registers: [{ id: 'a', name: 'a', address: 0, length: 10, byteOrder: 'ABCD' }]
     },
     write: { address: 4, single: true, type: 'coils', value: [true] },
     scan_registers: { addressRange: [0, 100], length: 10, timeout: 500 },
@@ -630,14 +637,16 @@ describe('each guarded channel got its own schema', () => {
   // refusal half of the same rule is read from the handlers below.
   // `set_server_faults` answers what the server wrote, which its own describe
   // below asserts.
-  it.each(['update_connection_config', 'update_register_config', 'set_register_mapping'])(
-    '%s answers true for a payload it took',
-    async (channel) => {
-      start()
+  it.each([
+    'update_connection_config',
+    'update_register_config',
+    'set_register_mapping',
+    'set_read_groups'
+  ])('%s answers true for a payload it took', async (channel) => {
+    start()
 
-      expect(await invoke(channel, validPayloads[channel])).toBe(true)
-    }
-  )
+    expect(await invoke(channel, validPayloads[channel])).toBe(true)
+  })
 
   it.each(Object.keys(validPayloads))('lets a valid %s payload through', async (channel) => {
     const { sent } = start()
@@ -683,6 +692,27 @@ describe('the read channel', () => {
 
     expect(await invoke('read')).toBeUndefined()
     expect(read).toHaveBeenCalledOnce()
+  })
+})
+
+describe('the read group state channel', () => {
+  it('answers the statuses and the health main holds, to either window', async () => {
+    handle.mockClear()
+    const { windows, sent } = createWindows()
+    const groupStatuses = {
+      a: { outcome: 'timeout', attemptedAt: 1, durationMs: 2, consecutiveFailures: 3 }
+    }
+    const health = { lastResponseAt: 4, reconnectAttempt: 1 }
+    const client = { groupStatuses, health }
+    initIpc({} as Electron.App, {} as never, client as never, {} as never, windows, {} as never)
+
+    for (const sender of [SENDER, { id: 'the split out server window' }]) {
+      expect(await invoke('get_read_group_state', undefined, sender)).toEqual({
+        statuses: groupStatuses,
+        health
+      })
+    }
+    expect(sent).toEqual([])
   })
 })
 

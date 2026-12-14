@@ -99,20 +99,24 @@ describe('client_get_transactions', () => {
 })
 
 describe('the failure of client_read_points', () => {
+  /** A context with one group, which a read that answers no result has not read. */
+  const connectedWithAGroup = () => {
+    const context = connected()
+    context.setReadGroups({
+      holding_registers: [{ id: 'a', name: 'a', address: 0, length: 1, byteOrder: 'ABCD' }]
+    })
+    return context
+  }
+
   const failingRead = (context: ReturnType<typeof connected>) => {
     context.read.mockImplementation(async () => {
       context.logTransaction(transaction({ timestamp: 5000, ...exception }))
-      return {
-        read: true,
-        data: [],
-        groups: [[0, 1]],
-        errors: [{ group: [0, 1], message: 'Gateway target device failed to respond' }]
-      }
+      return { read: true, results: [] }
     })
   }
 
   it('carries the failed transactions logged during the call, with exceptionCode', async () => {
-    const context = connected()
+    const context = connectedWithAGroup()
     context.logTransaction(transaction({ timestamp: 10, ...exception, unitId: 99 }))
     failingRead(context)
     const client = await connectInMemory(context)
@@ -127,16 +131,11 @@ describe('the failure of client_read_points', () => {
   })
 
   it('leaves out a transaction that succeeded during the call', async () => {
-    const context = connected()
+    const context = connectedWithAGroup()
     context.read.mockImplementation(async () => {
       context.logTransaction(transaction({ timestamp: 5000 }))
       context.logTransaction(transaction({ timestamp: 5001, ...exception }))
-      return {
-        read: true,
-        data: [],
-        groups: [[0, 1]],
-        errors: [{ group: [0, 1], message: 'x' }]
-      }
+      return { read: true, results: [] }
     })
     const client = await connectInMemory(context)
 

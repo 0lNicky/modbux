@@ -63,10 +63,12 @@ const callOk = async (
 
 /** The engineering value `client_read_points` answers per PDU address. */
 const readValues = async (): Promise<Record<number, unknown>> => {
-  const { rows } = (await callOk('client_read_points')) as {
-    rows: { address: number; value?: unknown }[]
+  const { groups } = (await callOk('client_read_points')) as {
+    groups: { rows: { address: number; value?: unknown }[] }[]
   }
-  return Object.fromEntries(rows.map((row) => [row.address, row.value]))
+  return Object.fromEntries(
+    groups.flatMap((group) => group.rows).map((row) => [row.address, row.value])
+  )
 }
 
 const switchOff = async (p: Page): Promise<void> => {
@@ -144,7 +146,10 @@ test.describe.serial('MCP point table', () => {
     expect(applied).toMatchObject({
       applied: true,
       byteOrder: 'CDAB',
-      window: { type: 'holding_registers', address: 0, length: 4 }
+      window: { type: 'holding_registers', address: 0, length: 4 },
+      readGroups: {
+        holding_registers: [{ address: 0, length: 4, byteOrder: 'CDAB' }]
+      }
     })
   })
 
@@ -157,11 +162,10 @@ test.describe.serial('MCP point table', () => {
       expect(await readValues()).toMatchObject({ 0: 230.5, 2: -123456 })
     }).toPass({ timeout: 10000 })
 
-    // -123456 is 0xFFFE1DC0, which CDAB lays out low word first. The apply
-    // switched read configuration on, so the grid draws one row per point.
+    // -123456 is 0xFFFE1DC0, which CDAB lays out low word first.
     await navigateToClient(mainPage)
     await readValues()
-    await expectCell(mainPage, 2, 'hex', '1DC0')
+    await expectCell(mainPage, 2, 'hex', '1DC0 FFFE')
     await expectCell(mainPage, 2, 'value', '-123456')
   })
 

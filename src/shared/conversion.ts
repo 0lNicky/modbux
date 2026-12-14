@@ -58,14 +58,15 @@ const parseIEC870Words = (word1: number, word2: number, word3: number, word4: nu
 }
 
 /** The IEC 870-5 datetime the four registers at an offset hold. */
-export const parseIEC870DateTime = (buf: Buffer): string => {
-  if (buf.length !== 8) return ''
+export const parseIEC870DateTime = (bytes: Uint8Array): string => {
+  if (bytes.length !== 8) return ''
 
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   return parseIEC870Words(
-    buf.readUInt16BE(0),
-    buf.readUInt16BE(2),
-    buf.readUInt16BE(4),
-    buf.readUInt16BE(6)
+    view.getUint16(0),
+    view.getUint16(2),
+    view.getUint16(4),
+    view.getUint16(6)
   )
 }
 
@@ -141,16 +142,16 @@ export const convertRegisterData = (
         uint16: buffer.readUInt16BE(offset),
 
         // 32 bits
-        int32: buf32 ? buf32.readInt32BE(0) : 0,
-        uint32: buf32 ? buf32.readUInt32BE(0) : 0,
-        float: buf32 ? round(buf32.readFloatBE(0), 5) : 0,
-        unix: buf32 ? formatUnixSeconds(buf32.readUInt32BE(0)) : '',
+        int32: buf32?.readInt32BE(0),
+        uint32: buf32?.readUInt32BE(0),
+        float: buf32 && round(buf32.readFloatBE(0), 5),
+        unix: buf32 && formatUnixSeconds(buf32.readUInt32BE(0)),
 
         // 64 bits
-        int64: buf64 ? buf64.readBigInt64BE(0) : BigInt(0),
-        uint64: buf64 ? buf64.readBigUInt64BE(0) : BigInt(0),
-        double: buf64 ? round(buf64.readDoubleBE(0), 10) : 0,
-        datetime: buf64 ? parseIEC870DateTime(buf64) : '',
+        int64: buf64?.readBigInt64BE(0),
+        uint64: buf64?.readBigUInt64BE(0),
+        double: buf64 && round(buf64.readDoubleBE(0), 10),
+        datetime: buf64 && parseIEC870DateTime(buf64),
         // Null bytes as spaces, from this register's offset, so a point is
         // cut by byte position. Not decoded here: `engineeringValue` decodes
         // the bytes of one point, so a byte that is not UTF-8 cannot change
@@ -161,8 +162,7 @@ export const convertRegisterData = (
         // so the widest tail here is 250 bytes. Holding it to
         // `MAX_UTF8_READ_REGISTERS` instead took a 125 register conversion
         // from 2.88 ms to 2.58 ms, median of 40, and cut what the grid draws
-        // for a string read with read configuration off from 250 characters to
-        // 48.
+        // for a string that fills such a read from 250 characters to 48.
         utf8: spacedBuffer.subarray(offset)
       },
       bit: false,

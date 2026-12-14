@@ -6,31 +6,31 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useBitMapZustand } from '../bitmap.zustand'
 
-const expandedAddress = (): number | null => useBitMapZustand.getState().expandedAddress
+const expandedRowId = (): string | null => useBitMapZustand.getState().expandedRowId
 
 beforeEach(() => {
-  useBitMapZustand.setState({ expandedAddress: null, detailHeight: 0 })
+  useBitMapZustand.setState({ expandedRowId: null, detailHeight: 0 })
 })
 
 describe('the row holding the expanded bitmap', () => {
   it('is the one last asked for', () => {
-    useBitMapZustand.getState().toggleExpanded(12)
+    useBitMapZustand.getState().toggleExpanded('a:12')
 
-    expect(expandedAddress()).toBe(12)
+    expect(expandedRowId()).toBe('a:12')
   })
 
   it('closes when it is asked for again', () => {
-    useBitMapZustand.getState().toggleExpanded(12)
-    useBitMapZustand.getState().toggleExpanded(12)
+    useBitMapZustand.getState().toggleExpanded('a:12')
+    useBitMapZustand.getState().toggleExpanded('a:12')
 
-    expect(expandedAddress()).toBe(null)
+    expect(expandedRowId()).toBe(null)
   })
 
   it('moves rather than closing when another row is asked for', () => {
-    useBitMapZustand.getState().toggleExpanded(12)
-    useBitMapZustand.getState().toggleExpanded(13)
+    useBitMapZustand.getState().toggleExpanded('a:12')
+    useBitMapZustand.getState().toggleExpanded('b:12')
 
-    expect(expandedAddress()).toBe(13)
+    expect(expandedRowId()).toBe('b:12')
   })
 })
 

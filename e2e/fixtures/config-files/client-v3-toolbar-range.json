@@ -1,0 +1,35 @@
+{
+  "version": 3,
+  "modkitVersion": "2.3.0-icp.2",
+  "name": "Toolbar range",
+  "littleEndian": true,
+  "byteSwap": false,
+  "connectionConfig": {
+    "protocol": "ModbusTcp",
+    "unitId": 0,
+    "tcp": { "host": "127.0.0.1", "options": { "port": 502 } },
+    "rtu": {
+      "com": "COM3",
+      "options": { "baudRate": "9600", "dataBits": 8, "stopBits": 1, "parity": "none" }
+    }
+  },
+  "registerConfig": {
+    "address": 100,
+    "length": 20,
+    "type": "holding_registers",
+    "pollRate": 1000,
+    "timeout": 5000,
+    "advancedMode": false,
+    "show64BitValues": false,
+    "addressBase": "0"
+  },
+  "registerMapping": {
+    "coils": {},
+    "discrete_inputs": {},
+    "input_registers": {},
+    "holding_registers": {
+      "0": { "dataType": "uint16", "scalingFactor": 1, "comment": "outside the range" },
+      "100": { "dataType": "uint32", "scalingFactor": 1, "comment": "energy" }
+    }
+  }
+}

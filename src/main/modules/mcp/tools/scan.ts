@@ -113,7 +113,7 @@ const clientScanRegisters = defineTool({
   description: `Scan a range of addresses on the connected device with the client's current unit id, and answer the addresses that hold a non-zero word (or a set bit) with their values. Use it to find where a device keeps data when there is no point table. A range of up to ${MAX_SCAN_ADDRESSES} addresses; the scan stops after ${SCAN_DEADLINE_MS / 1000} seconds and answers what it has found, with stopped: true. Addresses are PDU addresses (starting at 0). The ModKit window shows the scan as it runs. Refused while a poll, read, write or another scan is running.`,
   inputSchema: {
     registerType: RegisterTypeSchema.optional().describe(
-      "The register type to scan. Without it, the client's current register type."
+      'The register type to scan. Without it, the register type the client shows.'
     ),
     startAddress: z
       .number()

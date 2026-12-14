@@ -10,15 +10,17 @@ import {
   connectClientRTU,
   disconnectClient,
   enableAdvancedMode,
-  enableReadConfiguration,
-  disableReadConfiguration,
   readRegisters,
   cell,
   expandAllServerPanels,
   selectRegisterType,
   selectUnitId,
   expectCell,
-  sectionCount
+  sectionCount,
+  groupFromMapping,
+  groupIndexOf,
+  readGroups,
+  setOnlyReadGroup
 } from '../../fixtures/helpers'
 import { resolve } from 'path'
 import { spawn, type ChildProcess } from 'child_process'
@@ -377,12 +379,11 @@ test.describe.serial('Server RTU — round-trip via socat', () => {
   // ─── Which unit ids answer on the bus ──────────────────────────────
 
   /**
-   * Reads 40011 on one unit id. The failure message names the id, which is what
-   * separates this read's silence from the one before it.
+   * Reads 40011 on one unit id, in a group of its own: a group that was just
+   * added is unread, so its outcome is the one of this read.
    */
   async function readYearOn(mainPage: Page, unitId: string): Promise<void> {
-    await mainPage.getByTestId('reg-address-input').locator('input').fill('40011')
-    await mainPage.getByTestId('reg-length-input').locator('input').fill('1')
+    await setOnlyReadGroup(mainPage, 40011, 1)
     await mainPage.getByTestId('client-unitid-input').locator('input').fill(unitId)
     await mainPage.getByTestId('read-btn').click()
   }
@@ -394,7 +395,7 @@ test.describe.serial('Server RTU — round-trip via socat', () => {
     // collide with whatever real device carries that address.
     await readYearOn(mainPage, '7')
 
-    await expect(mainPage.locator(SNACKBARS)).toContainText('Timed out [addr:40011, len:1, id:7]', {
+    await expect(mainPage.getByTestId('group-row-0')).toHaveAttribute('data-outcome', 'timeout', {
       timeout: 10_000
     })
   })
@@ -404,7 +405,7 @@ test.describe.serial('Server RTU — round-trip via socat', () => {
 
     await readYearOn(mainPage, '0')
 
-    await expect(mainPage.locator(SNACKBARS)).toContainText('Timed out [addr:40011, len:1, id:0]', {
+    await expect(mainPage.getByTestId('group-row-0')).toHaveAttribute('data-outcome', 'timeout', {
       timeout: 10_000
     })
   })
@@ -435,29 +436,21 @@ test.describe.serial('Server RTU — round-trip via socat', () => {
     await navigateToClient(mainPage)
   })
 
-  // ─── ReadConfiguration via client config ───────────────────────────
+  // ─── The groups of a client config ─────────────────────────────────
 
-  test('load client config + readConfiguration', async ({ mainPage }) => {
+  test('load a client config and read the groups of its mapping', async ({ mainPage }) => {
     test.setTimeout(30_000)
 
     await loadClientConfig(mainPage, CLIENT_CONFIG)
-    await enableReadConfiguration(mainPage)
 
-    // Trigger a read
-    await mainPage.getByTestId('read-btn').click()
-    await mainPage.waitForTimeout(5000)
-
-    // Grid should have rows
-    const rowCount = await mainPage.locator('.MuiDataGrid-row').count()
-    expect(rowCount).toBeGreaterThan(0)
+    await groupFromMapping(mainPage)
+    await readGroups(mainPage)
 
     // Spot-check: year = 2025
-    await expectCell(mainPage, 40011, 'word_uint16', '2025')
+    await expectCell(mainPage, 40011, 'word_uint16', '2025', await groupIndexOf(mainPage, 40011))
 
     // Spot-check: active adjustment = 990
-    await expectCell(mainPage, 40428, 'word_uint16', '990')
-
-    await disableReadConfiguration(mainPage)
+    await expectCell(mainPage, 40428, 'word_uint16', '990', await groupIndexOf(mainPage, 40428))
   })
 
   // ─── Cleanup ───────────────────────────────────────────────────────

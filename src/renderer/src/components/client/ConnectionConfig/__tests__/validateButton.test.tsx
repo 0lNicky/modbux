@@ -10,7 +10,7 @@
 import { describe, it, expect, vi } from 'vitest'
 
 // The client store registers IPC listeners and calls main at import time.
-vi.hoisted(async () => {
+await vi.hoisted(async () => {
   ;(globalThis as { window?: unknown }).window ??= globalThis
   const { stubRenderer } = await import('@renderer/context/__tests__/stubRenderer')
   stubRenderer()
@@ -31,7 +31,7 @@ const renderRtu = (): void => {
       protocol: 'ModbusRtu',
       rtu: { ...defaultConnectionConfig.rtu, com: '/tmp/ttyV1' }
     },
-    valid: { host: true, com: true, length: true },
+    valid: { host: true, com: true },
     serialPorts: [],
     validateSerialPort: async () => ({ valid: false, message: 'Port not found' })
   } as never)

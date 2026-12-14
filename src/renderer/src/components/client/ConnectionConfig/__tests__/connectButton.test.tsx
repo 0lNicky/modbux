@@ -10,7 +10,7 @@
 import { describe, it, expect, vi } from 'vitest'
 
 // The client store registers IPC listeners and calls main at import time.
-vi.hoisted(async () => {
+await vi.hoisted(async () => {
   ;(globalThis as { window?: unknown }).window ??= globalThis
   const { stubRenderer } = await import('@renderer/context/__tests__/stubRenderer')
   stubRenderer()
@@ -36,7 +36,7 @@ const renderButton = ({
   useClientZustand.setState({
     ready: true,
     connectionConfig: { ...defaultConnectionConfig, protocol },
-    valid: { host, com, length: true }
+    valid: { host, com }
   } as never)
   useDataZustand.setState({ clientState: { ...defaultClientState, connectState } })
   render(<ConnectionConfig />)

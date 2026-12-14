@@ -1,6 +1,7 @@
 import Box from '@mui/material/Box'
 import { GridColDef } from '@mui/x-data-grid/models'
-import { DataType, RegisterData, RegisterDataWords } from '@shared'
+import { DataType } from '@shared'
+import { GridPointRow } from '../gridRows'
 
 const registerValueToString = (
   value: number | bigint
@@ -11,15 +12,15 @@ const registerValueToString = (
 }
 
 export const valueColumn = (
-  key: DataType,
+  key: Exclude<DataType, 'none' | 'utf8' | 'bitmap' | 'unix' | 'datetime'>,
   width: number
-): GridColDef<RegisterData, RegisterDataWords, RegisterDataWords> => ({
+): GridColDef<GridPointRow> => ({
   type: 'number',
   field: `word_${key}`,
   headerName: key.toUpperCase(),
   width,
   renderCell: ({ row }): JSX.Element | null => {
-    const value = row.words?.[key]
+    const value = row.data?.words?.[key]
     if (value === undefined) return null
 
     const { numberString, irrelevant } = registerValueToString(value)

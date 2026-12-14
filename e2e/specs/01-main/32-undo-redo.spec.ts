@@ -10,10 +10,12 @@ import { test, expect, resetApp } from '../../fixtures/electron-app'
 import type { Locator, Page } from '@playwright/test'
 import {
   addBool,
+  closeViewMenu,
   cleanServerState,
   navigateToClient,
   navigateToHome,
   navigateToServer,
+  openViewMenu,
   selectRegisterType,
   splitOutServerWindow
 } from '../../fixtures/helpers'
@@ -95,6 +97,14 @@ test.describe.serial('Undo and redo in a focused field', () => {
   })
 })
 
+/** Picks the byte order a new read group starts in. */
+const setDefaultByteOrder = async (p: Page, order: string): Promise<void> => {
+  await openViewMenu(p)
+  await p.getByTestId('view-default-byte-order-select').click()
+  await p.getByRole('option', { name: order }).click()
+  await closeViewMenu(p)
+}
+
 /** Takes the focus off any field, so the key goes to the stack rather than the field. */
 const leaveTheField = async (p: Page): Promise<void> => {
   await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
@@ -103,7 +113,7 @@ const leaveTheField = async (p: Page): Promise<void> => {
 test.describe.serial('Undo and redo outside a field', () => {
   // The byte order rather than a text field: Chromium undoes typing in a field
   // it has just left on its own, so a host edit would pass with no listener.
-  test('the client view undoes and redoes the byte order, and the config follows', async ({
+  test('the client view undoes and redoes the default byte order, and the config follows', async ({
     mainPage
   }) => {
     await navigateToClient(mainPage)
@@ -115,32 +125,35 @@ test.describe.serial('Undo and redo outside a field', () => {
           JSON.parse(localStorage.getItem('client.zustand') ?? '{}').state?.registerConfig
             ?.littleEndian
       )
-    await mainPage.getByTestId('endian-be-btn').click()
+    await setDefaultByteOrder(mainPage, 'ABCD')
     await expect.poll(savedLittleEndian).toBe(false)
-    await mainPage.getByTestId('endian-le-btn').click()
+    await setDefaultByteOrder(mainPage, 'CDAB')
     await expect.poll(savedLittleEndian).toBe(true)
     await leaveTheField(mainPage)
 
     await mainPage.keyboard.press('ControlOrMeta+z')
     await expect.poll(savedLittleEndian).toBe(false)
-    await expect(mainPage.getByTestId('endian-be-btn')).toHaveAttribute('aria-pressed', 'true')
+    await openViewMenu(mainPage)
+    await expect(mainPage.getByTestId('view-default-byte-order-select')).toContainText('ABCD')
+    await closeViewMenu(mainPage)
+    await leaveTheField(mainPage)
 
     await mainPage.keyboard.press('ControlOrMeta+Shift+z')
     await expect.poll(savedLittleEndian).toBe(true)
 
-    await mainPage.getByTestId('endian-be-btn').click()
+    await setDefaultByteOrder(mainPage, 'ABCD')
   })
 
   test('says there is nothing to redo right after a new step', async ({ mainPage }) => {
     await navigateToClient(mainPage)
     await selectRegisterType(mainPage, 'Holding Registers')
-    await mainPage.getByTestId('endian-le-btn').click()
+    await setDefaultByteOrder(mainPage, 'CDAB')
     await leaveTheField(mainPage)
 
     await mainPage.keyboard.press('ControlOrMeta+Shift+z')
 
     await expect(mainPage.locator('.notistack-SnackbarContainer')).toContainText('Nothing to redo')
-    await mainPage.getByTestId('endian-be-btn').click()
+    await setDefaultByteOrder(mainPage, 'ABCD')
   })
 
   test('the server view undoes and redoes an added coil', async ({ mainPage }) => {

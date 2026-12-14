@@ -1,6 +1,13 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { AppState, withoutUndefined } from '../state'
-import { ConnectionConfigSchema, defaultConnectionConfig, defaultRegisterConfig } from '@shared'
+import {
+  ConnectionConfigSchema,
+  defaultConnectionConfig,
+  defaultRegisterConfig,
+  emptyReadGroups,
+  emptyRegisterMapping,
+  type ReadGroups
+} from '@shared'
 
 describe('withoutUndefined', () => {
   it('drops a key set to undefined and keeps the rest', () => {
@@ -125,9 +132,8 @@ describe('AppState', () => {
 
   describe('updateRegisterConfig', () => {
     it('deep merges partial register config', () => {
-      state.updateRegisterConfig({ address: 100 })
-      expect(state.registerConfig.address).toBe(100)
-      expect(state.registerConfig.length).toBe(10) // default preserved
+      state.updateRegisterConfig({ timeout: 2000 })
+      expect(state.registerConfig).toEqual({ ...defaultRegisterConfig, timeout: 2000 })
     })
 
     it('updates register type', () => {
@@ -146,20 +152,110 @@ describe('AppState', () => {
     })
   })
 
-  describe('setReadConfiguration', () => {
-    it('defaults to false', () => {
-      expect(state.readConfiguration).toBe(false)
+  describe('setReadGroups', () => {
+    const oneGroup = {
+      ...emptyReadGroups(),
+      coils: [{ id: 'a', name: 'Coils 5', address: 5, length: 1 }]
+    }
+
+    it('starts with no group of any type', () => {
+      expect(state.readGroups).toEqual(emptyReadGroups())
     })
 
-    it('sets readConfiguration to true', () => {
-      state.setReadConfiguration(true)
-      expect(state.readConfiguration).toBe(true)
+    it('holds the groups it was given', () => {
+      state.setReadGroups(oneGroup)
+      expect(state.readGroups).toEqual(oneGroup)
     })
 
-    it('sets readConfiguration back to false', () => {
-      state.setReadConfiguration(true)
-      state.setReadConfiguration(false)
-      expect(state.readConfiguration).toBe(false)
+    it('hands its watcher the groups before and after', () => {
+      const watcher = vi.fn()
+      state.watchReadGroups(watcher)
+
+      state.setReadGroups(oneGroup)
+
+      expect(watcher.mock.calls).toEqual([[emptyReadGroups(), oneGroup]])
+    })
+  })
+
+  describe('the unit id watcher', () => {
+    it('hears a unit id that becomes another one', () => {
+      const watcher = vi.fn()
+      state.watchUnitId(watcher)
+
+      state.updateConnectionConfig({ unitId: 3 })
+
+      expect(watcher).toHaveBeenCalledTimes(1)
+    })
+
+    // A window that reloads sends main the whole config it holds already.
+    it.each([
+      ['the unit id it has', { unitId: defaultConnectionConfig.unitId }],
+      ['another field', { tcp: { host: '10.0.0.1' } }]
+    ])('hears nothing for %s', (_what, config) => {
+      const watcher = vi.fn()
+      state.watchUnitId(watcher)
+
+      state.updateConnectionConfig(config)
+
+      expect(watcher).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('the read generation', () => {
+    it.each<[string, (state: AppState) => void]>([
+      ['the unit id', (held): void => held.updateConnectionConfig({ unitId: 3 })]
+    ])('moves with %s', (_what, change) => {
+      const before = state.readGeneration
+      change(state)
+      expect(state.readGeneration).toBe(before + 1)
+    })
+
+    it.each<[string, (state: AppState) => void]>([
+      ['the host', (held): void => held.updateConnectionConfig({ tcp: { host: '10.0.0.1' } })],
+      ['the type on screen', (held): void => held.updateRegisterConfig({ type: 'coils' })],
+      ['the mapping', (held): void => held.setRegisterMapping(emptyRegisterMapping())]
+    ])('stays with %s', (_what, change) => {
+      const before = state.readGeneration
+      change(state)
+      expect(state.readGeneration).toBe(before)
+    })
+  })
+
+  describe('the read generation and the read groups', () => {
+    const held = { id: 'a', name: 'Meter', address: 5, length: 2, byteOrder: 'ABCD' as const }
+    const other = { ...held, id: 'b' }
+
+    beforeEach(() => {
+      state.setReadGroups({ ...emptyReadGroups(), holding_registers: [held] })
+    })
+
+    it.each<[string, Partial<ReadGroups>]>([
+      ['an address', { holding_registers: [{ ...held, address: 6 }] }],
+      ['a length', { holding_registers: [{ ...held, length: 1 }] }],
+      ['a byte order', { holding_registers: [{ ...held, byteOrder: 'CDAB' }] }],
+      ['a group that is added', { holding_registers: [held, other] }],
+      ['a group that is removed', {}],
+      ['a group that takes the place of another', { holding_registers: [other] }],
+      ['a group that goes to another type', { input_registers: [held] }]
+    ])('moves with %s', (_what, groups) => {
+      const before = state.readGeneration
+
+      state.setReadGroups({ ...emptyReadGroups(), ...groups })
+
+      expect(state.readGeneration).toBe(before + 1)
+    })
+
+    it.each<[string, Partial<ReadGroups>]>([
+      ['a name', { holding_registers: [{ ...held, name: 'Pump' }] }],
+      ['a group that is hidden', { holding_registers: [{ ...held, hidden: true }] }],
+      ['the groups it holds already', { holding_registers: [{ ...held }] }]
+    ])('stays with %s', (_what, groups) => {
+      const before = state.readGeneration
+
+      state.setReadGroups({ ...emptyReadGroups(), ...groups })
+
+      expect(state.readGeneration).toBe(before)
+      expect(state.readGroups).toEqual({ ...emptyReadGroups(), ...groups })
     })
   })
 

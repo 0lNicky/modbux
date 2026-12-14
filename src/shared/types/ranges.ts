@@ -36,9 +36,9 @@ export const PortSchema = z.number().int().min(0).max(65535)
  * so 251 bytes are left: 125 registers of two bytes, and 250 bytes of bits.
  *
  * A write is a different pair, 1968 bits and 123 registers, because the request
- * carries the data as well as the address and the quantity. `WriteModal` sends
- * one FC15 over the window the toolbar read, and that window is now 2000 wide,
- * so the bit half has a reader. The register half has none: a register write is
+ * carries the data as well as the address and the quantity. `WriteCoilsDialog`
+ * sends one FC15 over a read group, and a group of coils can be 2000 wide, so
+ * the bit half has a reader. The register half has none: a register write is
  * one value of one data type, four registers at the widest.
  */
 export const MAX_READ_BITS = 2000

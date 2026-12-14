@@ -4,6 +4,7 @@ import type {
   RegisterConfig,
   RemoveRegisterParams,
   ScanRegistersParameters,
+  ScanStart,
   ScanUnitIDParameters,
   SetBooleanParameters,
   SyncBoolsParameters,
@@ -20,7 +21,11 @@ import type {
   Transaction,
   ScanUnitIDResult,
   RegisterValue,
-  AddressGroup,
+  ReadGroups,
+  ReadGroupResult,
+  ReadGroupState,
+  ConnectionHealth,
+  WriteOutcome,
   SerialPortInfo,
   SerialPortValidationResult,
   StartRtuServerParams,
@@ -72,7 +77,9 @@ export const IPC_CHANNELS = [
   'update_connection_config',
   'update_register_config',
   'get_client_state',
+  'get_read_group_state',
   'set_register_mapping',
+  'set_read_groups',
   'connect',
   'disconnect',
   'read',
@@ -98,7 +105,6 @@ export const IPC_CHANNELS = [
   'reset_server',
   'list_serial_ports',
   'validate_serial_port',
-  'set_read_configuration',
   'start_rtu_server',
   'stop_rtu_server',
   'get_rtu_server_status',
@@ -162,9 +168,29 @@ export interface IpcHandlerSpec {
     return: ClientState
   }
 
+  /**
+   * How the last read of each group went, and how the connection is doing.
+   *
+   * `read_group_result` and `connection_health` push these on a change, so a
+   * window that reloads asks, as it does for `get_client_state`.
+   */
+  ['get_read_group_state']: {
+    args: []
+    return: ReadGroupState
+  }
+
   /** Set the RegisterMapping, and say whether it was taken. */
   ['set_register_mapping']: {
     args: [RegisterMapping]
+    return: true | undefined
+  }
+
+  /**
+   * Set the read groups of every register type, and say whether they were
+   * taken. A read that is out when they arrive answers nothing.
+   */
+  ['set_read_groups']: {
+    args: [ReadGroups]
     return: true | undefined
   }
 
@@ -180,7 +206,7 @@ export interface IpcHandlerSpec {
     return: void
   }
 
-  /** Read the configured registers. The rows come back as a `register_data` event. */
+  /** Read every group once. Each one comes back as a `read_group_result` event. */
   ['read']: {
     args: []
     return: void
@@ -198,10 +224,10 @@ export interface IpcHandlerSpec {
     return: void
   }
 
-  /** Write to registers via the Modbus client */
+  /** Write to the device, and say what came of it. */
   ['write']: {
     args: [WriteParameters]
-    return: void
+    return: WriteOutcome | undefined
   }
 
   /** Start scanning for unit IDs */
@@ -319,12 +345,6 @@ export interface IpcHandlerSpec {
   ['validate_serial_port']: {
     args: [string]
     return: SerialPortValidationResult
-  }
-
-  /** Set the readConfiguration flag (session-only, not persisted) */
-  ['set_read_configuration']: {
-    args: [boolean]
-    return: void
   }
 
   /** Start RTU server on a UUID with serial config */
@@ -476,13 +496,15 @@ export type IpcHandlerMap = {
 export const EVENTS_TO_RENDERER = [
   'backend_message',
   'client_state',
+  'scan_started',
   'register_data',
+  'read_group_result',
+  'connection_health',
   'transaction',
   'scan_unit_id_result',
   'scan_progress',
   'register_value',
   'window_update',
-  'address_groups',
   'rtu_server_status',
   'renderer_command',
   'mcp_status',
@@ -498,14 +520,20 @@ export type EventToMain = (typeof EVENTS_TO_MAIN)[number]
 export interface IpcEventPayloadMap {
   ['backend_message']: [BackendMessage]
   ['client_state']: [ClientState]
+  /** Before the first request of a register scan, whoever asked for it. */
+  ['scan_started']: [ScanStart]
+  /** The rows the scan that started last found. */
   ['register_data']: [RegisterData[]]
+  /** One read group, read. */
+  ['read_group_result']: [ReadGroupResult]
+  /** On every answer, and on every step of a reconnect. */
+  ['connection_health']: [ConnectionHealth]
   ['transaction']: [Transaction]
   ['scan_unit_id_result']: [ScanUnitIDResult]
   ['scan_progress']: [number]
   ['register_value']: [RegisterValue]
   ['window_update']: [WindowsOpen]
   ['open_server_window']: []
-  ['address_groups']: [AddressGroup[]]
   ['rtu_server_status']: [boolean]
   /** A command for the main window's stores, see `RendererCommandMap`. */
   ['renderer_command']: [RendererCommandRequest]

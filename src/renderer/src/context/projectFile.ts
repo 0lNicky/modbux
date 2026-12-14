@@ -37,7 +37,8 @@ const orderedUuids = (servers: Record<string, unknown>): string[] => {
 
 /** The project file for what the stores hold now, as the text Save project writes. */
 export const exportProject = (): string => {
-  const { name, connectionConfig, registerConfig, registerMapping } = useClientZustand.getState()
+  const { name, connectionConfig, registerConfig, readGroups, registerMapping } =
+    useClientZustand.getState()
   const { servers, selectedUuid, serverMode = 'tcp', serialConfig } = useServerZustand.getState()
   // The layout store reads the version once at startup.
   const modkitVersion = useLayoutZustand.getState().version
@@ -45,7 +46,14 @@ export const exportProject = (): string => {
 
   return serializeProject({
     modkitVersion,
-    client: { modkitVersion, name, connectionConfig, registerConfig, registerMapping },
+    client: {
+      modkitVersion,
+      name,
+      connectionConfig,
+      registerConfig,
+      readGroups,
+      registerMapping
+    },
     servers: uuids.flatMap((uuid) => {
       const server = servers[uuid]
       if (!server) return []

@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import type { Page } from '@playwright/test'
 import { test, expect, resetApp } from '../../fixtures/electron-app'
 import {
   navigateToClient,
@@ -7,22 +8,39 @@ import {
   readRegisters,
   selectRegisterType,
   enableAdvancedMode,
-  enableReadConfiguration,
-  disableReadConfiguration,
   cleanServerState,
   loadServerConfig,
   cell,
+  cellLocator,
+  closeViewMenu,
   expectCell,
   expectColumn,
+  expectNothingToGroup,
+  groupFromMapping,
+  groupRows,
   openColumnMenu,
+  openViewMenu,
   clearClientConfig,
-  loadClientConfig
+  loadClientConfig,
+  setMappedPointsOnly,
+  setOnlyReadGroup,
+  setViewOption
 } from '../../fixtures/helpers'
 import { resolve } from 'path'
 
 const CONFIG_DIR = resolve(__dirname, '../../fixtures/config-files')
 const SERVER_CONFIG = resolve(CONFIG_DIR, 'server-integration.json')
 const CLIENT_CONFIG = resolve(CONFIG_DIR, 'client-basic.json')
+
+/** The rows of addresses, the headers of the groups left out. */
+const POINT_ROWS = '.register-grid .MuiDataGrid-row'
+
+/** Give address 0 of the first group a data type through its cell, as a user does. */
+const setDataType = async (p: Page, name: string): Promise<void> => {
+  await cellLocator(p, 0, 'dataType').dblclick()
+  await p.getByRole('option', { name, exact: true }).click()
+  await p.keyboard.press('Enter')
+}
 
 test.beforeAll(async ({ electronApp, mainPage }) => {
   await resetApp(electronApp, mainPage)
@@ -50,24 +68,12 @@ test.describe.serial('Client toolbar — display options and utilities', () => {
   // ─── Advanced mode & 64-bit toggle ────────────────────────────────
 
   test('disable advanced mode — no value columns visible', async ({ mainPage }) => {
-    // Ensure advanced mode is off
-    await mainPage.getByTestId('menu-btn').click()
-    await mainPage
-      .getByTestId('advanced-mode-checkbox')
-      .waitFor({ state: 'visible', timeout: 5000 })
-
-    const advInput = mainPage
-      .getByTestId('advanced-mode-checkbox')
-      .locator('input[type="checkbox"]')
-    if (await advInput.isChecked()) {
-      await mainPage.getByTestId('advanced-mode-checkbox').click()
-    }
+    await openViewMenu(mainPage)
+    await setViewOption(mainPage, 'view-advanced-mode', false)
 
     // 64-bit checkbox should be disabled when advanced mode is off
-    const show64Checkbox = mainPage.getByTestId('show-64bit-checkbox')
-    await expect(show64Checkbox).toHaveClass(/Mui-disabled/)
-
-    await mainPage.keyboard.press('Escape')
+    await expect(mainPage.getByTestId('view-64bit').locator('input')).toBeDisabled()
+    await closeViewMenu(mainPage)
 
     await expectColumn(mainPage, 'word_int16', false)
     await expectColumn(mainPage, 'word_uint16', false)
@@ -75,23 +81,10 @@ test.describe.serial('Client toolbar — display options and utilities', () => {
   })
 
   test('enabling advanced mode shows value columns', async ({ mainPage }) => {
-    await mainPage.getByTestId('menu-btn').click()
-    await mainPage
-      .getByTestId('advanced-mode-checkbox')
-      .waitFor({ state: 'visible', timeout: 5000 })
-    await mainPage.getByTestId('advanced-mode-checkbox').click()
-    await mainPage.waitForTimeout(200)
-
-    // Ensure 64-bit is off
-    const show64Input = mainPage
-      .getByTestId('show-64bit-checkbox')
-      .locator('input[type="checkbox"]')
-    if (await show64Input.isChecked()) {
-      await mainPage.getByTestId('show-64bit-checkbox').click()
-      await mainPage.waitForTimeout(200)
-    }
-
-    await mainPage.keyboard.press('Escape')
+    await openViewMenu(mainPage)
+    await setViewOption(mainPage, 'view-advanced-mode', true)
+    await setViewOption(mainPage, 'view-64bit', false)
+    await closeViewMenu(mainPage)
 
     await expectColumn(mainPage, 'word_int16', true)
     await expectColumn(mainPage, 'word_uint16', true)
@@ -104,11 +97,9 @@ test.describe.serial('Client toolbar — display options and utilities', () => {
   })
 
   test('enabling 64-bit shows int64, uint64, double columns', async ({ mainPage }) => {
-    await mainPage.getByTestId('menu-btn').click()
-    await mainPage.getByTestId('show-64bit-checkbox').waitFor({ state: 'visible', timeout: 5000 })
-    await mainPage.getByTestId('show-64bit-checkbox').click()
-    await mainPage.waitForTimeout(200)
-    await mainPage.keyboard.press('Escape')
+    await openViewMenu(mainPage)
+    await setViewOption(mainPage, 'view-64bit', true)
+    await closeViewMenu(mainPage)
 
     await expectColumn(mainPage, 'word_int64', true)
     await expectColumn(mainPage, 'word_uint64', true)
@@ -116,13 +107,9 @@ test.describe.serial('Client toolbar — display options and utilities', () => {
   })
 
   test('disabling advanced mode hides all value columns', async ({ mainPage }) => {
-    await mainPage.getByTestId('menu-btn').click()
-    await mainPage
-      .getByTestId('advanced-mode-checkbox')
-      .waitFor({ state: 'visible', timeout: 5000 })
-    await mainPage.getByTestId('advanced-mode-checkbox').click()
-    await mainPage.waitForTimeout(200)
-    await mainPage.keyboard.press('Escape')
+    await openViewMenu(mainPage)
+    await setViewOption(mainPage, 'view-advanced-mode', false)
+    await closeViewMenu(mainPage)
 
     await expectColumn(mainPage, 'word_int16', false)
     await expectColumn(mainPage, 'word_float', false)
@@ -135,114 +122,111 @@ test.describe.serial('Client toolbar — display options and utilities', () => {
 
   // ─── Address base ───────────────────────────────────────────────────
 
+  const pickAddressBase = async (p: Page, base: 0 | 1): Promise<void> => {
+    await openViewMenu(p)
+    const button = p.getByTestId(`view-address-base-${base}-btn`)
+    await button.click()
+    await expect(button).toHaveClass(/Mui-selected/)
+    await closeViewMenu(p)
+  }
+
+  /** The start address the dialog of the first group opens with. */
+  const startAddressInDialog = async (p: Page): Promise<string> => {
+    await p.getByTestId('group-edit-0').click()
+    const address = await p.getByTestId('group-address-input').locator('input').inputValue()
+    await p.getByTestId('group-cancel-btn').click()
+    await expect(p.getByTestId('group-cancel-btn')).toHaveCount(0)
+    return address
+  }
+
   test('address base 0 is selected by default', async ({ mainPage }) => {
-    const base0Btn = mainPage.getByTestId('reg-base-0-btn')
-    await expect(base0Btn).toHaveClass(/Mui-selected/)
+    await openViewMenu(mainPage)
+    await expect(mainPage.getByTestId('view-address-base-0-btn')).toHaveClass(/Mui-selected/)
+    await closeViewMenu(mainPage)
 
     // First row address should show "0"
     await expectCell(mainPage, 0, 'id', '0')
   })
 
-  test('address base 1 shifts grid addresses and input by 1', async ({ mainPage }) => {
-    const addressInput = mainPage.getByTestId('reg-address-input').locator('input')
+  test('address base 1 shifts grid addresses and the dialog by 1', async ({ mainPage }) => {
+    expect(await startAddressInDialog(mainPage)).toBe('0')
 
-    // Capture address input value with base 0
-    const inputBase0 = await addressInput.inputValue()
-
-    await mainPage.getByTestId('reg-base-1-btn').click()
-
-    const base1Btn = mainPage.getByTestId('reg-base-1-btn')
-    await expect(base1Btn).toHaveClass(/Mui-selected/)
-
-    // Grid address should now show "1"
+    await pickAddressBase(mainPage, 1)
     await expectCell(mainPage, 0, 'id', '1')
+    expect(await startAddressInDialog(mainPage)).toBe('1')
 
-    // Address input should also shift by +1
-    const inputBase1 = await addressInput.inputValue()
-    expect(Number(inputBase1)).toBe(Number(inputBase0) + 1)
-
-    // Reset back to base 0
-    await mainPage.getByTestId('reg-base-0-btn').click()
-    await mainPage.waitForTimeout(300)
-
+    await pickAddressBase(mainPage, 0)
     await expectCell(mainPage, 0, 'id', '0')
-
-    const inputReset = await addressInput.inputValue()
-    expect(inputReset).toBe(inputBase0)
+    expect(await startAddressInDialog(mainPage)).toBe('0')
   })
 
-  // ─── Grid clearing behavior ────────────────────────────────────────
+  // ─── What keeps the values and what drops them ─────────────────────
 
   // The grid renders only the rows on screen, so a count of DOM rows varies
   // with scrolling and timing. The first and the last row read say whether
   // the data is still there.
-  test('base change does not clear grid', async ({ mainPage }) => {
+  test('base change does not clear the values', async ({ mainPage }) => {
     const first = await cell(mainPage, 0, 'hex')
     const last = await cell(mainPage, 39, 'hex')
+    expect(first).not.toBe('')
+    expect(last).not.toBe('')
 
-    await mainPage.getByTestId('reg-base-1-btn').click()
+    await pickAddressBase(mainPage, 1)
     await expectCell(mainPage, 0, 'id', '1')
     await expectCell(mainPage, 0, 'hex', first)
     await expectCell(mainPage, 39, 'id', '40')
     await expectCell(mainPage, 39, 'hex', last)
 
-    await mainPage.getByTestId('reg-base-0-btn').click()
+    await pickAddressBase(mainPage, 0)
     await expectCell(mainPage, 0, 'id', '0')
     await expectCell(mainPage, 0, 'hex', first)
     await expectCell(mainPage, 39, 'id', '39')
     await expectCell(mainPage, 39, 'hex', last)
   })
 
-  test('address change clears grid', async ({ mainPage }) => {
-    const addressInput = mainPage.getByTestId('reg-address-input').locator('input')
-    await addressInput.fill('100')
-    await mainPage.waitForTimeout(300)
+  for (const { field, value } of [
+    { field: 'address', value: '1' },
+    { field: 'length', value: '20' }
+  ]) {
+    test(`a new ${field} drops the values of the group until the next read`, async ({
+      mainPage
+    }) => {
+      // Address 1 is in the group before the change and after it.
+      await expectCell(mainPage, 1, 'hex', '01F4')
 
-    // Grid should be empty after address change
-    const rowCount = await mainPage.locator('.MuiDataGrid-row').count()
-    expect(rowCount).toBe(0)
+      await mainPage.getByTestId('group-edit-0').click()
+      await mainPage.getByTestId(`group-${field}-input`).locator('input').fill(value)
+      await mainPage.getByTestId('group-submit-btn').click()
 
-    // Re-read to restore data for subsequent tests
-    await addressInput.fill('0')
-    await readRegisters(mainPage, '0', '40')
-  })
+      await expect(mainPage.getByTestId('group-row-0')).toHaveAttribute('data-outcome', 'unread')
+      await expectCell(mainPage, 1, 'hex', '')
 
-  test('length change clears grid', async ({ mainPage }) => {
-    const lengthInput = mainPage.getByTestId('reg-length-input').locator('input')
-    await lengthInput.fill('20')
-    await mainPage.waitForTimeout(300)
+      // Re-read to restore data for subsequent tests
+      await readRegisters(mainPage, '0', '40')
+      await expectCell(mainPage, 1, 'hex', '01F4')
+    })
+  }
 
-    // Grid should be empty after length change
-    const rowCount = await mainPage.locator('.MuiDataGrid-row').count()
-    expect(rowCount).toBe(0)
+  // ─── Raw values ─────────────────────────────────────────────────────
 
-    // Re-read to restore data for subsequent tests
-    await readRegisters(mainPage, '0', '40')
-  })
+  // 500 in the register, scaled by 0.1 in client-basic.json.
+  test('raw values drop the scaling, and the View button says so', async ({ mainPage }) => {
+    const viewButton = mainPage.getByTestId('view-menu-btn')
+    await expect(viewButton).not.toHaveClass(/MuiButton-colorWarning/)
+    await expectCell(mainPage, 1, 'value', '50')
 
-  // ─── Raw display toggle ─────────────────────────────────────────────
+    await openViewMenu(mainPage)
+    await setViewOption(mainPage, 'view-raw-values', true)
+    await closeViewMenu(mainPage)
+    await expect(viewButton).toHaveClass(/MuiButton-contained/)
+    await expect(viewButton).toHaveClass(/MuiButton-colorWarning/)
+    await expectCell(mainPage, 1, 'value', '500')
 
-  test('raw button toggles raw display mode', async ({ mainPage }) => {
-    const rawBtn = mainPage.getByTestId('raw-btn')
-
-    // Ensure raw mode is off before testing toggle. MUI v9 split composite
-    // class names, so the on-state is `contained` plus `colorWarning` as two
-    // separate classes instead of a single `containedWarning`.
-    const classes = await rawBtn.getAttribute('class')
-    if (classes?.includes('MuiButton-colorWarning')) {
-      await rawBtn.click()
-    }
-
-    await expect(rawBtn).not.toHaveClass(/MuiButton-colorWarning/)
-
-    // Toggle raw mode on
-    await rawBtn.click()
-    await expect(rawBtn).toHaveClass(/MuiButton-contained/)
-    await expect(rawBtn).toHaveClass(/MuiButton-colorWarning/)
-
-    // Toggle raw mode off
-    await rawBtn.click()
-    await expect(rawBtn).not.toHaveClass(/MuiButton-colorWarning/)
+    await openViewMenu(mainPage)
+    await setViewOption(mainPage, 'view-raw-values', false)
+    await closeViewMenu(mainPage)
+    await expect(viewButton).not.toHaveClass(/MuiButton-colorWarning/)
+    await expectCell(mainPage, 1, 'value', '50')
   })
 
   // ─── Transaction log ────────────────────────────────────────────────
@@ -276,20 +260,24 @@ test.describe.serial('Client toolbar — display options and utilities', () => {
     await readRegisters(mainPage, '4', '2')
 
     const logPanel = mainPage.getByTestId('transaction-log-panel')
-    const addressCell = logPanel
+    // The same press reads the holding registers after the coils, so the
+    // newest request is not the one this is about.
+    const coilRead = logPanel
       .locator('.MuiDataGrid-row')
-      .first()
-      .locator('[data-field="address"]')
-    await expect(addressCell).toHaveText('4', { timeout: 5000 })
+      .filter({ has: mainPage.locator('[data-field="code"]').getByText('1', { exact: true }) })
+    await expect(coilRead).toHaveCount(1)
+    await expect(coilRead.locator('[data-field="address"]')).toHaveText('4')
 
     await mainPage.getByTestId('show-log-btn').click()
     await selectRegisterType(mainPage, 'Holding Registers')
   })
 
-  // ─── Register read config toggle ──────────────────────────────────
+  // ─── Group from mapping ───────────────────────────────────────────
 
   for (const regType of ['Holding Registers', 'Input Registers']) {
-    test(`[${regType}] read config: clear config → button disabled`, async ({ mainPage }) => {
+    test(`[${regType}] group from mapping: clear config → nothing to group`, async ({
+      mainPage
+    }) => {
       await selectRegisterType(mainPage, regType)
 
       // The first pass of this loop runs against the mapping the setup
@@ -306,64 +294,53 @@ test.describe.serial('Client toolbar — display options and utilities', () => {
 
       await clearClientConfig(mainPage, asks)
 
-      const btn = mainPage.getByTestId('reg-read-config-btn')
-      await expect(btn).toBeDisabled()
+      await expectNothingToGroup(mainPage)
     })
 
-    test(`[${regType}] read config: set data type → button enabled`, async ({ mainPage }) => {
+    test(`[${regType}] group from mapping: set data type → one group`, async ({ mainPage }) => {
       await readRegisters(mainPage, '0', '10')
+      await setDataType(mainPage, 'INT16')
 
-      const row = mainPage.locator('.MuiDataGrid-row').first()
-      await row.locator('[data-field="dataType"]').dblclick()
-      await mainPage.waitForTimeout(300)
-      await mainPage.getByRole('option', { name: 'INT16', exact: true }).click()
-      await mainPage.keyboard.press('Enter')
-
-      await expect(mainPage.getByTestId('reg-read-config-btn')).toBeEnabled()
+      await groupFromMapping(mainPage)
+      await expect(groupRows(mainPage)).toHaveCount(1)
+      await expect(mainPage.getByTestId('group-row-0')).toContainText('0 · 1 register')
     })
 
-    test(`[${regType}] read config: toggle on and off`, async ({ mainPage }) => {
-      await enableReadConfiguration(mainPage)
-      await disableReadConfiguration(mainPage)
-    })
+    test(`[${regType}] group from mapping: remove data type → nothing to group`, async ({
+      mainPage
+    }) => {
+      await setDataType(mainPage, 'NONE')
 
-    test(`[${regType}] read config: remove data type → button disabled`, async ({ mainPage }) => {
-      await enableReadConfiguration(mainPage)
-      const btn = mainPage.getByTestId('reg-read-config-btn')
-
-      const row = mainPage.locator('.MuiDataGrid-row').first()
-      await row.locator('[data-field="dataType"]').dblclick()
-      await mainPage.waitForTimeout(300)
-      await mainPage.getByRole('option', { name: 'NONE' }).click()
-      await mainPage.keyboard.press('Enter')
-
-      await expect(btn).toBeDisabled()
+      await expectNothingToGroup(mainPage)
     })
   }
 
   // ─── Coils & Discrete Inputs — toolbar differences ─────────────────
 
   for (const regType of ['Coils', 'Discrete Inputs']) {
-    test(`[${regType}] no raw button visible`, async ({ mainPage }) => {
+    test(`[${regType}] no byte order, decoded columns or raw values in the View menu`, async ({
+      mainPage
+    }) => {
       await selectRegisterType(mainPage, regType)
+      await openViewMenu(mainPage)
 
-      await expect(mainPage.getByTestId('raw-btn')).not.toBeVisible()
+      for (const testId of [
+        'view-default-byte-order-select',
+        'view-advanced-mode',
+        'view-64bit',
+        'view-raw-values'
+      ]) {
+        await expect(mainPage.getByTestId(testId)).toHaveCount(0)
+      }
+      await closeViewMenu(mainPage)
     })
 
-    test(`[${regType}] no endian toggle visible`, async ({ mainPage }) => {
-      await selectRegisterType(mainPage, regType)
-
-      await expect(mainPage.getByTestId('endian-be-btn')).not.toBeVisible()
-      await expect(mainPage.getByTestId('endian-le-btn')).not.toBeVisible()
-    })
-
-    test(`[${regType}] no advanced mode or 64-bit options in menu`, async ({ mainPage }) => {
-      await mainPage.getByTestId('menu-btn').click()
-
-      await expect(mainPage.getByTestId('advanced-mode-checkbox')).not.toBeVisible()
-      await expect(mainPage.getByTestId('show-64bit-checkbox')).not.toBeVisible()
-
-      await mainPage.keyboard.press('Escape')
+    test(`[${regType}] no byte order in the group dialog`, async ({ mainPage }) => {
+      await mainPage.getByTestId('group-add-btn').click()
+      await expect(mainPage.getByTestId('group-length-input')).toBeVisible()
+      await expect(mainPage.getByTestId('group-byte-order-select')).toHaveCount(0)
+      await mainPage.getByTestId('group-cancel-btn').click()
+      await expect(mainPage.getByTestId('group-cancel-btn')).toHaveCount(0)
     })
 
     test(`[${regType}] scan button says "Scan TRUE Bits"`, async ({ mainPage }) => {
@@ -383,67 +360,45 @@ test.describe.serial('Client toolbar — display options and utilities', () => {
     })
   }
 
-  test('[Coils] write action column is visible', async ({ mainPage }) => {
+  test('[Coils] control column is visible', async ({ mainPage }) => {
     await selectRegisterType(mainPage, 'Coils')
     await readRegisters(mainPage, '0', '8')
 
-    await expectColumn(mainPage, 'actions', true)
+    await expectColumn(mainPage, 'control', true)
   })
 
-  test('[Discrete Inputs] no write action column (read-only)', async ({ mainPage }) => {
+  test('[Discrete Inputs] no control or write column (read-only)', async ({ mainPage }) => {
     await selectRegisterType(mainPage, 'Discrete Inputs')
     await readRegisters(mainPage, '0', '8')
 
+    await expectColumn(mainPage, 'control', false)
     await expectColumn(mainPage, 'actions', false)
   })
 
   // Verify 16-bit register features are back after switching
-  test('[Holding Registers] endian toggle and advanced mode return', async ({ mainPage }) => {
+  test('[Holding Registers] byte order and advanced mode return', async ({ mainPage }) => {
     await selectRegisterType(mainPage, 'Holding Registers')
 
-    await expect(mainPage.getByTestId('endian-be-btn')).toBeVisible()
+    await openViewMenu(mainPage)
+    await expect(mainPage.getByTestId('view-default-byte-order-select')).toBeVisible()
+    await expect(mainPage.getByTestId('view-advanced-mode')).toBeVisible()
+    await closeViewMenu(mainPage)
 
     await mainPage.getByTestId('menu-btn').click()
-    await expect(mainPage.getByTestId('advanced-mode-checkbox')).toBeVisible()
     await expect(mainPage.getByTestId('scan-registers-btn')).toContainText('Scan Registers')
     await mainPage.keyboard.press('Escape')
   })
 
-  // ─── Load dummy data ────────────────────────────────────────────────
+  // ─── Disconnect ─────────────────────────────────────────────────────
 
-  test('load dummy data button is disabled when connected', async ({ mainPage }) => {
-    await mainPage.getByTestId('menu-btn').click()
-    await expect(mainPage.getByTestId('load-dummy-data-btn')).toBeDisabled()
-    await mainPage.keyboard.press('Escape')
-  })
+  test('disconnect leaves the rows and takes their values', async ({ mainPage }) => {
+    await readRegisters(mainPage, '0', '10')
+    await expectCell(mainPage, 1, 'hex', '01F4')
 
-  test('disconnect clears grid and enables dummy data', async ({ mainPage }) => {
     await disconnectClient(mainPage)
-    await expect(mainPage.getByTestId('connect-btn')).toContainText('Connect')
 
-    // Grid should be empty after disconnect
-    const rowCount = await mainPage.locator('.MuiDataGrid-row').count()
-    expect(rowCount).toBe(0)
-  })
-
-  test('load dummy data button is enabled when disconnected', async ({ mainPage }) => {
-    await mainPage.getByTestId('menu-btn').click()
-    await expect(mainPage.getByTestId('load-dummy-data-btn')).toBeEnabled()
-    await mainPage.keyboard.press('Escape')
-  })
-
-  test('load dummy data populates register grid', async ({ mainPage }) => {
-    // Wait for disconnected state before opening menu
-    await expect(mainPage.getByTestId('connect-btn')).toContainText('Connect')
-
-    await mainPage.getByTestId('menu-btn').click()
-    await expect(mainPage.getByTestId('load-dummy-data-btn')).toBeEnabled()
-    await mainPage.getByTestId('load-dummy-data-btn').click()
-    await mainPage.waitForTimeout(500)
-
-    // Verify grid has data
-    const rowCount = await mainPage.locator('.MuiDataGrid-row').count()
-    expect(rowCount).toBeGreaterThan(0)
+    await expectCell(mainPage, 1, 'id', '1')
+    await expectCell(mainPage, 1, 'hex', '')
   })
 
   // ─── Column filters ─────────────────────────────────────────────────
@@ -453,7 +408,7 @@ test.describe.serial('Client toolbar — display options and utilities', () => {
   })
 
   test('filtering on hex reveals the clear filters button', async ({ mainPage }) => {
-    const rowsBefore = await mainPage.locator('.MuiDataGrid-row').count()
+    const rowsBefore = await mainPage.locator(POINT_ROWS).count()
     expect(rowsBefore).toBeGreaterThan(1)
 
     await openColumnMenu(mainPage, 'hex')
@@ -468,67 +423,57 @@ test.describe.serial('Client toolbar — display options and utilities', () => {
     // An empty filter form is not a filter yet.
     await expect(mainPage.getByTestId('clear-filters-btn')).not.toBeVisible()
 
-    // Dummy data reads 0000 across the board, so this matches nothing and the
-    // grid empties -- proof the filter reached the rows, not only the toolbar.
+    // Nothing was read since the disconnect, so this matches no row and only
+    // the header of the group stays: the filter reached the rows, not only the
+    // toolbar.
     await valueInput.fill('ffff')
     await expect(mainPage.getByTestId('clear-filters-btn')).toBeVisible()
 
     await mainPage.keyboard.press('Escape')
-    await expect(mainPage.locator('.MuiDataGrid-row')).toHaveCount(0)
+    await expect(mainPage.locator(POINT_ROWS)).toHaveCount(0)
+    await expect(mainPage.getByTestId('group-header-0')).toBeVisible()
   })
 
   test('clearing filters restores every row', async ({ mainPage }) => {
     await mainPage.getByTestId('clear-filters-btn').click()
 
     await expect(mainPage.getByTestId('clear-filters-btn')).not.toBeVisible()
-    expect(await mainPage.locator('.MuiDataGrid-row').count()).toBeGreaterThan(1)
+    expect(await mainPage.locator(POINT_ROWS).count()).toBeGreaterThan(1)
   })
 
+  // Neither column has a menu, which is where a filter is made.
   test('address and binary columns offer no filter', async ({ mainPage }) => {
-    await openColumnMenu(mainPage, 'id')
-    await expect(
-      mainPage.locator('.MuiDataGrid-menuList').getByRole('menuitem', { name: 'Filter' })
-    ).toHaveCount(0)
-    await mainPage.keyboard.press('Escape')
-
-    // BIN has no column menu at all.
-    const binHeader = mainPage.locator('.MuiDataGrid-columnHeader[data-field="bin"]')
-    await binHeader.hover()
-    await expect(binHeader.locator('.MuiDataGrid-menuIconButton')).toHaveCount(0)
+    for (const field of ['id', 'bin']) {
+      const header = mainPage.locator(
+        `.register-grid .MuiDataGrid-columnHeader[data-field="${field}"]`
+      )
+      await header.hover()
+      await expect(header.locator('.MuiDataGrid-menuIconButton')).toHaveCount(0)
+    }
   })
 
-  test('read configuration takes filtering away entirely', async ({ mainPage }) => {
-    // Read configuration hides rows without a data type, so give one row a type
-    // and keep the count as the yardstick.
-    const firstRow = mainPage.locator('.MuiDataGrid-row').first()
-    await firstRow.locator('[data-field="dataType"]').dblclick()
-    await mainPage.waitForTimeout(300)
-    await mainPage.getByRole('option', { name: 'INT16', exact: true }).click()
-    await mainPage.keyboard.press('Enter')
-
-    const rowsBefore = await mainPage.locator('.MuiDataGrid-row').count()
-    await enableReadConfiguration(mainPage)
-
-    const configuredRows = await mainPage.locator('.MuiDataGrid-row').count()
-    expect(configuredRows).toBeGreaterThan(0)
-    expect(configuredRows).toBeLessThan(rowsBefore)
-
-    // No column offers a filter, the data type column least of all: its filter
-    // is what hides the rows above, and editing it from the menu would bring
-    // them back.
-    for (const field of ['hex', 'dataType']) {
-      await openColumnMenu(mainPage, field)
-      await expect(
-        mainPage.locator('.MuiDataGrid-menuList').getByRole('menuitem', { name: 'Filter' })
-      ).toHaveCount(0)
-      await mainPage.keyboard.press('Escape')
-    }
-
-    // And with no filter of the user's to clear, no button either.
+  test('mapped points only stays when a filter on top of it is cleared', async ({ mainPage }) => {
+    await setOnlyReadGroup(mainPage, 0, 10)
+    await setDataType(mainPage, 'INT16')
+    await setMappedPointsOnly(mainPage, true)
+    await expect(mainPage.locator(POINT_ROWS)).toHaveCount(1)
+    // It is no filter of the user's to clear.
     await expect(mainPage.getByTestId('clear-filters-btn')).not.toBeVisible()
-    await expect(mainPage.locator('.MuiDataGrid-row')).toHaveCount(configuredRows)
 
-    await disableReadConfiguration(mainPage)
+    await openColumnMenu(mainPage, 'hex')
+    await mainPage
+      .locator('.MuiDataGrid-menuList')
+      .getByRole('menuitem', { name: 'Filter' })
+      .click()
+    await mainPage.locator('.MuiDataGrid-filterFormValueInput input').fill('ffff')
+    await expect(mainPage.getByTestId('clear-filters-btn')).toBeVisible()
+    await mainPage.keyboard.press('Escape')
+    await expect(mainPage.locator(POINT_ROWS)).toHaveCount(0)
+
+    await mainPage.getByTestId('clear-filters-btn').click()
+    await expect(mainPage.locator(POINT_ROWS)).toHaveCount(1)
+    await setMappedPointsOnly(mainPage, false)
+    await expect(mainPage.locator(POINT_ROWS)).toHaveCount(10)
   })
 
   // ─── Time settings ──────────────────────────────────────────────────

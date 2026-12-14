@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import {
   getBit,
   reorderBytes,
@@ -10,6 +10,7 @@ import {
 } from '../encoding'
 import { convertRegisterData, parseIEC870DateTime } from '../conversion'
 import { byteOrderFlags, type ByteOrderFlags } from '../types/byteOrder'
+import type { EncodableDataType } from '../types/datatype'
 
 // ---------------------------------------------------------------------------
 // getBit
@@ -354,6 +355,114 @@ describe('createRegisters', () => {
       const swapped = Buffer.from(reorderBytes(toBuffer(regs), CDAB))
       expect(swapped.readUInt32BE(0)).toBe(value)
     })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// What createRegisters takes and what it refuses
+// ---------------------------------------------------------------------------
+describe('the bounds createRegisters holds each type to', () => {
+  // The neighbours of 2 ** 63 and 2 ** 64 that a JS number can be.
+  it.each<[EncodableDataType, number, number[]]>([
+    ['int16', -32768, [0x8000]],
+    ['int16', 32767, [0x7fff]],
+    ['uint16', 0, [0]],
+    ['uint16', 65535, [0xffff]],
+    ['bitmap', 0, [0]],
+    ['bitmap', 65535, [0xffff]],
+    ['int32', -2147483648, [0x8000, 0]],
+    ['int32', 2147483647, [0x7fff, 0xffff]],
+    ['uint32', 0, [0, 0]],
+    ['uint32', 4294967295, [0xffff, 0xffff]],
+    ['int64', -(2 ** 63), [0x8000, 0, 0, 0]],
+    ['int64', 2 ** 63 - 1024, [0x7fff, 0xffff, 0xffff, 0xfc00]],
+    ['uint64', 0, [0, 0, 0, 0]],
+    ['uint64', 2 ** 64 - 2048, [0xffff, 0xffff, 0xffff, 0xf800]],
+    ['float', 3.4028234663852886e38, [0x7f7f, 0xffff]],
+    ['double', Number.MAX_VALUE, [0x7fef, 0xffff, 0xffff, 0xffff]],
+    ['unix', 0, [0, 0]],
+    ['unix', 4294967295, [0xffff, 0xffff]],
+    ['datetime', Date.UTC(2000, 0, 1), [0, 0x0101, 0, 0]],
+    ['datetime', Date.UTC(2127, 11, 31, 23, 59, 59, 999), [0x7f, 0x0c1f, 0x173b, 0xea5f]]
+  ])('takes a %s of %d', (dataType, value, registers) => {
+    expect(createRegisters(dataType, value, ABCD)).toEqual(registers)
+  })
+
+  // `DataView` wraps each of these into another value instead.
+  it.each<[EncodableDataType, number]>([
+    ['int16', -32769],
+    ['int16', 32768],
+    ['uint16', -1],
+    ['uint16', 65536],
+    ['bitmap', -1],
+    ['bitmap', 65536],
+    ['int32', -2147483649],
+    ['int32', 2147483648],
+    ['uint32', -1],
+    ['uint32', 4294967296],
+    ['int64', -(2 ** 63) - 2048],
+    ['int64', 2 ** 63],
+    ['uint64', -1],
+    ['uint64', 2 ** 64],
+    // Past the last value by less than one, which a cut would bring back in.
+    ['uint16', 65535.5],
+    ['uint16', -0.5],
+    ['int16', -32768.5],
+    ['uint32', Infinity]
+  ])('refuses a %s of %d', (dataType, value) => {
+    expect(() => createRegisters(dataType, value, ABCD)).toThrow(/out of range/)
+  })
+
+  it.each<[EncodableDataType, number]>([
+    ['int64', 1.5],
+    ['uint64', 1.5],
+    ['int64', NaN],
+    ['uint64', Infinity]
+  ])('refuses a %s of %d, which is not a whole number', (dataType, value) => {
+    expect(() => createRegisters(dataType, value, ABCD)).toThrow(RangeError)
+  })
+
+  it.each<[EncodableDataType, number, number[]]>([
+    ['int16', -1.5, [0xffff]],
+    ['uint16', 1.5, [1]],
+    ['int32', -1.5, [0xffff, 0xffff]],
+    ['uint32', 4294967294.5, [0xffff, 0xfffe]],
+    ['uint16', NaN, [0]],
+    ['float', 1e300, [0x7f80, 0]],
+    ['unix', -1, [0xffff, 0xffff]],
+    ['unix', 4294967296, [0, 0]],
+    ['datetime', 0, [0, 0x0101, 0, 0]],
+    ['datetime', Infinity, [0x7f, 0x0c1f, 0x173b, 0xea5f]]
+  ])('makes the nearest thing it can of a %s of %d', (dataType, value, registers) => {
+    expect(createRegisters(dataType, value, ABCD)).toEqual(registers)
+  })
+})
+
+// Vitest runs in Node, which has `Buffer`. The renderer has not, and the write
+// dialog shows what this encoder answers.
+describe('createRegisters in the renderer', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each<[EncodableDataType, number, number[]]>([
+    ['int16', -2, [0xfffe]],
+    ['uint16', 0x1234, [0x1234]],
+    ['bitmap', 0x8001, [0x8001]],
+    ['int32', -250, [0xff06, 0xffff]],
+    ['uint32', 0x12345678, [0x5678, 0x1234]],
+    ['float', 1, [0, 0x3f80]],
+    ['int64', -2, [0xfffe, 0xffff, 0xffff, 0xffff]],
+    ['uint64', 0x0001_0002_0003, [3, 2, 1, 0]],
+    ['double', 1, [0, 0, 0, 0x3ff0]],
+    ['unix', 0x12345678, [0x5678, 0x1234]],
+    ['datetime', Date.UTC(2024, 5, 1, 12, 34, 56, 789), [0xddd5, 0x0c22, 0x0601, 0x0018]]
+  ])('encodes a %s of %d without a Buffer', (dataType, value, registers) => {
+    vi.stubGlobal('Buffer', undefined)
+    const encoded = createRegisters(dataType, value, CDAB)
+    vi.unstubAllGlobals()
+
+    expect(encoded).toEqual(registers)
   })
 })
 

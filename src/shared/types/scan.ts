@@ -12,6 +12,12 @@ export const ScanRegistersParametersSchema = z.object({
 })
 export type ScanRegistersParameters = z.infer<typeof ScanRegistersParametersSchema>
 
+/** What a register scan is about to walk, its last address included. */
+export interface ScanStart {
+  type: RegisterType
+  range: [number, number]
+}
+
 //
 //
 // Scan Unit ID parameters

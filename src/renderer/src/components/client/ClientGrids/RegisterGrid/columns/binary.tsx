@@ -1,13 +1,13 @@
 import { GridColDef } from '@mui/x-data-grid/models'
 import Box from '@mui/material/Box'
-import { RegisterData } from '@shared'
 import { meme } from '@renderer/components/shared/inputs/meme'
+import { GridPointRow } from '../gridRows'
 
 interface WordLedDisplayProps {
-  value: number | undefined
+  value: number
 }
 
-const WordLedDisplay = meme(({ value = 0 }: WordLedDisplayProps): JSX.Element => {
+const WordLedDisplay = meme(({ value }: WordLedDisplayProps): JSX.Element => {
   const bits = value
     .toString(2)
     .padStart(16, '0')
@@ -53,11 +53,14 @@ const WordLedDisplay = meme(({ value = 0 }: WordLedDisplayProps): JSX.Element =>
   )
 })
 
-export const binaryColumn: GridColDef<RegisterData, string> = {
+export const binaryColumn: GridColDef<GridPointRow> = {
   field: 'bin',
   // A filter over a bit string answers nothing anyone asks.
   disableColumnMenu: true,
   headerName: 'BIN',
   width: 80,
-  renderCell: ({ row }) => <WordLedDisplay value={row.words?.['uint16']} />
+  renderCell: ({ row }) => {
+    const word = row.data?.words?.uint16
+    return word === undefined ? null : <WordLedDisplay value={word} />
+  }
 }

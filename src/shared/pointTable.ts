@@ -32,6 +32,7 @@ import {
   toRampDecimals
 } from './encoding'
 import { emptyRegisterMapping } from './default'
+import { unscaleValue } from './engineeringValue'
 import { nextRampTick, rampTickValue } from './ramp'
 
 //
@@ -291,7 +292,7 @@ const isWhole = (value: number): boolean =>
   Math.abs(value - Math.round(value)) <= 1e-9 * Math.max(1, Math.abs(value))
 
 /**
- * Whether a ramp's raw `value` is whole to within what one `unscale` rounds
+ * Whether a ramp's raw `value` is whole to within what one `unscaleValue` rounds
  * off: 0.3 / 0.1 is 2.9999999999999996. `isWhole` takes 1e-9 of the value,
  * which at 1e9 took 1000000000.25 for whole and wrote 1000000000.
  */
@@ -301,20 +302,6 @@ const isRampWhole = (value: number): boolean =>
 /** Whether a scaling says anything: a factor other than 1, or an interpolation. */
 const scales = ({ scalingFactor, interpolate }: PointScaling): boolean =>
   (scalingFactor !== undefined && scalingFactor !== 1) || interpolate !== undefined
-
-/**
- * `value` through the inverse of `scaleValue`, before any data type is asked
- * whether it holds the answer: the interpolation undone, then the factor.
- * `engineeringToRaw` refuses the scalings this cannot undo before calling it.
- */
-const unscale = (value: number, { scalingFactor = 1, interpolate }: PointScaling): number => {
-  const scaled = interpolate
-    ? interpolate.x1 +
-      ((value - interpolate.y1) * (interpolate.x2 - interpolate.x1)) /
-        (interpolate.y2 - interpolate.y1)
-    : value
-  return scaled / scalingFactor
-}
 
 /** `raw` through `scaling` as `scaleValue` applies it, before any rounding for display. */
 const rescale = (raw: number, { scalingFactor = 1, interpolate }: PointScaling): number => {
@@ -351,7 +338,7 @@ const rescaleError = (engineering: number, { interpolate }: PointScaling): numbe
 
 /**
  * The raw distance an engineering `distance` covers under `scaling`, with its
- * sign: `unscale` is affine, so this is `distance` times its slope.
+ * sign: `unscaleValue` is affine, so this is `distance` times its slope.
  */
 const unscaleDistance = (
   distance: number,
@@ -407,7 +394,7 @@ export const engineeringToRaw = (
   if (scaling.scalingFactor === 0) {
     return { ok: false, reason: 'A scaling factor of 0 maps every raw value to 0' }
   }
-  let raw = unscale(value, scaling)
+  let raw = unscaleValue(value, scaling)
 
   if (WHOLE_NUMBER_TYPES.includes(dataType)) {
     if (!isWhole(raw)) {
@@ -416,7 +403,7 @@ export const engineeringToRaw = (
         reason: `Engineering value ${value} is raw ${raw}, and a ${dataType} holds whole numbers`
       }
     }
-    // `+ 0` turns a -0 into 0, which `writeUInt16BE` takes and JSON prints the same.
+    // `+ 0` turns a -0 into 0, which `createRegisters` encodes and JSON prints the same.
     raw = Math.round(raw) + 0
   }
 
@@ -647,7 +634,7 @@ const rampGenerator = (
       ['Generator min', min],
       ['Generator max', max]
     ] as const) {
-      const raw = unscale(value, scaling)
+      const raw = unscaleValue(value, scaling)
       if (!isRampWhole(raw)) {
         return reject(
           `${label}: Engineering value ${value} is raw ${raw}, and a ${dataType} holds whole numbers`

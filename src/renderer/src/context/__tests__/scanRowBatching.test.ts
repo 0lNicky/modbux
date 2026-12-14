@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 //
 // A scan sends one message per chunk and the grid draws the whole list again on
-// each one, so the rows are collected and written on a timer. What that timer
-// is holding has to go when the grid is replaced or a scan starts again.
+// each one, so the rows are collected and written on a timer.
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { defaultClientState, getDummyRegisterData } from '@shared'
 import { fireEvent, stubRenderer } from './stubRenderer'
@@ -22,25 +21,21 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** The store, with the client told whether a scan is running. */
-const loaded = async (
-  scanningRegisters: boolean
-): Promise<{
-  addresses: () => number[]
-  dropPendingScanRows: () => void
-}> => {
-  const { useDataZustand, dropPendingScanRows } = await import('../data.zustand')
-  useDataZustand.setState({ clientState: { ...defaultClientState, scanningRegisters } })
+/** A scan of holding registers that has found nothing yet. */
+const loaded = async (): Promise<{ addresses: () => number[] | undefined }> => {
+  const { useDataZustand } = await import('../data.zustand')
+  fireEvent('scan_started', { type: 'holding_registers', range: [0, 99] })
+  fireEvent('client_state', { ...defaultClientState, scanningRegisters: true })
 
   return {
-    addresses: () => useDataZustand.getState().registerData.map((row) => row.id),
-    dropPendingScanRows
+    addresses: () =>
+      useDataZustand.getState().scanGroups.holding_registers?.rows.map((row) => row.id)
   }
 }
 
 describe('rows a scan finds', () => {
   it('reach the grid in one write per flush', async () => {
-    const { addresses } = await loaded(true)
+    const { addresses } = await loaded()
 
     fireEvent('register_data', rows([0, 1]))
     fireEvent('register_data', rows([2]))
@@ -50,23 +45,13 @@ describe('rows a scan finds', () => {
 
     expect(addresses()).toEqual([0, 1, 2])
   })
-
-  it('are dropped when the scan is asked to forget them', async () => {
-    const { addresses, dropPendingScanRows } = await loaded(true)
-    fireEvent('register_data', rows([0, 1]))
-
-    dropPendingScanRows()
-    vi.advanceTimersByTime(SCAN_FLUSH_MS)
-
-    expect(addresses()).toEqual([])
-  })
 })
 
 // Main sends the rows of the chunk in flight before the state that says the
 // scan ended, and the button reads that state.
 describe('rows a scan found when it ends', () => {
   it('reach the grid with the state that ends it', async () => {
-    const { addresses } = await loaded(true)
+    const { addresses } = await loaded()
     fireEvent('register_data', rows([0, 1]))
 
     fireEvent('client_state', { ...defaultClientState, scanningRegisters: false })
@@ -77,7 +62,7 @@ describe('rows a scan found when it ends', () => {
   })
 
   it('wait for the flush while a state says the scan still runs', async () => {
-    const { addresses } = await loaded(true)
+    const { addresses } = await loaded()
     fireEvent('register_data', rows([0, 1]))
 
     fireEvent('client_state', { ...defaultClientState, scanningRegisters: true })
@@ -85,31 +70,5 @@ describe('rows a scan found when it ends', () => {
     expect(addresses()).toEqual([])
     vi.advanceTimersByTime(SCAN_FLUSH_MS)
     expect(addresses()).toEqual([0, 1])
-  })
-})
-
-// A poll replaces the grid, so anything a scan left waiting answers a question
-// nobody is asking any more.
-describe('rows a poll reads', () => {
-  it('replace the grid at once', async () => {
-    const { addresses } = await loaded(false)
-
-    fireEvent('register_data', rows([7]))
-
-    expect(addresses()).toEqual([7])
-  })
-
-  it('take what the scan had waiting with them', async () => {
-    const { addresses } = await loaded(true)
-    fireEvent('register_data', rows([0, 1]))
-
-    const { useDataZustand } = await import('../data.zustand')
-    useDataZustand.setState({
-      clientState: { ...defaultClientState, scanningRegisters: false }
-    })
-    fireEvent('register_data', rows([7]))
-    vi.advanceTimersByTime(SCAN_FLUSH_MS)
-
-    expect(addresses()).toEqual([7])
   })
 })

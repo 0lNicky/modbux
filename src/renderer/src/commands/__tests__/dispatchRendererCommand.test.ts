@@ -3,6 +3,7 @@ import {
   ClientConfigSnapshot,
   defaultConnectionConfig,
   defaultRegisterConfig,
+  emptyReadGroups,
   emptyRegisterMapping
 } from '@shared'
 import {
@@ -16,7 +17,7 @@ const config: ClientConfigSnapshot = {
   connectionConfig: defaultConnectionConfig,
   registerConfig: defaultRegisterConfig,
   registerMapping: emptyRegisterMapping(),
-  readConfiguration: false
+  readGroups: emptyReadGroups()
 }
 
 const serverValues = { uuid: 'a', port: '502', byteOrder: 'ABCD' as const, units: {} }
@@ -42,8 +43,12 @@ const handlersAnswering = (): RendererCommandHandlers => ({
   client_apply_point_table: vi.fn(async () => ({
     outcome: 'done' as const,
     registerConfig: defaultRegisterConfig,
+    readGroups: emptyReadGroups(),
     unitId: 0
   })),
+  client_add_read_group: vi.fn(async () => ({ outcome: 'done' as const })),
+  client_update_read_group: vi.fn(async () => ({ outcome: 'done' as const })),
+  client_remove_read_group: vi.fn(async () => ({ outcome: 'done' as const })),
   server_apply_point_table: vi.fn(async () => serverValues),
   server_get_values: vi.fn(async () => serverValues),
   server_set_values: vi.fn(async () => ({ results: [] }))

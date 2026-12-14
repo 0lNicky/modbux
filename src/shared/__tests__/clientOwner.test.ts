@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clientOwner, readLoopOwner } from '../clientOwner'
+import { clientOwner } from '../clientOwner'
 import { defaultClientState } from '../default'
 import type { ClientState } from '../types'
 import { ClientStateSchema } from '../types'
@@ -64,25 +64,5 @@ describe('who owns the client', () => {
     ] as const)('still names %s', (flag, name) => {
       expect(clientOwner({ ...idle, [flag]: true }, { exceptPolling: true })).toBe(name)
     })
-  })
-})
-
-/**
- * The narrower question a write asks before its read back.
- *
- * A loop decides for itself when it is done, so a write that finds one reading
- * lets that read stand rather than adding its own.
- */
-describe('which read loop owns the client', () => {
-  it.each([
-    ['polling', 'a poll'],
-    ['scanningUnitIds', 'a unit id scan'],
-    ['scanningRegisters', 'a register scan']
-  ] as const)('names %s', (flag, name) => {
-    expect(readLoopOwner({ ...idle, [flag]: true })).toBe(name)
-  })
-
-  it.each(['reading', 'writing'] as const)('answers nothing for %s', (flag) => {
-    expect(readLoopOwner({ ...idle, [flag]: true })).toBeUndefined()
   })
 })

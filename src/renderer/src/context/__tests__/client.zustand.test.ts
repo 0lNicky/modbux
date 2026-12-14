@@ -55,7 +55,7 @@ const stubApi = (): void => {
   window.api = {
     updateConnectionConfig: vi.fn(),
     updateRegisterConfig: vi.fn(),
-    setReadConfiguration: vi.fn(),
+    setReadGroups: vi.fn(),
     getClientState: vi.fn(() => new Promise<ClientState>(() => {}))
   } as never
 }
@@ -71,17 +71,16 @@ beforeEach(() => {
  * `data.zustand` asks at import time rather than through `init`.
  */
 describe('init hands main the config this window loaded', () => {
-  it('is ready and has pushed both configs', () => {
+  it('is ready and has pushed both configs and the read groups', () => {
     const connectionConfig = useClientZustand.getState().connectionConfig
     const registerConfig = useClientZustand.getState().registerConfig
 
     useClientZustand.getState().init()
 
     expect(useClientZustand.getState().ready).toBe(true)
-    expect(useClientZustand.getState().readConfiguration).toBe(false)
     expect(window.api.updateConnectionConfig).toHaveBeenCalledWith(connectionConfig)
     expect(window.api.updateRegisterConfig).toHaveBeenCalledWith(registerConfig)
-    expect(window.api.setReadConfiguration).toHaveBeenCalledWith(false)
+    expect(window.api.setReadGroups).toHaveBeenCalledWith(useClientZustand.getState().readGroups)
   })
 })
 
@@ -107,13 +106,9 @@ describe('replacing the register mapping', () => {
     return setRegisterMapping
   }
 
-  // `ready` is what `setReadConfiguration` returns on, and the action turns read
-  // configuration off before it asks. False here would leave that half of it out
-  // of both tests.
   beforeEach(() => {
     useClientZustand.setState({
       ready: true,
-      readConfiguration: true,
       registerMapping: mapping('the one it had')
     } as never)
   })
@@ -126,7 +121,6 @@ describe('replacing the register mapping', () => {
     expect(useClientZustand.getState().registerMapping.holding_registers[0]?.comment).toBe(
       'the new one'
     )
-    expect(useClientZustand.getState().readConfiguration).toBe(false)
   })
 
   // Main keeps the mapping it had when it refuses one, so writing here would
@@ -140,8 +134,5 @@ describe('replacing the register mapping', () => {
     expect(useClientZustand.getState().registerMapping.holding_registers[0]?.comment).toBe(
       'the one it had'
     )
-    // What the refusal costs: main and the store both hold the mapping from
-    // before, and read configuration is off.
-    expect(useClientZustand.getState().readConfiguration).toBe(false)
   })
 })

@@ -126,7 +126,12 @@ test.describe.serial('MCP settings', () => {
     expect(config).toMatchObject({
       connectState: expected.connectState,
       connectionConfig: { protocol: 'ModbusTcp', tcp: { options: { port: 502 } } },
-      readConfiguration: false
+      readGroups: {
+        coils: [],
+        discrete_inputs: [],
+        input_registers: [],
+        holding_registers: []
+      }
     })
     await client.close()
   })

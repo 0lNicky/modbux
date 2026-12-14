@@ -11,7 +11,10 @@ import {
   acceptedPoints,
   clientMappingOf,
   defaultClientState,
+  emptyReadGroups,
+  emptyRegisterMapping,
   MAIN_SERVER_UUID,
+  MAX_READ_GROUPS_PER_TYPE,
   readWindowOf,
   serverUnitsOf,
   validatePointTable
@@ -127,19 +130,23 @@ describe('client_set_connection', () => {
     expect(client().connectionConfig.unitId).toBe(9)
   })
 
-  it('keeps the mapping and read configuration', async () => {
+  it('keeps the mapping and the read groups', async () => {
     const commands = await wireUp()
     const { client } = await stores()
     await client().replaceRegisterMapping({
       ...client().registerMapping,
       holding_registers: { 3: { dataType: 'int16' } }
     })
-    client().setReadConfiguration(true)
+    const readGroups = {
+      ...emptyReadGroups(),
+      coils: [{ id: 'a', name: 'a', address: 0, length: 8 }]
+    }
+    await client().setReadGroups(readGroups)
 
     await commands.send('client_set_connection', { tcp: { options: { port: 1503 } } })
 
     expect(client().registerMapping.holding_registers[3]).toEqual({ dataType: 'int16' })
-    expect(client().readConfiguration).toBe(true)
+    expect(client().readGroups).toEqual(readGroups)
   })
 })
 
@@ -156,14 +163,21 @@ describe('client_apply_point_table', () => {
   const covered = readWindowOf(points)
   if (!covered) throw new Error('the table covers nothing')
 
-  it('replaces the mapping and sets the window, byte order and unit id, as one undo step', async () => {
+  it('replaces the mapping and the groups and sets the type, byte order and unit id, as one undo step', async () => {
     const commands = await wireUp()
     const { client, undoClient } = await stores()
     await client().replaceRegisterMapping({
       ...client().registerMapping,
       input_registers: { 7: { dataType: 'uint16', comment: 'old' } }
     })
+    const other = { id: 'b', name: 'b', address: 7, length: 1, byteOrder: 'ABCD' as const }
+    await client().setReadGroups({
+      ...emptyReadGroups(),
+      input_registers: [other],
+      holding_registers: [{ ...other, id: 'a', address: 500 }]
+    })
     const before = {
+      readGroups: client().readGroups,
       mapping: client().registerMapping,
       registerConfig: client().registerConfig,
       unitId: client().connectionConfig.unitId,
@@ -172,7 +186,7 @@ describe('client_apply_point_table', () => {
 
     const result = await commands.send('client_apply_point_table', {
       registerMapping: clientMappingOf(points),
-      window: covered.window,
+      registerType: covered.window.type,
       byteOrder: table.byteOrder,
       unitId: table.unitId
     })
@@ -189,19 +203,64 @@ describe('client_apply_point_table', () => {
     })
     expect(client().registerConfig).toMatchObject({
       type: 'holding_registers',
-      address: 10,
-      length: 4,
       littleEndian: true,
       byteSwap: false
     })
+    const id = expect.any(String)
+    expect(client().readGroups).toEqual({
+      coils: [{ id, name: 'Coils 1', address: 1, length: 1 }],
+      discrete_inputs: [],
+      input_registers: [other],
+      holding_registers: [
+        { id, name: 'Holding Registers 10–13', address: 10, length: 4, byteOrder: 'CDAB' }
+      ]
+    })
     expect(client().connectionConfig.unitId).toBe(3)
     expect(client().name).toBe(before.name)
-    expect(result).toMatchObject({ unitId: 3, registerConfig: { address: 10, length: 4 } })
+    expect(result).toMatchObject({ unitId: 3, registerConfig: { littleEndian: true } })
+    expect(result.readGroups).toEqual(client().readGroups)
 
     expect(await undoClient()).toBe('done')
     expect(client().registerMapping).toEqual(before.mapping)
     expect(client().registerConfig).toEqual(before.registerConfig)
     expect(client().connectionConfig.unitId).toBe(before.unitId)
+    expect(client().readGroups).toEqual(before.readGroups)
+  })
+
+  // The coils go in first, so their groups are made by the time the holding
+  // registers turn out to be too many.
+  it('puts everything back when the table makes more groups than one type holds', async () => {
+    const commands = await wireUp()
+    const { client, undoClient } = await stores()
+    const { name, connectionConfig, registerConfig, registerMapping, readGroups } = client()
+    const holding_registers = Object.fromEntries(
+      Array.from({ length: MAX_READ_GROUPS_PER_TYPE + 1 }, (_, index) => [
+        index * 200,
+        { dataType: 'int16' as const }
+      ])
+    )
+
+    const result = await commands.send('client_apply_point_table', {
+      registerMapping: {
+        ...emptyRegisterMapping(),
+        coils: { 1: { comment: 'Run' } },
+        holding_registers
+      },
+      registerType: 'coils',
+      byteOrder: 'CDAB',
+      unitId: 3
+    })
+
+    expect(result.outcome).toBe('refused')
+    expect(client()).toMatchObject({
+      name,
+      connectionConfig,
+      registerConfig,
+      registerMapping,
+      readGroups
+    })
+    expect(client().readGroups.coils).toEqual([])
+    expect(await undoClient()).toBe('empty')
   })
 
   it('applies while connected, because the unit id is no connection field', async () => {
@@ -211,7 +270,7 @@ describe('client_apply_point_table', () => {
 
     const result = await commands.send('client_apply_point_table', {
       registerMapping: clientMappingOf(points),
-      window: covered.window,
+      registerType: covered.window.type,
       unitId: 3
     })
 
@@ -219,35 +278,10 @@ describe('client_apply_point_table', () => {
     expect(client().connectionConfig.unitId).toBe(3)
   })
 
-  // The window spans 0 to 200, and the toolbar's read stops at 125 registers.
-  // Read configuration reads each mapped group, so 200 is read too.
-  it('switches read configuration on, so every register point is read', async () => {
+  it('answers refused when main refuses the mapping', async () => {
     const commands = await wireUp()
     const { client } = await stores()
-    const wide = acceptedPoints(
-      validatePointTable(
-        [
-          { name: 'A', address: 0, registerType: 'holding_registers', dataType: 'uint16' },
-          { name: 'B', address: 200, registerType: 'holding_registers', dataType: 'uint16' }
-        ],
-        { target: 'client', notation: 'pdu0' }
-      )
-    )
-    const window = readWindowOf(wide)?.window
-    if (!window) throw new Error('the table covers nothing')
-    expect(client().readConfiguration).toBe(false)
-
-    await commands.send('client_apply_point_table', {
-      registerMapping: clientMappingOf(wide),
-      window
-    })
-
-    expect(client().readConfiguration).toBe(true)
-  })
-
-  it('leaves read configuration off when main refuses the mapping', async () => {
-    const commands = await wireUp()
-    const { client } = await stores()
+    const before = client().registerMapping
     const underneath = window.api as unknown as Record<string, unknown>
     window.api = new Proxy(
       {},
@@ -261,17 +295,14 @@ describe('client_apply_point_table', () => {
 
     const result = await commands.send('client_apply_point_table', {
       registerMapping: clientMappingOf(points),
-      window: covered.window
+      registerType: covered.window.type
     })
 
     expect(result.outcome).toBe('refused')
-    expect(client().readConfiguration).toBe(false)
+    expect(client().registerMapping).toEqual(before)
   })
 
-  // A bit type configures no group to read, and the toolbar's window is what
-  // reads it. Read configuration on there would read the same window and the
-  // toggle turns it back off.
-  it('leaves read configuration off for a table of coils', async () => {
+  it('shows the coils for a table of coils', async () => {
     const commands = await wireUp()
     const { client } = await stores()
     const coils = acceptedPoints(
@@ -280,23 +311,37 @@ describe('client_apply_point_table', () => {
         notation: 'pdu0'
       })
     )
-    const window = readWindowOf(coils)?.window
-    if (!window) throw new Error('the table covers nothing')
-
     const result = await commands.send('client_apply_point_table', {
       registerMapping: clientMappingOf(coils),
-      window
+      registerType: 'coils'
     })
 
     expect(result.outcome).toBe('done')
     expect(client().registerConfig.type).toBe('coils')
-    expect(client().readConfiguration).toBe(false)
   })
 })
 
 // Two commands sent at once each record their own step only when the second
 // starts after the first has finished: run together, both snapshot the same
 // configuration as their step.
+describe('the read group commands', () => {
+  const held = { id: 'a', name: 'a', address: 0, length: 1, byteOrder: 'ABCD' as const }
+
+  it.each([
+    ['client_update_read_group', { registerType: 'coils', id: 'a', changes: { hidden: true } }],
+    ['client_remove_read_group', { registerType: 'coils', id: 'a' }]
+  ] as const)('%s answers refused for an id the type does not hold', async (name, payload) => {
+    const commands = await wireUp()
+    const { client } = await stores()
+    await client().setReadGroups({ ...emptyReadGroups(), holding_registers: [held] })
+
+    const result = await commands.send(name, payload)
+
+    expect(result.outcome).toBe('refused')
+    expect(client().readGroups.holding_registers).toEqual([held])
+  })
+})
+
 describe('commands sent at once', () => {
   it('run one after the other, each its own undo step', async () => {
     const commands = await wireUp()

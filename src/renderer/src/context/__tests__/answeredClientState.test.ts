@@ -4,17 +4,9 @@
 // push starts on the initial literal. `data.zustand` asks once at import time
 // for what main holds now, and a push that lands while that answer is in
 // flight is the newer of the two.
-//
-// The ask sits there rather than in `client.zustand`'s `init` because the two
-// modules import each other: entered through `data.zustand`, `client.zustand`
-// runs to the end of its tail while `data.zustand` is still evaluating, and a
-// name reached back across the cycle at that moment is in its temporal dead
-// zone. `init` named one and the throw went into its catch, so on macos the
-// window that came back after the last one closed read Connect over a client
-// that was connected and polling.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultClientState } from '@shared'
-import type { ClientState } from '@shared'
+import type { ClientState, ReadGroupState, ReadGroupStatus } from '@shared'
 
 const disconnected: ClientState = { ...defaultClientState }
 
@@ -30,12 +22,16 @@ const scanning: ClientState = {
   scanningRegisters: true
 }
 
-/** The `client_state` listener the store registered, so a test can push. */
-let pushed: ((event: unknown, clientState: ClientState) => void) | undefined
+/** The listeners the stores registered, so a test can push. */
+const pushed = new Map<string, (event: unknown, payload: unknown) => void>()
 
 /** Resolves the answer to `get_client_state`, so a push can land first. */
 let answer: (clientState: ClientState) => void
 let refuse: (error: Error) => void
+
+/** The same two for `get_read_group_state`. */
+let answerGroups: (state: ReadGroupState) => void
+let refuseGroups: (error: Error) => void
 
 /**
  * The window both stores find at import time.
@@ -45,13 +41,12 @@ let refuse: (error: Error) => void
  * for the split out window.
  */
 const stub = ({ isServerWindow = false }: { isServerWindow?: boolean } = {}): void => {
-  pushed = undefined
+  pushed.clear()
   const w = window as unknown as { electron: unknown; api: unknown }
   w.electron = {
     ipcRenderer: {
       on: (channel: string, listener: (event: unknown, ...args: unknown[]) => void) => {
-        if (channel === 'client_state')
-          pushed = listener as (event: unknown, clientState: ClientState) => void
+        pushed.set(channel, listener)
         return (): void => {}
       },
       send: (): void => {}
@@ -69,14 +64,21 @@ const stub = ({ isServerWindow = false }: { isServerWindow?: boolean } = {}): vo
                   answer = resolve
                   refuse = reject
                 })
-            : (): Promise<undefined> => Promise.resolve(undefined)
+            : method === 'getReadGroupState'
+              ? (): Promise<ReadGroupState> =>
+                  new Promise<ReadGroupState>((resolve, reject) => {
+                    answerGroups = resolve
+                    refuseGroups = reject
+                  })
+              : (): Promise<undefined> => Promise.resolve(undefined)
     }
   )
 }
 
-const push = (clientState: ClientState): void => {
-  if (!pushed) throw new Error('no client_state listener was registered')
-  pushed(undefined, clientState)
+const push = (channel: string, payload: unknown): void => {
+  const listener = pushed.get(channel)
+  if (!listener) throw new Error(`no ${channel} listener was registered`)
+  listener(undefined, payload)
 }
 
 beforeEach(() => {
@@ -87,8 +89,7 @@ beforeEach(() => {
 })
 
 describe('the client state main answers with', () => {
-  // Both halves of the cycle, because which one a window enters through is the
-  // bundler's to decide and the answer reached the store through only one.
+  // Which of the two stores a window enters through is the bundler's to decide.
   it.each(['../data.zustand', '../client.zustand'])(
     'reaches the store through %s',
     async (entry) => {
@@ -106,7 +107,7 @@ describe('the client state main answers with', () => {
   it('loses to a push that landed while it was in flight', async () => {
     const { useDataZustand } = await import('../data.zustand')
 
-    push(scanning)
+    push('client_state', scanning)
     answer(connectedAndPolling)
 
     await vi.waitFor(() => expect(useDataZustand.getState().clientState).toEqual(scanning))
@@ -121,8 +122,87 @@ describe('the client state main answers with', () => {
 
     refuse(new Error('no handler registered'))
 
-    await vi.waitFor(() => expect(reported).toHaveBeenCalled())
+    await vi.waitFor(() =>
+      expect(reported).toHaveBeenCalledWith(
+        'The client state main holds was not read:',
+        expect.any(Error)
+      )
+    )
     expect(useDataZustand.getState().clientState).toEqual(disconnected)
+    reported.mockRestore()
+  })
+})
+
+// Main keeps the statuses over a reload of the window and pushes one only when
+// it reads that group again.
+describe('the read group state main answers with', () => {
+  const status = (outcome: ReadGroupStatus['outcome']): ReadGroupStatus => ({
+    outcome,
+    attemptedAt: 1,
+    durationMs: 1,
+    consecutiveFailures: 0
+  })
+  const held: ReadGroupState = {
+    statuses: { a: status('ok'), b: status('timeout') },
+    health: { lastResponseAt: 50, reconnectAttempt: 2 }
+  }
+
+  it.each(['../data.zustand', '../client.zustand'])(
+    'reaches the store through %s',
+    async (entry) => {
+      await import(entry)
+      const { useDataZustand } = await import('../data.zustand')
+
+      answerGroups(held)
+
+      await vi.waitFor(() => expect(useDataZustand.getState().groupStatuses).toEqual(held.statuses))
+      expect(useDataZustand.getState().connectionHealth).toEqual(held.health)
+    }
+  )
+
+  it('loses to a result that landed while it was in flight, for that group alone', async () => {
+    const { useDataZustand } = await import('../data.zustand')
+
+    push('read_group_result', {
+      groupId: 'a',
+      type: 'coils',
+      status: status('exception'),
+      rows: []
+    })
+    answerGroups(held)
+
+    await vi.waitFor(() =>
+      expect(useDataZustand.getState().groupStatuses).toEqual({
+        a: status('exception'),
+        b: status('timeout')
+      })
+    )
+  })
+
+  it('loses to a health that was pushed while it was in flight', async () => {
+    const { useDataZustand } = await import('../data.zustand')
+    const newer = { lastResponseAt: 60, reconnectAttempt: 0 }
+
+    push('connection_health', newer)
+    answerGroups(held)
+
+    await vi.waitFor(() => expect(useDataZustand.getState().groupStatuses).toEqual(held.statuses))
+    expect(useDataZustand.getState().connectionHealth).toEqual(newer)
+  })
+
+  it('leaves every group unread when main does not answer', async () => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { useDataZustand } = await import('../data.zustand')
+
+    refuseGroups(new Error('no handler registered'))
+
+    await vi.waitFor(() =>
+      expect(reported).toHaveBeenCalledWith(
+        'The read group state main holds was not read:',
+        expect.any(Error)
+      )
+    )
+    expect(useDataZustand.getState().groupStatuses).toEqual({})
     reported.mockRestore()
   })
 })
@@ -164,5 +244,6 @@ describe('the window that asks main what the client is doing', () => {
     await import('../data.zustand')
 
     expect(asked.includes('getClientState')).toBe(asks)
+    expect(asked.includes('getReadGroupState')).toBe(asks)
   })
 })

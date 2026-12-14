@@ -1,10 +1,18 @@
 import { describe, it, expect } from 'vitest'
 import type { GridRenderCellParams } from '@mui/x-data-grid/models'
-import type { RegisterData, RegisterMapObject } from '@shared'
+import type { RegisterMapObject } from '@shared'
+import type { GridPointRow } from '../../gridRows'
 import { scalingFactorColumn } from '../scalingFactor'
 
-/** A row the grid built for one address; the Scale cell reads nothing else off it. */
-const rowAt = (address: number): RegisterData => ({ id: address }) as unknown as RegisterData
+/** The scale is the mapping's, so a row that was never read shows it too. */
+const rowAt = (address: number): GridPointRow => ({
+  kind: 'point',
+  id: `a:${address}`,
+  groupId: 'a',
+  address,
+  byteOrder: 'ABCD',
+  data: undefined
+})
 
 /**
  * What the Scale cell shows, or a failure saying the column has no renderer.
@@ -16,7 +24,7 @@ const shownScale = (registerMap: RegisterMapObject, address: number, value: numb
   const { renderCell } = scalingFactorColumn(registerMap)
   if (!renderCell) throw new Error('the scale column has no renderCell')
 
-  return renderCell({ value, row: rowAt(address) } as GridRenderCellParams<RegisterData>)
+  return renderCell({ value, row: rowAt(address) } as GridRenderCellParams<GridPointRow>)
 }
 
 describe('which data types show a scale', () => {

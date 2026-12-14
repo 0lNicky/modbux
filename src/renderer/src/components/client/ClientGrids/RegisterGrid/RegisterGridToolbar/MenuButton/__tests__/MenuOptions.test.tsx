@@ -13,16 +13,15 @@ vi.hoisted(() => {
   w.api = new Proxy({}, { get: () => () => Promise.resolve(undefined) })
 })
 
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { userEvent } from '@testing-library/user-event'
 import { useClientZustand } from '@renderer/context/client.zustand'
 import { useDataZustand } from '@renderer/context/data.zustand'
-import MenuRegisterOptions from '../MenuRegisterOptions'
+import { useLayoutZustand } from '@renderer/context/layout.zustand'
 import MenuConnectionOptions from '../MenuConnectionOptions'
 
-// The options menu groups register options / connection options / actions,
-// each section carrying its own trailing divider so empty sections never
-// leave a stray separator. These tests guard that null-behaviour and the
-// RTU-over-TCP toggle without needing a real Modbus server.
+// The connection options carry their own trailing divider, so a menu without
+// them has no stray separator.
 
 const seed = (partial: Parameters<typeof useClientZustand.setState>[0]): void => {
   useClientZustand.setState(partial as never)
@@ -41,29 +40,6 @@ beforeEach(() => {
       scanningRegisters: false
     }
   } as never)
-})
-
-describe('MenuRegisterOptions', () => {
-  it('renders advanced/64-bit options with a trailing divider for 16-bit register types', () => {
-    seed({
-      registerConfig: { ...useClientZustand.getState().registerConfig, type: 'holding_registers' }
-    })
-
-    const { container } = render(<MenuRegisterOptions />)
-
-    expect(screen.getByTestId('advanced-mode-checkbox')).toBeInTheDocument()
-    expect(screen.getByTestId('show-64bit-checkbox')).toBeInTheDocument()
-    expect(container.querySelectorAll('hr')).toHaveLength(1)
-  })
-
-  it('renders nothing (no options, no divider) for non-16-bit register types', () => {
-    seed({ registerConfig: { ...useClientZustand.getState().registerConfig, type: 'coils' } })
-
-    const { container } = render(<MenuRegisterOptions />)
-
-    expect(screen.queryByTestId('advanced-mode-checkbox')).not.toBeInTheDocument()
-    expect(container.querySelectorAll('hr')).toHaveLength(0)
-  })
 })
 
 describe('MenuConnectionOptions', () => {
@@ -137,5 +113,48 @@ describe('MenuConnectionOptions', () => {
     render(<MenuConnectionOptions />)
 
     expect(screen.getByRole('checkbox')).toBeDisabled()
+  })
+})
+
+describe('the seconds until a silent connection is marked', () => {
+  const field = (): HTMLElement =>
+    within(screen.getByTestId('stale-after-input')).getByRole('textbox')
+  const seedProtocol = (protocol: string): void =>
+    seed({
+      connectionConfig: { ...useClientZustand.getState().connectionConfig, protocol }
+    } as never)
+
+  beforeEach(() => useLayoutZustand.setState({ staleAfterSeconds: 10 }))
+
+  it('can be set, while connected too', async () => {
+    seedProtocol('ModbusTcp')
+    useDataZustand.setState({ clientState: { connectState: 'connected' } } as never)
+    render(<MenuConnectionOptions />)
+    expect(field()).toHaveValue('10')
+
+    const user = userEvent.setup()
+    await user.clear(field())
+    await user.type(field(), '25')
+
+    expect(useLayoutZustand.getState().staleAfterSeconds).toBe(25)
+  })
+
+  it('go back to the last number when the field is left empty', async () => {
+    seedProtocol('ModbusTcp')
+    render(<MenuConnectionOptions />)
+
+    const user = userEvent.setup()
+    await user.clear(field())
+    expect(field()).toHaveValue('')
+    await user.tab()
+
+    expect(field()).toHaveValue('10')
+    expect(useLayoutZustand.getState().staleAfterSeconds).toBe(10)
+  })
+
+  it('are not asked on a serial line, which has no indicator', () => {
+    seedProtocol('ModbusRtu')
+    render(<MenuConnectionOptions />)
+    expect(screen.queryByTestId('stale-after-input')).not.toBeInTheDocument()
   })
 })

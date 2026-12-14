@@ -6,21 +6,25 @@ import {
   disconnectClient,
   readRegisters,
   cell,
+  scrollToCell,
   scrollToRow,
   selectRegisterType,
   enableAdvancedMode,
   disableAdvancedMode,
-  enableReadConfiguration,
-  disableReadConfiguration,
   cleanServerState,
   setupServerConfig,
   setServerPanelCollapsed,
   expandAllServerPanels,
   navigateToServer,
-  expectCellContains,
   expectCell,
   sectionCount,
-  clearClientConfig
+  clearClientConfig,
+  expectNothingToGroup,
+  groupFromMapping,
+  groupIndexOf,
+  readGroups,
+  rowLocator,
+  setMappedPointsOnly
 } from '../../fixtures/helpers'
 import { HUAWEI_UNIT_0 } from '../../fixtures/test-data'
 import { resolve } from 'path'
@@ -189,17 +193,13 @@ test.describe.serial('Huawei Smart Logger — comprehensive integration test', (
     await expect(nameInput).toHaveValue('Huawei Smart Logger')
   })
 
-  test('enable readConfiguration — shows all configured registers', async ({ mainPage }) => {
-    await enableReadConfiguration(mainPage)
-    await mainPage.waitForTimeout(500)
+  test('group from the mapping: the grid shows the configured registers', async ({ mainPage }) => {
+    await groupFromMapping(mainPage)
+    await setMappedPointsOnly(mainPage, true)
 
     // DataGrid virtualizes rows — only visible ones are in DOM
-    const rowCount = await mainPage.locator('.MuiDataGrid-row').count()
-    expect(rowCount).toBeGreaterThan(10)
-
-    // Verify specific configured address is present
-    const row40000 = mainPage.locator('.MuiDataGrid-row[data-id="40000"]')
-    await expect(row40000).toBeVisible()
+    expect(await mainPage.locator('.register-grid .MuiDataGrid-row').count()).toBeGreaterThan(10)
+    await expect(rowLocator(mainPage, 40000)).toBeVisible()
   })
 
   test('verify data types in grid config view', async ({ mainPage }) => {
@@ -208,121 +208,100 @@ test.describe.serial('Huawei Smart Logger — comprehensive integration test', (
     // Named by address rather than asked of the whole grid: the rows a grid
     // holds in the DOM depend on the window, so "somewhere in the grid" is a
     // question that answers differently per screen.
-    await expectCellContains(mainPage, 40004, 'dataType', 'UINT16', { ignoreCase: true })
-    await expectCellContains(mainPage, 40429, 'dataType', 'INT16', { ignoreCase: true })
-    await expectCellContains(mainPage, 40002, 'dataType', 'UINT32', { ignoreCase: true })
-    await expectCellContains(mainPage, 40005, 'dataType', 'INT32', { ignoreCase: true })
-    await expectCellContains(mainPage, 40550, 'dataType', 'UINT64', { ignoreCase: true })
+    for (const [address, dataType] of [
+      [40004, 'UINT16'],
+      [40429, 'INT16'],
+      [40002, 'UINT32'],
+      [40005, 'INT32'],
+      [40550, 'UINT64']
+    ] as const) {
+      await expectCell(
+        mainPage,
+        address,
+        'dataType',
+        dataType,
+        await groupIndexOf(mainPage, address)
+      )
+    }
 
     // Scroll to bitmap rows (50000) to render them
-    await scrollToRow(mainPage, 50000)
+    await scrollToRow(mainPage, 50000, await groupIndexOf(mainPage, 50000))
     await expect(grid).toContainText('BITMAP')
 
     // Scroll to a UTF8 row (40713) to render it
-    await scrollToRow(mainPage, 40713)
+    await scrollToRow(mainPage, 40713, await groupIndexOf(mainPage, 40713))
     await expect(grid).toContainText('UTF8')
   })
 
   test('verify scaling factors in grid', async ({ mainPage }) => {
     // Scroll back to top after UTF8 test scrolled to bottom
-    const scroller = mainPage.locator('.MuiDataGrid-virtualScroller')
+    const scroller = mainPage.locator('.register-grid .MuiDataGrid-virtualScroller')
     await scroller.evaluate((el) => (el.scrollTop = 0))
     await mainPage.waitForTimeout(300)
 
     // Active Adjustment at 40420 has scalingFactor 0.1
-    await expectCell(mainPage, 40420, 'scalingFactor', '0.1')
+    await expectCell(mainPage, 40420, 'scalingFactor', '0.1', await groupIndexOf(mainPage, 40420))
 
     // Input Power at 40521 has scalingFactor 0.001
-    await expectCell(mainPage, 40521, 'scalingFactor', '0.001')
+    await expectCell(mainPage, 40521, 'scalingFactor', '0.001', await groupIndexOf(mainPage, 40521))
   })
 
   test('verify comments in grid', async ({ mainPage }) => {
-    await expectCellContains(mainPage, 40429, 'comment', 'Power Factor')
+    await expectCell(
+      mainPage,
+      40429,
+      'comment',
+      /Power Factor/,
+      await groupIndexOf(mainPage, 40429)
+    )
   })
 
-  test('disable readConfiguration after config view', async ({ mainPage }) => {
-    await disableReadConfiguration(mainPage)
-  })
+  // ─── Reading the groups of the mapping ────────────────────────────
 
-  // ─── Read Configuration mode ──────────────────────────────────────
-
-  test('re-enable advanced mode for read config tests', async ({ mainPage }) => {
+  test('re-enable advanced mode to read the groups', async ({ mainPage }) => {
     await enableAdvancedMode(mainPage)
   })
 
-  test('read config button is enabled with client config loaded', async ({ mainPage }) => {
-    const btn = mainPage.getByTestId('reg-read-config-btn')
-    await expect(btn).toBeEnabled()
-  })
-
-  test('read configuration reads only configured registers', async ({ mainPage }) => {
-    // Enable read configuration mode (grid is already empty from previous disable)
-    await enableReadConfiguration(mainPage)
-
-    // Trigger a read — should read configured registers
-    await mainPage.getByTestId('read-btn').click()
-    await mainPage.waitForTimeout(3000)
-
-    // Grid should have rows for configured addresses
-    const rowCount = await mainPage.locator('.MuiDataGrid-row').count()
-    expect(rowCount).toBeGreaterThan(0)
+  test('Read asks for every group of the mapping', async ({ mainPage }) => {
+    await readGroups(mainPage)
 
     // A configured register should be readable
-    const hex = await cell(mainPage, 40428, 'hex')
+    const hex = await cell(mainPage, 40428, 'hex', await groupIndexOf(mainPage, 40428))
     expect(hex.length).toBeGreaterThan(0)
   })
 
-  test('read config shows correct values for fixed registers', async ({ mainPage }) => {
+  test('the groups show correct values for fixed registers', async ({ mainPage }) => {
     // Year at 40011 = 2025
-    await expectCell(mainPage, 40011, 'word_uint16', '2025')
+    await expectCell(mainPage, 40011, 'word_uint16', '2025', await groupIndexOf(mainPage, 40011))
 
     // Active adjustment % at 40428 = 990
-    await expectCell(mainPage, 40428, 'word_uint16', '990')
+    await expectCell(mainPage, 40428, 'word_uint16', '990', await groupIndexOf(mainPage, 40428))
   })
 
-  test('read config shows correct values for generator registers', async ({ mainPage }) => {
+  test('the groups show correct values for generator registers', async ({ mainPage }) => {
     // DC Current at 40500 should be in range 500-520
-    const dc = await cell(mainPage, 40500, 'word_int16')
+    const dc = await cell(mainPage, 40500, 'word_int16', await groupIndexOf(mainPage, 40500))
     const dcVal = Number(dc)
     expect(dcVal).toBeGreaterThanOrEqual(500)
     expect(dcVal).toBeLessThanOrEqual(520)
   })
 
-  test('disable read configuration mode', async ({ mainPage }) => {
-    await disableReadConfiguration(mainPage)
-  })
+  // ─── Disconnected ──────────────────────────────────────────────────
 
-  // ─── Disconnect and dummy data ─────────────────────────────────────
-
-  test('disconnect from server', async ({ mainPage }) => {
+  test('disconnected, the configured rows stay and show no value', async ({ mainPage }) => {
+    const group = await groupIndexOf(mainPage, 40428)
     await disconnectClient(mainPage)
-  })
 
-  test('load dummy data when disconnected', async ({ mainPage }) => {
-    await mainPage.getByTestId('menu-btn').click()
-    await expect(mainPage.getByTestId('load-dummy-data-btn')).toBeEnabled()
-    await mainPage.getByTestId('load-dummy-data-btn').click()
-    await mainPage.waitForTimeout(500)
-
-    // Grid should have dummy data
-    const rowCount = await mainPage.locator('.MuiDataGrid-row').count()
-    expect(rowCount).toBeGreaterThan(0)
-  })
-
-  test('dummy data shows hex values in first row', async ({ mainPage }) => {
-    // First row may not be at address 0 — use the first rendered row
-    const firstRow = mainPage.locator('.MuiDataGrid-row').first()
-    const hex = await firstRow.locator('[data-field="hex"]').textContent()
-    expect((hex ?? '').trim().length).toBeGreaterThan(0)
+    await scrollToCell(mainPage, 40428, 'hex', group)
+    await expectCell(mainPage, 40428, 'dataType', 'UINT16', group)
+    await expectCell(mainPage, 40428, 'hex', '', group)
   })
 
   // ─── Cleanup ───────────────────────────────────────────────────────
 
   test('clear client config', async ({ mainPage }) => {
     await clearClientConfig(mainPage)
-
-    const readConfigBtn = mainPage.getByTestId('reg-read-config-btn')
-    await expect(readConfigBtn).toBeDisabled()
+    await expectNothingToGroup(mainPage)
   })
 
   test('expand all server panels for clean state', async ({ mainPage }) => {

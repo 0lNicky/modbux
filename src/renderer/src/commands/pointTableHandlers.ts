@@ -6,8 +6,8 @@ import {
   ClientSetConnectionPayload,
   ClientSetConnectionResult,
   ClientWriteOutcome,
-  configuredReadGroups,
   ConnectionConfig,
+  RegisterTypeSchema,
   ServerApplyPointTablePayload,
   ServerSetValuesPayload,
   ServerSetValuesResult,
@@ -17,6 +17,7 @@ import {
 import { useClientZustand } from '@renderer/context/client.zustand'
 import {
   asOneClientStep,
+  currentConfiguration,
   writeClientConfiguration,
   writeClientSettings
 } from '@renderer/context/clientUndo'
@@ -76,38 +77,47 @@ const clientSetConnection = async (
 }
 
 /**
- * Replaces the mapping, and sets the read window, the byte order and the unit
- * id the table names, as one step to undo. The name is kept.
+ * Replaces the mapping and the read groups of each register type the table has
+ * points in, and sets the register type on screen, the byte order and the unit
+ * id the table names, as one step to undo.
  *
- * Read configuration is switched on where the window's type has a group to
- * read, because the toolbar's read is one request of at most 125 registers.
- * A bit type configures no group, and the toggle turns itself off there.
+ * The groups are made once the byte order is in, because they start with it.
+ * Where one type's groups are refused, everything is put back.
  */
 const clientApplyPointTable = async ({
   registerMapping,
-  window,
+  registerType,
   byteOrder,
   unitId
 }: ClientApplyPointTablePayload): Promise<ClientApplyPointTableResult> => {
-  const { name, connectionConfig, registerConfig } = useClientZustand.getState()
+  const before = currentConfiguration()
+  const { connectionConfig, registerConfig } = before
   let outcome = 'refused' as ClientWriteOutcome
   await asOneClientStep(async () => {
     outcome = await writeClientConfiguration({
-      name,
+      ...before,
       connectionConfig: { ...connectionConfig, unitId: unitId ?? connectionConfig.unitId },
       registerConfig: {
         ...registerConfig,
-        ...window,
+        type: registerType,
         ...(byteOrder ? byteOrderFlags(byteOrder) : {})
       },
-      registerMapping,
-      readConfiguration: configuredReadGroups(true, window.type, registerMapping).length > 0
+      registerMapping
     })
+    if (outcome !== 'done') return
+    for (const type of RegisterTypeSchema.options) {
+      if (Object.keys(registerMapping[type]).length === 0) continue
+      if (await useClientZustand.getState().autoGroupFromMapping(type, 'replace')) continue
+      await writeClientConfiguration(before)
+      outcome = 'refused'
+      return
+    }
   })
   const after = useClientZustand.getState()
   return {
     outcome,
     registerConfig: after.registerConfig,
+    readGroups: after.readGroups,
     unitId: after.connectionConfig.unitId
   }
 }

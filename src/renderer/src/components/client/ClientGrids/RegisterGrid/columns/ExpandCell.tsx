@@ -6,17 +6,17 @@ import { useBitMapZustand } from '@renderer/context/bitmap.zustand'
 import { useCallback } from 'react'
 
 interface ExpandCellProps {
+  rowId: string
   address: number
 }
 
-export const ExpandCell = meme(({ address }: ExpandCellProps): JSX.Element => {
-  const expandedAddress = useBitMapZustand((z) => z.expandedAddress)
-  const isExpanded = expandedAddress === address
+export const ExpandCell = meme(({ rowId, address }: ExpandCellProps): JSX.Element => {
+  const isExpanded = useBitMapZustand((z) => z.expandedRowId === rowId)
 
   const handleClick = useCallback((): void => {
     const bitMapZustand = useBitMapZustand.getState()
-    bitMapZustand.toggleExpanded(address)
-  }, [address])
+    bitMapZustand.toggleExpanded(rowId)
+  }, [rowId])
 
   return (
     <Box

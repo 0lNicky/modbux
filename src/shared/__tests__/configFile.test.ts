@@ -7,6 +7,7 @@ import {
   ConnectionConfig,
   defaultConnectionConfig,
   defaultRegisterConfig,
+  emptyReadGroups,
   emptyRegisterMapping,
   RegisterConfig,
   parseClientConfig,
@@ -29,8 +30,6 @@ const connection: ConnectionConfig = {
 
 /** Every register config field off its default. */
 const readSettings: RegisterConfig = {
-  address: 40,
-  length: 20,
   type: 'input_registers',
   pollRate: 3000,
   timeout: 2000,
@@ -46,6 +45,13 @@ const clientSource = (): Parameters<typeof serializeClientConfig>[0] => ({
   name: 'boiler',
   connectionConfig: connection,
   registerConfig: readSettings,
+  readGroups: {
+    ...emptyReadGroups(),
+    coils: [{ id: 'valves', name: 'Valves', address: 8, length: 4, hidden: true }],
+    holding_registers: [
+      { id: 'setpoints', name: 'Setpoints', address: 0, length: 2, byteOrder: 'BADC' }
+    ]
+  },
   registerMapping: {
     ...emptyRegisterMapping(),
     holding_registers: {
@@ -93,10 +99,14 @@ describe('a client config file', () => {
     expect(parsed.config.byteSwap).toBe(true)
     expect(parsed.config.connectionConfig).toEqual(connection)
     expect(parsed.config.registerConfig).toEqual({
-      ...readSettings,
-      littleEndian: undefined,
-      byteSwap: undefined
+      type: 'input_registers',
+      pollRate: 3000,
+      timeout: 2000,
+      advancedMode: true,
+      show64BitValues: true,
+      addressBase: '1'
     })
+    expect(parsed.config.readGroups).toEqual(clientSource().readGroups)
     expect(parsed.config.registerMapping.holding_registers[0]).toEqual({
       dataType: 'int16',
       comment: 'setpoint'
@@ -229,7 +239,7 @@ describe('a client config file from v2', () => {
     if (!parsed.ok) throw new Error(parsed.error)
     expect(parsed.migrated).toBe(true)
     expect(parsed.fromVersion).toBe(2)
-    expect(parsed.config.version).toBe(3)
+    expect(parsed.config.version).toBe(CURRENT_CLIENT_CONFIG_VERSION)
     expect(parsed.config.littleEndian).toBe(true)
     expect(parsed.config.registerMapping.holding_registers[0]).toEqual({
       dataType: 'int16',
@@ -296,7 +306,7 @@ describe('a client config file from a newer ModKit', () => {
     const parsed = parseClientConfig(
       editedClientFile((file) => {
         file.version = 9
-        file.registerConfig = { address: 'not an address' }
+        file.registerConfig = { type: 'a_type_from_3_0' }
       })
     )
 

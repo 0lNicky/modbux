@@ -7,6 +7,7 @@ import {
   createRegisters,
   defaultConnectionConfig,
   defaultRegisterConfig,
+  emptyReadGroups,
   ServerList,
   ServerValues
 } from '@shared'
@@ -207,6 +208,10 @@ describe('client_apply_point_table', () => {
       client_apply_point_table: async (payload) => ({
         outcome: 'done',
         registerConfig: { ...defaultRegisterConfig, littleEndian: true },
+        readGroups: {
+          ...emptyReadGroups(),
+          coils: [{ id: 'a', name: 'a', address: 0, length: 1 }]
+        },
         unitId: (payload as { unitId?: number }).unitId ?? 0
       })
     })
@@ -230,7 +235,7 @@ describe('client_apply_point_table', () => {
     })
   })
 
-  it('sends the mapping, the window, the byte order and the unit id of the accepted points', async () => {
+  it('sends the mapping, the register type, the byte order and the unit id of the accepted points', async () => {
     const context = applied()
     const client = await connectInMemory(context)
 
@@ -250,12 +255,17 @@ describe('client_apply_point_table', () => {
           2: { comment: 'Energy', dataType: 'int32' }
         }
       },
-      window: { type: 'holding_registers', address: 0, length: 4 },
+      registerType: 'holding_registers',
       byteOrder: 'CDAB',
       unitId: 5
     })
     const answer = jsonOf(result)
-    expect(answer).toMatchObject({ applied: true, byteOrder: 'CDAB', unitId: 5 })
+    expect(answer).toMatchObject({
+      applied: true,
+      byteOrder: 'CDAB',
+      unitId: 5,
+      readGroups: { coils: [{ id: 'a' }] }
+    })
     expect((answer.report as { points: { reason?: string }[] }).points[2]?.reason).toBe(
       'Byte order BADC swaps bytes, which applies to 32 and 64 bit types, not int16'
     )
@@ -319,6 +329,23 @@ describe('client_write', () => {
     expect(result.isError).toBe(true)
     expect(textOf(result)).toBe(WRITES_NOT_ALLOWED)
     expect(context.writeRaw).not.toHaveBeenCalled()
+  })
+
+  it('names the unit the write went to, where the unit id changed during it', async () => {
+    const context = writable()
+    const asked = context.appState.connectionConfig.unitId
+    context.writeRaw.mockImplementation(async () => {
+      context.appState.connectionConfig.unitId = asked + 1
+      return { written: true }
+    })
+    const client = await connectInMemory(context)
+
+    const result = await client.callTool({
+      name: 'client_write',
+      arguments: { address: 0, registerType: 'holding_registers', words: [1] }
+    })
+
+    expect(jsonOf(result)).toMatchObject({ unitId: asked })
   })
 
   it('is refused while the client is not connected', async () => {

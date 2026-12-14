@@ -1,17 +1,30 @@
-import { addAbsentByteSwap, dropUnmappableRegisters, repairPersistedParity } from '../shared'
+import z from 'zod'
+import { groupsFromToolbarRange } from '../../readGroups'
+import {
+  addAbsentByteSwap,
+  dropUnmappableRegisters,
+  dropUnreadableGroupsIn,
+  repairPersistedParity,
+  ToolbarRangeSchema
+} from '../shared'
 
 /**
  * 2.3.0 shipped 2, under the name `CURRENT_ROOT_ZUSTAND_VERSION` and the key
  * `root.zustand`. This fork's own builds have written 3 since, so `byteSwap`
  * is a step from 3 rather than a change to the step from 2.
  */
-export const CURRENT_CLIENT_ZUSTAND_VERSION = 4
+export const CURRENT_CLIENT_ZUSTAND_VERSION = 5
 
 /** Where the client store keeps its state. */
 export const CLIENT_ZUSTAND_STORAGE_KEY = 'client.zustand'
 
 /** What that key was called while the store was still the root store. */
 export const FORMER_CLIENT_ZUSTAND_STORAGE_KEY = 'root.zustand'
+
+const V4RangeSchema = ToolbarRangeSchema.extend({
+  littleEndian: z.boolean(),
+  byteSwap: z.boolean()
+})
 
 /**
  * Migrate client Zustand state to the current version.
@@ -45,6 +58,23 @@ export function migrateClientState(
   // v3→v4: `registerConfig.byteSwap`. `repairPersisted` reads `registerConfig`
   // whole, so a v3 blob without it would reset every read setting.
   if (version < 4) addAbsentByteSwap(state.registerConfig)
+
+  // v4→v5: the toolbar's range becomes one read group. A range that does not
+  // parse makes none, and leaves the field missing for `repairPersisted` to
+  // name rather than empty. `registerConfig` loses the range either way.
+  if (version < 5) {
+    delete state.readGroups
+    const range = V4RangeSchema.safeParse(state.registerConfig)
+    if (range.success) {
+      state.readGroups = groupsFromToolbarRange(range.data, () => crypto.randomUUID())
+    }
+    if (typeof state.registerConfig === 'object' && state.registerConfig !== null) {
+      const registerConfig = state.registerConfig as Record<string, unknown>
+      delete registerConfig.address
+      delete registerConfig.length
+    }
+  }
+  dropUnreadableGroupsIn(state)
 
   return state
 }

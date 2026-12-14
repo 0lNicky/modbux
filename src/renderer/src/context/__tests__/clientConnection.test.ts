@@ -35,7 +35,7 @@ const load = async (connectState: ClientState['connectState']) => {
     await import('@renderer/components/client/SerialGroupModal/serialGroupModal.zustand')
   useDataZustand.setState({
     clientState: { ...defaultClientState, connectState },
-    registerData: [ROW]
+    groupRows: { a: [ROW] }
   })
   const calls: ApiCall[] = []
   recordApiCalls(calls)
@@ -113,18 +113,10 @@ describe('disconnectClient', () => {
 
       expect(await disconnectClient()).toEqual({ outcome: 'requested' })
       expect(methods()).toEqual(['disconnect'])
-      expect(useDataZustand.getState().registerData).toEqual([])
+      expect(useDataZustand.getState().groupRows).toEqual({})
+      expect(useDataZustand.getState().groupRows).toEqual({})
     }
   )
-
-  it('keeps the grid under read configuration', async () => {
-    const { disconnectClient, useClientZustand, useDataZustand } = await load('connected')
-    useClientZustand.setState({ readConfiguration: true })
-
-    await disconnectClient()
-
-    expect(useDataZustand.getState().registerData).toEqual([ROW])
-  })
 
   it.each(['disconnected', 'disconnecting'] as const)(
     'asks nothing while %s',
@@ -133,7 +125,7 @@ describe('disconnectClient', () => {
 
       expect(await disconnectClient()).toEqual({ outcome: 'not_connected' })
       expect(methods()).toEqual([])
-      expect(useDataZustand.getState().registerData).toEqual([ROW])
+      expect(useDataZustand.getState().groupRows).toEqual({ a: [ROW] })
     }
   )
 })

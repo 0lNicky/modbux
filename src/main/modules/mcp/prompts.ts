@@ -29,7 +29,7 @@ const tableBlock = (pointTable: string): string => `Point table:\n\n\`\`\`\n${po
 const ENCODING_STEP = `Read the resource ${ENCODING_RESOURCE_URI} first: it gives the data type widths, the four byte orders and how a table's address notation (0-based, 1-based, Modicon) maps to the PDU address that every ModKit tool takes.`
 
 /** How a point table becomes the \`points\` argument of the two apply tools. */
-const POINTS_ARGUMENT = `The apply tools take the table as \`points\`, one object per point: \`name\`, \`address\`, \`registerType\` (coils, discrete_inputs, input_registers, holding_registers; implied by a modicon address), \`dataType\` (omitted for coils and discrete inputs), and where the table gives them \`scalingFactor\`, \`interpolate\`, \`unit\`, \`comment\` and \`byteOrder\`. Pass the table's address notation once as \`notation\` (pdu0, one_based or modicon) and its byte order once as \`byteOrder\`; one configuration holds one byte order.`
+const POINTS_ARGUMENT = `The apply tools take the table as \`points\`, one object per point: \`name\`, \`address\`, \`registerType\` (coils, discrete_inputs, input_registers, holding_registers; implied by a modicon address), \`dataType\` (omitted for coils and discrete inputs), and where the table gives them \`scalingFactor\`, \`interpolate\`, \`unit\`, \`comment\` and \`byteOrder\`. Pass the table's address notation once as \`notation\` (pdu0, one_based or modicon) and its byte order once as \`byteOrder\`; one table holds one byte order.`
 
 /** Load the point table into the client and check it against the device. */
 export const pointTableToClientPrompt = (pointTable: string): GetPromptResult =>
@@ -41,11 +41,11 @@ ${tableBlock(pointTable)}
 
 Steps:
 
-1. Call client_get_config to see the connection, the register config and the mapping the client holds now.
+1. Call client_get_config to see the connection, the register config, the mapping and the read groups the client holds now.
 2. If the connection is not the device's, call client_set_connection with the host and port (TCP) or the serial settings (RTU) and the unit id. Ask the user for what the table does not say. If the client is connected to another device, call client_disconnect first.
 3. Call client_apply_point_table with dryRun: true. ${POINTS_ARGUMENT} The answer lists every point as accepted or rejected, with the reason for each rejected point. Fix the rejected points (address notation, data type, scaling, a type that does not fit the register type) and repeat the dry run until nothing is rejected. A point you cannot fix from the table, ask the user about; do not guess.
-4. Call client_apply_point_table again without dryRun to load the points into the client.
-5. Call client_connect, then client_read_points.
+4. Call client_apply_point_table again without dryRun to load the points into the client. It makes the read groups that cover them; a read group is one request.
+5. Call client_connect, then client_read_points once per register type the table has points in, naming it as \`registerType\`. A group whose \`status\` is not \`ok\` has no rows: report its exception code or timeout.
 6. Check every point for plausibility: a temperature near room temperature, a voltage near the mains, a frequency near 50 or 60, a counter that is not negative, a scaling that leaves a sensible number of decimals. Compare with any expected value or range in the table.
 7. When a value is implausible (huge, tiny, NaN, or digits that look swapped), the word order is the first suspect for 32-bit and 64-bit types. Read ${ENCODING_RESOURCE_URI} for the four byte orders ABCD, CDAB, BADC and DCBA, call client_apply_point_table again with that order as \`byteOrder\` (and no \`byteOrder\` on the points, which would contradict it), and call client_read_points again. Keep the order whose values are plausible for every multi-register point. Check the scaling the same way: a value off by a power of ten means the scaling factor.
 8. Report: the byte order you settled on, each point with its value, and every point that stayed implausible with your best explanation. Call client_disconnect only if the user asked for it.
@@ -84,7 +84,7 @@ Steps:
 2. Call server_apply_point_table with dryRun: true on it (by \`port\`), fix every rejected point, then apply it without dryRun with a fixed \`value\` for every point. ${POINTS_ARGUMENT} Choose values that expose mistakes: not 0, not 1, a different value per point, a fraction where the scaling allows, and for a 32-bit or 64-bit type a value whose words differ so a swapped word order shows.
 3. Call client_get_config. Call client_set_connection with \`protocol: "ModbusTcp"\`, \`tcp: { host: "127.0.0.1", options: { port } }\` with the port of that server, and \`unitId\` the server's unit id. Call client_disconnect first if the client is connected elsewhere.
 4. Call client_apply_point_table with dryRun: true and the same table, fix rejected points, then apply it without dryRun.
-5. Call client_connect, then client_read_points.
+5. Call client_connect, then client_read_points once per register type the table has points in, naming it as \`registerType\`. It answers the read groups of that type, each with its rows.
 6. Call server_get_values, and compare every point: the value client_read_points answers against the value you gave the server. A float within rounding counts as equal; anything else does not.
 7. Report one line per point (address, data type, expected, read, equal or not), then the mismatches with your best cause for each. When several 32-bit points mismatch the same way, try another byte order from ${ENCODING_RESOURCE_URI} as \`byteOrder\` on both server_apply_point_table and client_apply_point_table and test again; say which order the table needs.
 8. Clean up: call client_disconnect and, if you created the server for this test and the user does not want to keep it, server_delete.

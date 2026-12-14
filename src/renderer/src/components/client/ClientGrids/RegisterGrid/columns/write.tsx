@@ -4,72 +4,69 @@ import { GridActionsColDef } from '@mui/x-data-grid/models'
 import { GridActionsCellItem } from '@mui/x-data-grid/components'
 import WriteModal from '@renderer/components/client/ClientGrids/RegisterGrid/columns/WriteModal/WriteModal'
 import { meme } from '@renderer/components/shared/inputs/meme'
-import { useLayoutZustand } from '@renderer/context/layout.zustand'
 import { useDataZustand } from '@renderer/context/data.zustand'
-import { RegisterType, RegisterData } from '@shared'
-import { ReactElement, useEffect, useRef, useState } from 'react'
+import { ByteOrder } from '@shared'
+import { ReactElement, useCallback, useState } from 'react'
+import { GridPointRow, SCAN_GROUP_ID } from '../gridRows'
 
 interface ActionProps {
+  rowId: string
+  groupId: string
   address: number
-  type: RegisterType
+  byteOrder: ByteOrder
 }
 
-const Action = meme(({ address, type }: ActionProps): JSX.Element => {
+const Action = meme(({ rowId, groupId, address, byteOrder }: ActionProps): JSX.Element => {
   const [open, setOpen] = useState(false)
-
-  const text = type === 'coils' ? 'Write Coil' : 'Write Register'
-  const actionCellRef = useRef<HTMLButtonElement>(null)
   const apiRef = useGridApiContext()
+  const disabled = useDataZustand((z) => z.clientState.connectState !== 'connected')
 
-  const disabled = useDataZustand((z) => {
-    return z.clientState.polling || z.clientState.connectState !== 'connected'
-  })
-
-  // Set values to raw when opening the write modal so you see what the value is without scaling
-  // The button colors yellow when active, so it's clear it's active so the user has to switch is off manually
-  useEffect(() => {
-    if (!open) return
-    const showRawValues = useLayoutZustand.getState().showClientRawValues
-    if (!showRawValues) useLayoutZustand.getState().toggleShowClientRawValues()
-  }, [open])
+  const handleOpen = useCallback((): void => {
+    apiRef.current.selectRow(rowId, true, true)
+    setOpen(true)
+  }, [apiRef, rowId])
+  const handleClose = useCallback((): void => setOpen(false), [])
 
   return (
     <>
       <GridActionsCellItem
-        ref={actionCellRef}
         disabled={disabled}
         icon={<Edit fontSize="small" />}
-        title={text}
+        title="Write Register"
         label={''}
         data-testid={`write-action-${address}`}
-        onClick={() => {
-          apiRef.current.selectRow(address, true, true)
-          setOpen(true)
-        }}
+        onClick={handleOpen}
         color="primary"
       />
       {open && (
         <WriteModal
-          open={open}
-          onClose={() => setOpen(false)}
+          onClose={handleClose}
+          groupId={groupId}
           address={address}
-          actionCellRef={actionCellRef}
-          type={type}
+          byteOrder={byteOrder}
         />
       )}
     </>
   )
 })
 
-export const writeActionColumn = (type: RegisterType): GridActionsColDef<RegisterData> => ({
+/** The pencil of a holding register. A row a scan found is in no group to write from. */
+export const writeActionColumn: GridActionsColDef<GridPointRow> = {
   field: 'actions',
   type: 'actions',
   headerName: '',
   minWidth: 40,
   maxWidth: 40,
-  getActions: ({ row }): ReactElement[] => {
-    return row.isScanned
+  getActions: ({ row: { id, groupId, address, byteOrder } }): ReactElement[] =>
+    groupId === SCAN_GROUP_ID || byteOrder === undefined
       ? []
-      : [<Action key={`write_action_${row.id}`} address={row.id} type={type} />]
-  }
-})
+      : [
+          <Action
+            key={`write_action_${id}`}
+            rowId={id}
+            groupId={groupId}
+            address={address}
+            byteOrder={byteOrder}
+          />
+        ]
+}

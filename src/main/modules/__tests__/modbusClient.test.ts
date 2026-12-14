@@ -1,7 +1,20 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import type { Protocol, RawTransaction, WriteParameters } from '@shared'
+import {
+  byteOrderFlags,
+  createRegisters,
+  emptyReadGroups,
+  groupsFromToolbarRange,
+  isNumberRegister,
+  type ByteOrder,
+  type Protocol,
+  type RawTransaction,
+  type ReadGroup,
+  type ReadGroupResult,
+  type RegisterType,
+  type WriteParameters
+} from '@shared'
 import type { Windows } from '../../windows'
 import { AppState } from '../../state'
 
@@ -160,6 +173,21 @@ const createMockWindows = (): Windows =>
     })
   }) as unknown as Windows
 
+/** A register group. `aBitGroup` is the one for coils and discrete inputs. */
+const aGroup = (
+  id: string,
+  address: number,
+  length: number,
+  byteOrder: ByteOrder = 'ABCD'
+): ReadGroup => ({ id, name: id, address, length, byteOrder })
+
+const aBitGroup = (id: string, address: number, length: number): ReadGroup => ({
+  id,
+  name: id,
+  address,
+  length
+})
+
 describe('ModbusClient', () => {
   let client: ModbusClient
   let windows: Windows
@@ -181,7 +209,24 @@ describe('ModbusClient', () => {
     windows = createMockWindows()
     appState = new AppState()
     client = new ModbusClient({ appState, windows })
+    askFor('holding_registers', 0, 10)
   })
+
+  /** One group and no other, so a read is this one request. */
+  const askFor = (
+    type: RegisterType,
+    address: number,
+    length: number,
+    byteOrder?: ByteOrder
+  ): void =>
+    appState.setReadGroups({
+      ...emptyReadGroups(),
+      [type]: [
+        isNumberRegister(type)
+          ? aGroup('default', address, length, byteOrder)
+          : aBitGroup('default', address, length)
+      ]
+    })
 
   afterEach(() => {
     vi.useRealTimers()
@@ -280,15 +325,15 @@ describe('ModbusClient', () => {
   }
 
   /**
-   * Hold every holding-register read open until the test lets it answer.
+   * Hold every read of one kind open until the test lets it answer.
    *
    * A poll chain is only observable while its read is in flight: that is where
    * a second `startPolling` finds it and where `stopPolling` leaves it holding
    * no timer handle.
    */
-  const gateTheReads = () => {
+  const gateTheReads = (method: 'readHoldingRegisters' | 'readCoils' = 'readHoldingRegisters') => {
     const gates: Array<() => void> = []
-    mockModbusRTU.readHoldingRegisters.mockImplementation(
+    mockModbusRTU[method].mockImplementation(
       () =>
         new Promise((resolve) => {
           gates.push(() => resolve({ data: [100], buffer: Buffer.from([0x00, 0x64]) }))
@@ -628,10 +673,12 @@ describe('ModbusClient', () => {
         new Set([
           'backend_message',
           'client_state',
+          'scan_started',
           'register_data',
           'transaction',
           'scan_unit_id_result',
-          'address_groups',
+          'read_group_result',
+          'connection_health',
           'scan_progress'
         ])
       )
@@ -805,7 +852,7 @@ describe('ModbusClient', () => {
     const SPEC =
       'Modbus exception 11: Gateway target device failed to respond (device is usually not present on the network)'
 
-    it('reaches the message as the spec says it', async () => {
+    it('reaches the status as the spec says it', async () => {
       await connectClient()
       mockModbusRTU.readHoldingRegisters.mockRejectedValue(
         Object.assign(new Error(LIBRARY), { modbusCode: 11 })
@@ -813,9 +860,7 @@ describe('ModbusClient', () => {
 
       await client.read()
 
-      const messages = getWindowCalls('backend_message').map((message) => message[1].message)
-      expect(messages.some((message) => message.startsWith(SPEC))).toBe(true)
-      expect(messages.some((message) => message.includes('retry request again later'))).toBe(false)
+      expect(client.groupStatuses.default?.message).toBe(SPEC)
     })
 
     it('leaves an error with no message to say Connection error', async () => {
@@ -836,8 +881,7 @@ describe('ModbusClient', () => {
 
       await client.read()
 
-      const messages = getWindowCalls('backend_message').map((message) => message[1].message)
-      expect(messages.some((message) => message.startsWith(busy))).toBe(true)
+      expect(client.groupStatuses.default?.message).toBe(busy)
     })
   })
 
@@ -1022,6 +1066,276 @@ describe('ModbusClient', () => {
       })
     })
 
+    /**
+     * A drop with a request out or waiting.
+     *
+     * The drop wakes whoever waits for that request, and each finds the
+     * connection gone while the reconnect is armed. The state stays
+     * `connecting` then, because the reconnect is what decides how it ends.
+     */
+    describe('a request that finds the connection gone', () => {
+      const aCoilWrite: WriteParameters = { address: 5, type: 'coils', value: [true], single: true }
+      let connectsBefore: number
+      let statesBefore: number
+
+      const drop = (): void => {
+        connectsBefore = mockModbusRTU.connectTCP.mock.calls.length
+        statesBefore = getWindowCalls('client_state').length
+        mockModbusRTU.isOpen = false
+        fireClientEvent('close')
+      }
+      const reconnects = (): number => mockModbusRTU.connectTCP.mock.calls.length - connectsBefore
+      /** Every connect state the window was told since the drop, without repeats. */
+      const statesSince = (): string[] =>
+        getWindowCalls('client_state')
+          .slice(statesBefore)
+          .map((call) => String(call[1].connectState))
+          .filter((state, index, all) => state !== all[index - 1])
+      const messages = (): string[] =>
+        getWindowCalls('backend_message').map((call) => String(call[1].message))
+
+      /** Up to the reconnect, the state stands still. Past it, nothing is left armed. */
+      const expectOneReconnect = async (): Promise<void> => {
+        await vi.advanceTimersByTimeAsync(2900)
+        expect(reconnects()).toBe(0)
+        expect(statesSince()).toEqual(['connecting'])
+
+        setupHoldingRegisterReadMock([100])
+        await vi.advanceTimersByTimeAsync(200)
+        expect(statesSince()).toEqual(['connecting', 'connected'])
+        await vi.advanceTimersByTimeAsync(15000)
+        expect(reconnects()).toBe(1)
+        expect(statesSince()).toEqual(['connecting', 'connected'])
+      }
+
+      const pollWithAReadOut = async (): Promise<void> => {
+        await connectClient()
+        gateTheReads()
+        client.startPolling()
+        await vi.advanceTimersByTimeAsync(0)
+      }
+
+      it('a write that waits for the poll is not sent', async () => {
+        await pollWithAReadOut()
+        const written = client.write(aCoilWrite)
+        drop()
+
+        expect(await written).toEqual({ written: false, reason: 'not_connected' })
+        expect(messages()).toContain('Cannot write, not connected')
+        await expectOneReconnect()
+        expect(mockModbusRTU.writeFC5).not.toHaveBeenCalled()
+        expect(client.state.polling).toBe(true)
+        client.stopPolling()
+      })
+
+      it('a write on the wire reads nothing back', async () => {
+        await connectClient()
+        askFor('coils', 0, 10)
+        const written = client.write(aCoilWrite)
+        drop()
+
+        expect(await written).toEqual({
+          written: true,
+          error: 'The connection closed before the device answered'
+        })
+        expect(mockModbusRTU.readCoils).not.toHaveBeenCalled()
+        expect(messages()).not.toContain('Cannot read, not connected')
+        await expectOneReconnect()
+        expect(client.state.polling).toBe(false)
+      })
+
+      it('a write on the wire during a poll leaves the poll to resume', async () => {
+        await connectClient()
+        setupHoldingRegisterReadMock([100])
+        client.startPolling()
+        await vi.advanceTimersByTimeAsync(0)
+        const written = client.write({
+          address: 0,
+          type: 'holding_registers',
+          value: 1,
+          dataType: 'uint16',
+          single: true
+        })
+        drop()
+        await written
+
+        await expectOneReconnect()
+        expect(client.state.polling).toBe(true)
+        client.stopPolling()
+      })
+
+      it.each([
+        [
+          'register',
+          () => client.scanRegisters({ addressRange: [50, 51], length: 1, timeout: 1000 })
+        ],
+        [
+          'unit id',
+          () =>
+            client.scanUnitIds({
+              range: [5, 6],
+              address: 60,
+              length: 1,
+              registerTypes: ['holding_registers'],
+              timeout: 1000
+            })
+        ]
+      ])('a %s scan that waits for the poll gives the client up', async (_kind, scan) => {
+        await pollWithAReadOut()
+        const scanned = scan()
+        drop()
+
+        expect(await scanned).toEqual({ scanned: false, reason: 'not_connected' })
+        expect(messages()).toContain('Cannot scan, not connected')
+        expect(getLastClientState()).toMatchObject({
+          scanningRegisters: false,
+          scanningUnitIds: false
+        })
+        await expectOneReconnect()
+        // The scan ended the poll, so there is none to resume.
+        expect(client.state.polling).toBe(false)
+        expect(await scan()).toMatchObject({ scanned: true, stopped: false })
+      })
+
+      it.each([
+        ['with its read out', 0],
+        ['between two rounds', 1]
+      ])('a poll dropped %s resumes after the reconnect', async (_case, answered) => {
+        await connectClient()
+        if (answered) setupHoldingRegisterReadMock([100])
+        else gateTheReads()
+        appState.updateRegisterConfig({ pollRate: 1000 })
+        client.startPolling()
+        await vi.advanceTimersByTimeAsync(10)
+        drop()
+
+        expect(getLastClientState().polling).toBe(false)
+        await expectOneReconnect()
+        expect(client.state.polling).toBe(true)
+        client.stopPolling()
+      })
+
+      it.each([
+        ['read', () => client.read()],
+        ['write', () => client.write(aCoilWrite)],
+        ['scan', () => client.scanRegisters({ addressRange: [0, 1], length: 1, timeout: 100 })]
+      ])('a %s asked for during the reconnect is refused', async (verb, ask) => {
+        await connectClient()
+        drop()
+
+        expect(await ask()).toMatchObject({ reason: 'not_connected' })
+        expect(messages()).toContain(`Cannot ${verb}, not connected`)
+        await expectOneReconnect()
+      })
+
+      it('a poll asked for during the reconnect leaves the one that is owed', async () => {
+        await pollWithAReadOut()
+        drop()
+        await vi.advanceTimersByTimeAsync(50)
+        client.startPolling()
+        expect(client.state.polling).toBe(false)
+
+        await expectOneReconnect()
+        expect(client.state.polling).toBe(true)
+        client.stopPolling()
+      })
+
+      it('a poll owed through a second drop resumes after the second reconnect', async () => {
+        await pollWithAReadOut()
+        drop()
+        // Reconnected at 3000, and the resume is due at 4000.
+        await vi.advanceTimersByTimeAsync(3500)
+        expect(client.state.connectState).toBe('connected')
+        drop()
+
+        await expectOneReconnect()
+        expect(client.state.polling).toBe(true)
+        client.stopPolling()
+      })
+
+      it('a poll stopped before it resumes stays stopped', async () => {
+        await pollWithAReadOut()
+        drop()
+        await vi.advanceTimersByTimeAsync(3500)
+        client.stopPolling()
+        await vi.advanceTimersByTimeAsync(5000)
+
+        expect(client.state.polling).toBe(false)
+      })
+
+      it.each([
+        ['while the reconnect is armed', 100],
+        ['in the second before the poll resumes', 3500]
+      ])('a Disconnect %s leaves nothing armed', async (_case, after) => {
+        await pollWithAReadOut()
+        const written = client.write(aCoilWrite)
+        drop()
+        await written
+        await vi.advanceTimersByTimeAsync(after)
+        const connects = mockModbusRTU.connectTCP.mock.calls.length
+
+        await client.disconnect()
+        expect(getLastClientState().connectState).toBe('disconnected')
+        const sent = getWindowCalls('client_state').length
+        await vi.advanceTimersByTimeAsync(20000)
+
+        expect(mockModbusRTU.connectTCP.mock.calls.length).toBe(connects)
+        expect(getWindowCalls('client_state').length).toBe(sent)
+        expect(client.state).toMatchObject({ connectState: 'disconnected', polling: false })
+      })
+
+      it('a Disconnect while the reconnect is opening ends it', async () => {
+        await pollWithAReadOut()
+        drop()
+        mockModbusRTU.connectTCP.mockImplementation(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 1000))
+          mockModbusRTU.isOpen = true
+        })
+        await vi.advanceTimersByTimeAsync(3500)
+        expect(reconnects()).toBe(1)
+
+        await client.disconnect()
+        await vi.advanceTimersByTimeAsync(20000)
+
+        expect(reconnects()).toBe(1)
+        expect(mockModbusRTU.close).toHaveBeenCalledTimes(1)
+        expect(client.state).toMatchObject({ connectState: 'disconnected', polling: false })
+      })
+
+      it('a poll is not resumed by a later connection', async () => {
+        await pollWithAReadOut()
+        drop()
+        await client.disconnect()
+        await connectClient()
+        drop()
+
+        await expectOneReconnect()
+        expect(client.state.polling).toBe(false)
+      })
+
+      it('giving up leaves no reconnect armed', async () => {
+        await connectClient()
+        for (let i = 0; i < 5; i++) drop()
+        expect(messages()).toContain('Too many consecutive reconnect attempts, giving up')
+        await vi.advanceTimersByTimeAsync(20000)
+
+        expect(reconnects()).toBe(0)
+        expect(client.state.connectState).toBe('disconnected')
+      })
+
+      // The error event reports the disconnect and leaves the poll to find it.
+      it('a poll ends once an error has disconnected the client', async () => {
+        await connectClient()
+        setupHoldingRegisterReadMock([100])
+        client.startPolling()
+        await vi.advanceTimersByTimeAsync(10)
+        fireClientEvent('error', new Error('socket hang up'))
+        await vi.advanceTimersByTimeAsync(5000)
+
+        expect(getLastClientState()).toMatchObject({ connectState: 'disconnected', polling: false })
+      })
+    })
+
     it('does not reconnect after deliberate disconnect', async () => {
       await connectClient()
       await client.disconnect()
@@ -1168,20 +1482,19 @@ describe('ModbusClient', () => {
             gates.push(() => resolve({ data: [100], buffer: Buffer.from([0x00, 0x64]) }))
           })
       )
-      // Chain A, stopped, then chain B started from the window while A's read is out.
+      // Chain A, stopped, then chain B started from the window while A's read is
+      // out. B's read waits for A's.
       client.startPolling()
       await vi.advanceTimersByTimeAsync(100)
       client.stopPolling()
       client.startPolling()
       await vi.advanceTimersByTimeAsync(100)
-      expect(gates).toHaveLength(2)
+      expect(gates).toHaveLength(1)
 
       let settled = false
       const stopped = client.stopPollingAndWait().then(() => {
         settled = true
       })
-      // B answers first; A is still on the wire.
-      gates[1]?.()
       await vi.advanceTimersByTimeAsync(100)
       expect(settled).toBe(false)
 
@@ -1189,6 +1502,8 @@ describe('ModbusClient', () => {
       await vi.advanceTimersByTimeAsync(100)
       await stopped
       expect(settled).toBe(true)
+      // B was stopped before its turn came, so it asked for nothing.
+      expect(gates).toHaveLength(1)
     })
 
     it('clears polling state on stopPolling', async () => {
@@ -1285,13 +1600,16 @@ describe('ModbusClient', () => {
 
       client.startPolling()
       await vi.advanceTimersByTimeAsync(0)
-      // The first chain cannot take its read back, so both are in flight and
-      // what the second start must not leave behind is a second chain.
+      // The first chain cannot take its read back, so the second one waits for
+      // it, and what the first must not leave behind is a chain of its own.
       client.stopPolling()
       client.startPolling()
       await vi.advanceTimersByTimeAsync(0)
-      expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalledTimes(2)
+      expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalledTimes(1)
 
+      gates.resolveAll()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalledTimes(2)
       gates.resolveAll()
       await vi.advanceTimersByTimeAsync(1000)
 
@@ -1626,48 +1944,840 @@ describe('ModbusClient', () => {
 
   // A caller in main asks a read for its values rather than listening for
   // `register_data`, so what `read` answers has to be what the window was sent.
-  describe('what a read answers its caller', () => {
-    it('answers the rows and the groups the window was sent', async () => {
+  describe('read groups', () => {
+    const illegalAddress = () =>
+      Object.assign(new Error('Modbus exception 2: Illegal data address'), { modbusCode: 2 })
+
+    /** What modbus-serial throws, which it names and does not export. */
+    const timedOut = () =>
+      Object.assign(new Error('Timed out'), {
+        name: 'TransactionTimedOutError',
+        errno: 'ETIMEDOUT'
+      })
+
+    const results = (): ReadGroupResult[] =>
+      getWindowCalls('read_group_result').map((call) => call[1])
+    const outcomes = () => results().map(({ groupId, status }) => [groupId, status.outcome])
+
+    /** The address of every holding register request, in the order it went out. */
+    const askedFor = () =>
+      mockModbusRTU.readHoldingRegisters.mock.calls.map((call: unknown[]) => call[0])
+
+    /** Holding reads answered one at a time, by the test. */
+    const gateEachRead = () => {
+      const gates: Array<() => void> = []
+      mockModbusRTU.readHoldingRegisters.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            gates.push(() => resolve({ data: [100], buffer: Buffer.from([0x00, 0x64]) }))
+          })
+      )
+      return async (index: number): Promise<void> => {
+        const gate = gates[index]
+        if (!gate) throw new Error(`read ${index} never went out`)
+        gate()
+        await vi.advanceTimersByTimeAsync(0)
+      }
+    }
+
+    const holding = (...groups: ReadGroup[]) =>
+      appState.setReadGroups({ ...emptyReadGroups(), holding_registers: groups })
+    const three = [aGroup('a', 0, 1), aGroup('b', 10, 1), aGroup('c', 20, 1)]
+
+    const answerCoilWrites = () =>
+      mockModbusRTU.writeFC5.mockImplementation(
+        (_unitId: number, _address: number, _value: boolean, next: (error: null) => void) =>
+          next(null)
+      )
+
+    it('reads every type in order, the hidden groups too', async () => {
       await connectClient()
-      appState.updateRegisterConfig({ type: 'holding_registers', address: 0, length: 2 })
-      setupHoldingRegisterReadMock([100, 200])
+      const order: string[] = []
+      const answering = (name: string) => async () => {
+        order.push(name)
+        return { data: [true], buffer: Buffer.from([0x00, 0x01]) }
+      }
+      mockModbusRTU.readCoils.mockImplementation(answering('coils'))
+      mockModbusRTU.readDiscreteInputs.mockImplementation(answering('discrete_inputs'))
+      mockModbusRTU.readInputRegisters.mockImplementation(answering('input_registers'))
+      mockModbusRTU.readHoldingRegisters.mockImplementation(answering('holding_registers'))
+      appState.setReadGroups({
+        holding_registers: [aGroup('h', 0, 1)],
+        input_registers: [{ ...aGroup('i', 0, 1), hidden: true }],
+        discrete_inputs: [aBitGroup('d', 0, 1)],
+        coils: [aBitGroup('c', 0, 1)]
+      })
+
+      await client.read()
+
+      expect(order).toEqual(['coils', 'discrete_inputs', 'input_registers', 'holding_registers'])
+      expect(results().map(({ groupId, type }) => [groupId, type])).toEqual([
+        ['c', 'coils'],
+        ['d', 'discrete_inputs'],
+        ['i', 'input_registers'],
+        ['h', 'holding_registers']
+      ])
+    })
+
+    it('leaves a failed group to itself', async () => {
+      await connectClient()
+      holding(...three)
+      mockModbusRTU.readHoldingRegisters.mockImplementation(async (address: number) => {
+        if (address === 10) throw illegalAddress()
+        return { data: [100], buffer: Buffer.from([0x00, 0x64]) }
+      })
+      const messagesBefore = getWindowCalls('backend_message').length
 
       const outcome = await client.read()
 
+      expect(outcomes()).toEqual([
+        ['a', 'ok'],
+        ['b', 'exception'],
+        ['c', 'ok']
+      ])
+      expect(results()[1]?.status.exceptionCode).toBe(2)
+      expect(results().map(({ rows }) => rows.length)).toEqual([1, 0, 1])
+      expect(client.state.connectState).toBe('connected')
+      expect(getWindowCalls('backend_message')).toHaveLength(messagesBefore)
       if (!outcome.read) throw new Error(`the read was refused: ${outcome.reason}`)
-      expect(outcome.data.map((row) => row.words?.uint16)).toEqual([100, 200])
-      expect(structuredClone(outcome.data)).toEqual(getWindowCalls('register_data')[0]?.[1])
-      expect(outcome.groups).toEqual([[0, 2]])
-      expect(getWindowCalls('address_groups')[0]?.[1]).toEqual([[0, 2]])
-      expect(outcome.errors).toEqual([])
+      expect(structuredClone(outcome.results)).toEqual(results())
+    })
+
+    it('counts an exception as a response and a timeout as none', async () => {
+      await connectClient()
+      holding(aGroup('a', 0, 1))
+      mockModbusRTU.readHoldingRegisters.mockRejectedValueOnce(illegalAddress())
+      await client.read()
+      const answeredAt = client.health.lastResponseAt
+      expect(answeredAt).toBe(Date.now())
+      expect(getWindowCalls('connection_health').at(-1)?.[1].lastResponseAt).toBe(answeredAt)
+
+      await vi.advanceTimersByTimeAsync(700)
+      mockModbusRTU.readHoldingRegisters.mockRejectedValueOnce(timedOut())
+      await client.read()
+
+      expect(results().at(-1)).toMatchObject({ status: { outcome: 'timeout' }, rows: [] })
+      expect(client.health.lastResponseAt).toBe(answeredAt)
+    })
+
+    it('calls a failure that is neither an exception nor a timeout an error', async () => {
+      await connectClient()
+      holding(aGroup('a', 0, 1))
+      mockModbusRTU.readHoldingRegisters.mockRejectedValue(new Error('CRC error'))
+
+      await client.read()
+
+      expect(results()[0]).toMatchObject({
+        status: { outcome: 'error', message: 'CRC error' },
+        rows: []
+      })
+      expect(client.health.lastResponseAt).toBeUndefined()
+    })
+
+    it('counts the failures in a row, and keeps when the group last succeeded', async () => {
+      await connectClient()
+      holding(aGroup('a', 0, 1))
+      for (let failure = 0; failure < 3; failure++) {
+        mockModbusRTU.readHoldingRegisters.mockRejectedValueOnce(timedOut())
+        await client.read()
+      }
+      setupHoldingRegisterReadMock([100])
+      await client.read()
+      const succeededAt = Date.now()
+
+      expect(results().map(({ status }) => status.consecutiveFailures)).toEqual([1, 2, 3, 0])
+      expect(results().map(({ status }) => status.lastSuccessAt)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        succeededAt
+      ])
+
+      await vi.advanceTimersByTimeAsync(500)
+      mockModbusRTU.readHoldingRegisters.mockRejectedValueOnce(timedOut())
+      await client.read()
+      expect(client.groupStatuses.a).toMatchObject({
+        outcome: 'timeout',
+        consecutiveFailures: 1,
+        lastSuccessAt: succeededAt
+      })
+    })
+
+    it('decodes each group in its own byte order', async () => {
+      await connectClient()
+      holding(aGroup('big', 0, 2, 'ABCD'), aGroup('swapped', 0, 2, 'CDAB'))
+      setupHoldingRegisterReadMock([0x3f80, 0x4000])
+
+      await client.read()
+
+      const bytes = Buffer.from([0x3f, 0x80, 0x40, 0x00])
+      const reordered = Buffer.from([0x40, 0x00, 0x3f, 0x80])
+      expect(results()[0]?.rows[0]?.words?.float).toBeCloseTo(bytes.readFloatBE(0), 4)
+      expect(results()[1]?.rows[0]?.words?.float).toBeCloseTo(reordered.readFloatBE(0), 4)
+      expect(results()[0]?.rows[0]?.words?.float).not.toBe(results()[1]?.rows[0]?.words?.float)
     })
 
     it.each([
-      ['BADC', false, [0x3412, 0x7856]],
-      ['DCBA', true, [0x7856, 0x3412]]
+      ['coils', 65500, 2000, 'readCoils', 36],
+      ['holding_registers', 0, 2000, 'readHoldingRegisters', 125]
     ] as const)(
-      'decodes a 32 bit value in %s once the register config says so',
-      async (_order, littleEndian, registers) => {
+      'sends the request the toolbar sent for %s from %i, %i long',
+      async (type, address, length, method, asked) => {
         await connectClient()
-        appState.updateRegisterConfig({
-          type: 'holding_registers',
-          address: 0,
-          length: 2,
-          littleEndian,
-          byteSwap: true
-        })
-        setupHoldingRegisterReadMock([...registers])
+        mockModbusRTU[method].mockResolvedValue({ data: [], buffer: Buffer.alloc(2) })
+        appState.setReadGroups(
+          groupsFromToolbarRange(
+            { type, address, length, littleEndian: false, byteSwap: false, addressBase: '0' },
+            () => 'only'
+          )
+        )
 
-        const outcome = await client.read()
+        await client.read()
 
-        if (!outcome.read) throw new Error(`the read was refused: ${outcome.reason}`)
-        expect(outcome.data[0]?.words?.uint32).toBe(0x12345678)
+        expect(mockModbusRTU[method].mock.calls).toEqual([[address, asked]])
       }
     )
 
+    describe('a group that changes under its status', () => {
+      const readOnce = async () => {
+        await connectClient()
+        setupHoldingRegisterReadMock([100])
+        holding(aGroup('a', 0, 1))
+        await client.read()
+        expect(client.groupStatuses.a?.outcome).toBe('ok')
+      }
+
+      it.each([
+        ['is moved', { holding_registers: [aGroup('a', 1, 1)] }],
+        ['is made longer', { holding_registers: [aGroup('a', 0, 2)] }],
+        ['goes to another type', { input_registers: [aGroup('a', 0, 1)] }],
+        ['is removed', {}]
+      ])('loses it when it %s', async (_change, groups) => {
+        await readOnce()
+
+        appState.setReadGroups({ ...emptyReadGroups(), ...groups })
+
+        expect(client.groupStatuses).toEqual({})
+      })
+
+      it('keeps it through a new name and being hidden', async () => {
+        await readOnce()
+
+        holding({ ...aGroup('a', 0, 1), name: 'Meter', hidden: true })
+
+        expect(client.groupStatuses.a?.outcome).toBe('ok')
+      })
+    })
+
+    describe('a unit id that changes', () => {
+      const readTwo = async () => {
+        await connectClient()
+        setupHoldingRegisterReadMock([100])
+        mockModbusRTU.readCoils.mockRejectedValue(timedOut())
+        appState.setReadGroups({
+          ...emptyReadGroups(),
+          coils: [aBitGroup('coil', 0, 1)],
+          holding_registers: [aGroup('a', 0, 1)]
+        })
+        await client.read()
+        expect(Object.keys(client.groupStatuses)).toEqual(['coil', 'a'])
+      }
+
+      it('takes every status with it, of every type', async () => {
+        await readTwo()
+
+        appState.updateConnectionConfig({ unitId: 9 })
+
+        expect(client.groupStatuses).toEqual({})
+      })
+
+      it('starts the failures in a row over', async () => {
+        await readTwo()
+        appState.updateConnectionConfig({ unitId: 9 })
+
+        await client.read()
+
+        expect(client.groupStatuses.coil?.consecutiveFailures).toBe(1)
+      })
+
+      it('keeps them when it is sent the unit id it has', async () => {
+        await readTwo()
+
+        appState.updateConnectionConfig({ unitId: appState.connectionConfig.unitId })
+
+        expect(Object.keys(client.groupStatuses)).toEqual(['coil', 'a'])
+      })
+    })
+
+    // Review focus 1
+    it('drops the answer of a group that was edited while its request was out', async () => {
+      await connectClient()
+      holding(aGroup('a', 0, 1))
+      const answer = gateEachRead()
+
+      const read = client.read()
+      holding(aGroup('a', 50, 1))
+      await answer(0)
+
+      expect(await read).toEqual({ read: false, reason: 'superseded' })
+      expect(results()).toEqual([])
+      expect(client.groupStatuses).toEqual({})
+    })
+
+    it('finishes the round when a group is renamed and another hidden during it', async () => {
+      await connectClient()
+      holding(...three)
+      const answer = gateEachRead()
+
+      const read = client.read()
+      holding(
+        { ...aGroup('a', 0, 1), name: 'Meter' },
+        { ...aGroup('b', 10, 1), hidden: true },
+        aGroup('c', 20, 1)
+      )
+      await answer(0)
+      await answer(1)
+      await answer(2)
+
+      expect(await read).toMatchObject({ read: true })
+      expect(outcomes()).toEqual([
+        ['a', 'ok'],
+        ['b', 'ok'],
+        ['c', 'ok']
+      ])
+      expect(Object.keys(client.groupStatuses)).toEqual(['a', 'b', 'c'])
+    })
+
+    // Review focus 3
+    describe('without any group', () => {
+      it('reads nothing, says why and stays free', async () => {
+        await connectClient()
+        appState.setReadGroups(emptyReadGroups())
+        const messagesBefore = getWindowCalls('backend_message').length
+
+        expect(await client.read()).toEqual({ read: false, reason: 'no_groups' })
+
+        expect(mockModbusRTU.readHoldingRegisters).not.toHaveBeenCalled()
+        expect(client.state.reading).toBe(false)
+        const messages = getWindowCalls('backend_message').slice(messagesBefore)
+        expect(messages.map((call) => call[1])).toEqual([
+          { message: 'There are no read groups to read', variant: 'warning', error: null }
+        ])
+      })
+
+      it('starts no poll', async () => {
+        await connectClient()
+        appState.setReadGroups(emptyReadGroups())
+
+        client.startPolling()
+
+        expect(client.state.polling).toBe(false)
+        expect(getWindowCalls('backend_message').at(-1)?.[1].message).toBe(
+          'There are no read groups to poll'
+        )
+      })
+
+      it('ends a poll that lost its last group, saying so once', async () => {
+        await connectClient()
+        setupHoldingRegisterReadMock([100])
+        client.startPolling()
+        await vi.advanceTimersByTimeAsync(0)
+
+        appState.setReadGroups(emptyReadGroups())
+        await vi.advanceTimersByTimeAsync(5000)
+
+        expect(client.state.polling).toBe(false)
+        const said = getWindowCalls('backend_message').filter((call) =>
+          call[1].message.startsWith('There are no read groups')
+        )
+        expect(said).toHaveLength(1)
+      })
+    })
+
+    // Review focus 4
+    describe('a connection that drops during a round', () => {
+      const drop = () => {
+        mockModbusRTU.isOpen = false
+        fireClientEvent('close')
+      }
+
+      it('leaves the groups it did not reach as they were', async () => {
+        await connectClient()
+        holding(...three)
+        setupHoldingRegisterReadMock([100])
+        await client.read()
+        const before = client.groupStatuses
+        const sentBefore = results().length
+        await vi.advanceTimersByTimeAsync(500)
+        // Between the first group's answer and the second group's request.
+        const send = vi.mocked(windows.send).getMockImplementation()
+        if (!send) throw new Error('the windows send nothing')
+        vi.mocked(windows.send).mockImplementation((event, payload, to) => {
+          send(event, payload, to)
+          if (event === 'read_group_result') drop()
+        })
+
+        await client.read()
+
+        expect(results().slice(sentBefore)).toHaveLength(1)
+        expect(client.groupStatuses.b).toEqual(before.b)
+        expect(client.groupStatuses.c).toEqual(before.c)
+      })
+
+      // No answer can come down a closed port, so the group did not time out.
+      it('marks no timeout on the group whose request was out', async () => {
+        await connectClient()
+        holding(...three)
+        gateEachRead()
+
+        const read = client.read()
+        await vi.advanceTimersByTimeAsync(0)
+        drop()
+
+        expect(await read).toEqual({ read: true, results: [] })
+        expect(results()).toEqual([])
+        expect(client.groupStatuses).toEqual({})
+        expect(client.state.reading).toBe(false)
+      })
+    })
+
+    // Review focus 5
+    it('asks for no further group once the poll is stopped', async () => {
+      await connectClient()
+      holding(
+        aGroup('a', 0, 1),
+        aGroup('b', 10, 1),
+        aGroup('c', 20, 1),
+        aGroup('d', 30, 1),
+        aGroup('e', 40, 1)
+      )
+      const answer = gateEachRead()
+      client.startPolling()
+      await vi.advanceTimersByTimeAsync(0)
+
+      client.stopPolling()
+      await answer(0)
+      await vi.advanceTimersByTimeAsync(5000)
+
+      expect(askedFor()).toEqual([0])
+    })
+
+    describe('a write', () => {
+      it('reads back the groups it reached and no other', async () => {
+        await connectClient()
+        answerCoilWrites()
+        mockModbusRTU.readCoils.mockResolvedValue({ data: [true], buffer: Buffer.from([1]) })
+        appState.setReadGroups({
+          ...emptyReadGroups(),
+          coils: [
+            aBitGroup('wide', 0, 10),
+            aBitGroup('one', 5, 1),
+            aBitGroup('ends before it', 0, 5),
+            aBitGroup('far', 20, 5)
+          ],
+          holding_registers: [aGroup('other type', 0, 10)]
+        })
+
+        await client.write({ address: 5, type: 'coils', value: [true], single: true })
+
+        expect(mockModbusRTU.readCoils.mock.calls).toEqual([
+          [0, 10],
+          [5, 1]
+        ])
+        expect(mockModbusRTU.readHoldingRegisters).not.toHaveBeenCalled()
+      })
+
+      it.each([
+        ['ends on its first register', 4, [4]],
+        ['starts after its last register', 6, []]
+      ])('that %s, counted in registers', async (_case, groupAddress, readBack) => {
+        await connectClient()
+        setupHoldingRegisterReadMock([0])
+        holding(aGroup('a', groupAddress, 1))
+        mockModbusRTU.writeFC16.mockImplementation(
+          (_unitId: number, _address: number, _words: number[], next: (error: null) => void) =>
+            next(null)
+        )
+
+        // Four registers, 1 to 4 and 2 to 5.
+        await client.write({
+          address: groupAddress === 4 ? 1 : 2,
+          type: 'holding_registers',
+          value: 1,
+          dataType: 'int64',
+          single: false
+        })
+
+        expect(askedFor()).toEqual(readBack)
+      })
+
+      it('sends the words in the byte order it names', async () => {
+        await connectClient()
+        mockModbusRTU.writeFC16.mockImplementation(
+          (_unitId: number, _address: number, _words: number[], next: (error: null) => void) =>
+            next(null)
+        )
+
+        await client.write({
+          address: 0,
+          type: 'holding_registers',
+          value: 0x12345678,
+          dataType: 'int32',
+          single: false,
+          byteOrder: 'DCBA'
+        })
+
+        expect(mockModbusRTU.writeFC16.mock.calls[0]?.[2]).toEqual(
+          createRegisters('int32', 0x12345678, byteOrderFlags('DCBA'))
+        )
+        expect(mockModbusRTU.writeFC16.mock.calls[0]?.[2]).toEqual([0x7856, 0x3412])
+      })
+
+      it('counts as a response', async () => {
+        await connectClient()
+        answerCoilWrites()
+
+        await client.write({ address: 5, type: 'coils', value: [true], single: true })
+
+        expect(client.health.lastResponseAt).toBe(Date.now())
+      })
+    })
+
+    describe('a write during a poll', () => {
+      const aCoilWrite: WriteParameters = { address: 5, type: 'coils', value: [true], single: true }
+      const order: string[] = []
+
+      const pollUpToTheSecondGroup = async () => {
+        order.length = 0
+        await connectClient()
+        appState.setReadGroups({ ...emptyReadGroups(), holding_registers: three })
+        const gates: Array<() => void> = []
+        mockModbusRTU.readHoldingRegisters.mockImplementation(
+          (address: number) =>
+            new Promise((resolve) => {
+              order.push(`read ${address}`)
+              gates.push(() => resolve({ data: [1], buffer: Buffer.from([0, 1]) }))
+            })
+        )
+        mockModbusRTU.writeFC5.mockImplementation(
+          (_unitId: number, address: number, _value: boolean, next: (error: null) => void) => {
+            order.push(`write ${address}`)
+            next(null)
+          }
+        )
+        const answer = async (index: number) => {
+          const gate = gates[index]
+          if (!gate) throw new Error(`read ${index} never went out`)
+          gate()
+          await vi.advanceTimersByTimeAsync(0)
+        }
+        client.startPolling()
+        await vi.advanceTimersByTimeAsync(0)
+        await answer(0)
+        return answer
+      }
+
+      it('goes out after the request on the wire and before the next group', async () => {
+        const answer = await pollUpToTheSecondGroup()
+
+        const write = client.write(aCoilWrite)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(order).toEqual(['read 0', 'read 10'])
+
+        await answer(1)
+
+        expect(await write).toEqual({ written: true })
+        expect(order).toEqual(['read 0', 'read 10', 'write 5', 'read 20'])
+        expect(client.state.polling).toBe(true)
+        expect(getWindowCalls('backend_message').map((call) => call[1].message)).not.toContain(
+          'Cannot write during a poll'
+        )
+        client.stopPolling()
+      })
+
+      it('reads back before the round goes on', async () => {
+        const answer = await pollUpToTheSecondGroup()
+        mockModbusRTU.writeFC6.mockImplementation(
+          (_unitId: number, address: number, _value: number, next: (error: null) => void) => {
+            order.push(`write ${address}`)
+            next(null)
+          }
+        )
+
+        const write = client.write({
+          address: 0,
+          type: 'holding_registers',
+          value: 1,
+          dataType: 'uint16',
+          single: true
+        })
+        await answer(1)
+        await answer(2)
+        await write
+
+        expect(order).toEqual(['read 0', 'read 10', 'write 0', 'read 0', 'read 20'])
+        client.stopPolling()
+      })
+
+      it('holds back a round that comes due while it is on the wire', async () => {
+        await connectClient()
+        setupHoldingRegisterReadMock([100])
+        client.startPolling()
+        await vi.advanceTimersByTimeAsync(0)
+        const finish: Array<() => void> = []
+        mockModbusRTU.writeFC5.mockImplementation(
+          (_unitId: number, _address: number, _value: boolean, next: (error: null) => void) => {
+            finish.push(() => next(null))
+          }
+        )
+
+        const write = client.write(aCoilWrite)
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalledTimes(1)
+
+        finish.forEach((next) => next())
+        await write
+        await vi.advanceTimersByTimeAsync(0)
+        expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalledTimes(2)
+        client.stopPolling()
+      })
+
+      it('is not sent when the connection goes while it waits', async () => {
+        await pollUpToTheSecondGroup()
+
+        const write = client.write(aCoilWrite)
+        mockModbusRTU.isOpen = false
+        fireClientEvent('close')
+
+        expect(await write).toEqual({ written: false, reason: 'not_connected' })
+        expect(mockModbusRTU.writeFC5).not.toHaveBeenCalled()
+        expect(client.state.writing).toBe(false)
+      })
+
+      it('is still refused during a scan', async () => {
+        await connectClient()
+        gateTheReads()
+        void client.scanRegisters({ addressRange: [50, 69], length: 10, timeout: 1000 })
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(await client.write(aCoilWrite)).toEqual({ written: false, reason: 'busy' })
+        client.stopScanningRegisters()
+      })
+    })
+
+    /** Requests in the order they went out, each with the unit id it went to. */
+    describe('a unit id that changes while a write waits for the wire', () => {
+      const wire: string[] = []
+
+      /** A poll with its one read of unit 1 out, and reads answered by the test. */
+      const pollUnitOne = async () => {
+        wire.length = 0
+        await connectClient()
+        holding(aGroup('a', 0, 2))
+        const gates: Array<() => void> = []
+        mockModbusRTU.readHoldingRegisters.mockImplementation(
+          (address: number) =>
+            new Promise((resolve) => {
+              const unitId = mockModbusRTU.setID.mock.calls.at(-1)?.[0]
+              wire.push(`read ${address} of unit ${unitId}`)
+              gates.push(() => resolve({ data: [7, 7], buffer: Buffer.from([0, 7, 0, 7]) }))
+            })
+        )
+        for (const method of ['writeFC5', 'writeFC6', 'writeFC15', 'writeFC16'] as const) {
+          mockModbusRTU[method].mockImplementation(
+            (unitId: number, address: number, _value: unknown, next: (error: null) => void) => {
+              wire.push(`${method} ${address} of unit ${unitId}`)
+              next(null)
+            }
+          )
+        }
+        client.startPolling()
+        await vi.advanceTimersByTimeAsync(0)
+        return async (index: number): Promise<void> => {
+          const gate = gates[index]
+          if (!gate) throw new Error(`read ${index} never went out`)
+          gate()
+          await vi.advanceTimersByTimeAsync(0)
+        }
+      }
+
+      const words = { address: 0, type: 'holding_registers', value: 1, dataType: 'uint16' } as const
+
+      it.each<[string, WriteParameters, string[]]>([
+        ['writeFC5', { address: 5, type: 'coils', value: [true], single: true }, []],
+        ['writeFC15', { address: 5, type: 'coils', value: [true, false], single: false }, []],
+        ['writeFC6', { ...words, single: true }, ['read 0 of unit 1']],
+        ['writeFC16', { ...words, single: false }, ['read 0 of unit 1']]
+      ])('sends %s and its read back to the unit it was asked for', async (method, write, back) => {
+        const answer = await pollUnitOne()
+
+        const written = client.write(write)
+        appState.updateConnectionConfig({ unitId: 2 })
+        await answer(0)
+        if (back.length > 0) await answer(1)
+
+        expect(await written).toEqual({ written: true })
+        expect(wire).toEqual(['read 0 of unit 1', `${method} ${write.address} of unit 1`, ...back])
+        client.stopPolling()
+      })
+
+      it('sends the words of a raw write to the unit it was asked for', async () => {
+        const answer = await pollUnitOne()
+
+        void client.writeRaw({ type: 'holding_registers', address: 9, words: [1], single: false })
+        appState.updateConnectionConfig({ unitId: 2 })
+        await answer(0)
+
+        expect(wire).toEqual(['read 0 of unit 1', 'writeFC16 9 of unit 1'])
+        client.stopPolling()
+      })
+
+      it('shows no value the read back got from the unit before', async () => {
+        const answer = await pollUnitOne()
+
+        const written = client.write({ ...words, single: true })
+        appState.updateConnectionConfig({ unitId: 2 })
+        await answer(0)
+        await answer(1)
+        await written
+
+        expect(wire.at(-1)).toBe('read 0 of unit 1')
+        expect(results()).toEqual([])
+        expect(client.groupStatuses).toEqual({})
+        client.stopPolling()
+      })
+
+      // The round comes due while the read back has the client on unit 1.
+      it('polls the new unit after the read back of the old one', async () => {
+        const answer = await pollUnitOne()
+
+        const written = client.write({ ...words, single: true })
+        appState.updateConnectionConfig({ unitId: 2 })
+        await answer(0)
+        await vi.advanceTimersByTimeAsync(1500)
+        await answer(1)
+        await written
+        await answer(2)
+
+        expect(wire).toEqual([
+          'read 0 of unit 1',
+          'writeFC6 0 of unit 1',
+          'read 0 of unit 1',
+          'read 0 of unit 2'
+        ])
+        expect(outcomes()).toEqual([['a', 'ok']])
+        client.stopPolling()
+      })
+
+      // The byte order is part of what is written, and the timeout is not.
+      it('keeps the byte order it was asked in, and takes the timeout of the moment', async () => {
+        const answer = await pollUnitOne()
+
+        const { address, type, value } = words
+        void client.write({ address, type, value, dataType: 'int32', single: false })
+        appState.updateRegisterConfig({ littleEndian: true, timeout: 1234 })
+        await answer(0)
+
+        expect(mockModbusRTU.writeFC16.mock.calls[0]?.[2]).toEqual([0, 1])
+        expect(mockModbusRTU.setTimeout.mock.calls.at(-1)).toEqual([1234])
+        client.stopPolling()
+      })
+
+      it('shows the read back where the unit id stayed', async () => {
+        const answer = await pollUnitOne()
+
+        const written = client.write({ ...words, single: true })
+        await answer(0)
+        await answer(1)
+        await written
+
+        expect(outcomes()).toEqual([
+          ['a', 'ok'],
+          ['a', 'ok']
+        ])
+        client.stopPolling()
+      })
+    })
+
+    // `destroy` clears modbus-serial's own timers, so nothing else would ever
+    // settle the request, and the next connection would wait behind it.
+    it('reads again after a disconnect that destroyed a port with a request out', async () => {
+      await connectClient()
+      gateTheReads()
+      client.startPolling()
+      await vi.advanceTimersByTimeAsync(0)
+      mockModbusRTU.close.mockImplementation(() => {})
+      void client.disconnect()
+      await vi.advanceTimersByTimeAsync(5000)
+
+      await connectClient()
+      setupHoldingRegisterReadMock([100])
+
+      expect(await client.read()).toMatchObject({ read: true })
+      expect(outcomes()).toEqual([['default', 'ok']])
+    })
+
+    describe('the connection health', () => {
+      it('counts the reconnect attempts and goes back to 0 when they are given up', async () => {
+        await connectClient()
+        await vi.advanceTimersByTimeAsync(11000)
+        mockModbusRTU.connectTCP.mockRejectedValue(new Error('refused'))
+        mockModbusRTU.isOpen = false
+
+        fireClientEvent('close')
+        expect(client.health.reconnectAttempt).toBe(1)
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(client.health.reconnectAttempt).toBe(2)
+
+        await vi.advanceTimersByTimeAsync(20000)
+        expect(client.state.connectState).toBe('disconnected')
+        expect(client.health.reconnectAttempt).toBe(0)
+        expect(getWindowCalls('connection_health').map((call) => call[1].reconnectAttempt)).toEqual(
+          [1, 2, 3, 4, 5, 0]
+        )
+      })
+
+      it('starts over on a new connection', async () => {
+        await connectClient()
+        setupHoldingRegisterReadMock([100])
+        await client.read()
+        expect(client.health.lastResponseAt).toBeDefined()
+        await client.disconnect()
+        mockModbusRTU.isOpen = false
+
+        await connectClient()
+
+        expect(client.health.lastResponseAt).toBeUndefined()
+        expect(getWindowCalls('connection_health').at(-1)?.[1].lastResponseAt).toBeUndefined()
+      })
+
+      it('counts the answers of both scans', async () => {
+        await connectClient()
+        setupHoldingRegisterReadMock([100])
+        await client.scanRegisters({ addressRange: [0, 0], length: 1, timeout: 1000 })
+        expect(client.health.lastResponseAt).toBe(Date.now())
+
+        await vi.advanceTimersByTimeAsync(100)
+        mockModbusRTU.readHoldingRegisters.mockRejectedValue(illegalAddress())
+        await client.scanUnitIds({
+          range: [1, 1],
+          address: 0,
+          length: 1,
+          registerTypes: ['holding_registers'],
+          timeout: 1000
+        })
+        expect(client.health.lastResponseAt).toBe(Date.now())
+      })
+    })
+  })
+
+  describe('what a read answers its caller', () => {
     it('answers not_connected and puts nothing on the wire while disconnected', async () => {
       expect(await client.read()).toEqual({ read: false, reason: 'not_connected' })
       expect(mockModbusRTU.readHoldingRegisters).not.toHaveBeenCalled()
+      expect(getWindowCalls('backend_message').at(-1)?.[1].message).toBe(
+        'Cannot read, not connected'
+      )
     })
 
     it('answers busy while a poll owns the client', async () => {
@@ -1682,361 +2792,43 @@ describe('ModbusClient', () => {
       client.stopPolling()
     })
 
-    // The window drops such a read by being sent nothing, so a caller that got
-    // the rows anyway would hold the old unit's values under the new unit id.
-    it('answers superseded when the unit id changes while the read is out', async () => {
+    // modbus-serial answers a bit read with eight booleans per byte.
+    it.each([
+      ['coils', 'readCoils'],
+      ['discrete_inputs', 'readDiscreteInputs']
+    ] as const)('answers as many %s as the group is long', async (type, method) => {
       await connectClient()
-      const gated = gateTheReads()
-
-      const pending = client.read()
-      await vi.advanceTimersByTimeAsync(0)
-      appState.updateConnectionConfig({ unitId: 7 })
-      gated.resolveAll()
-
-      expect(await pending).toEqual({ read: false, reason: 'superseded' })
-      expect(getWindowCalls('register_data')).toEqual([])
-    })
-
-    it('answers a read that changed nothing it was addressed to', async () => {
-      await connectClient()
-      const gated = gateTheReads()
-
-      const pending = client.read()
-      await vi.advanceTimersByTimeAsync(0)
-      appState.updateRegisterConfig({ pollRate: 2000 })
-      gated.resolveAll()
-
-      expect((await pending).read).toBe(true)
-    })
-
-    it('names the group a toolbar read failed on, beside no rows', async () => {
-      await connectClient()
-      appState.updateRegisterConfig({ type: 'holding_registers', address: 10, length: 3 })
-      mockModbusRTU.readHoldingRegisters.mockRejectedValue(new Error('Timed out'))
-
-      const outcome = await client.read()
-
-      expect(outcome).toEqual({
-        read: true,
-        data: [],
-        groups: [[10, 3]],
-        errors: [{ group: [10, 3], message: 'Timed out' }]
-      })
-    })
-
-    it('names the group a configured read failed on, beside its error rows', async () => {
-      await connectClient()
-      appState.setReadConfiguration(true)
-      appState.setRegisterMapping({
-        coils: {},
-        discrete_inputs: {},
-        input_registers: {},
-        holding_registers: { 0: { dataType: 'uint16' }, 100: { dataType: 'uint16' } }
-      })
-      mockModbusRTU.readHoldingRegisters.mockImplementation(async (address: number) => {
-        if (address === 100) throw new Error('Illegal data address')
-        return { data: [5], buffer: Buffer.from([0x00, 0x05]) }
+      askFor(type, 4, 3)
+      mockModbusRTU[method].mockResolvedValue({
+        data: [true, false, true, true, true, true, true, true],
+        buffer: Buffer.from([0xfd])
       })
 
-      const outcome = await client.read()
+      await client.read()
 
-      if (!outcome.read) throw new Error(`the read was refused: ${outcome.reason}`)
-      expect(outcome.errors).toEqual([{ group: [100, 1], message: 'Illegal data address' }])
-      expect(outcome.data.map((row) => [row.id, row.error])).toEqual([
-        [0, undefined],
-        [100, 'Illegal data address']
+      const rows = getWindowCalls('read_group_result')[0]?.[1].rows
+      expect(rows.map((row: { id: number; bit: boolean }) => [row.id, row.bit])).toEqual([
+        [4, true],
+        [5, false],
+        [6, true]
       ])
     })
-  })
 
-  describe('read with data', () => {
-    it('reads holding registers and sends data', async () => {
-      await connectClient()
-      setupHoldingRegisterReadMock([100, 200])
-
-      await client.read()
-
-      const dataCalls = getWindowCalls('register_data')
-      expect(dataCalls.length).toBe(1)
-      expect(dataCalls[0]?.[1].length).toBe(2)
-    })
-
-    it('sends address groups alongside data', async () => {
+    it('reads only the groups it is asked for', async () => {
       await connectClient()
       setupHoldingRegisterReadMock([100])
-
-      await client.read()
-
-      const groupCalls = getWindowCalls('address_groups')
-      expect(groupCalls.length).toBe(1)
-    })
-
-    it('reads coils and sends data', async () => {
-      await connectClient()
-      appState.updateRegisterConfig({ type: 'coils' })
-      mockModbusRTU.readCoils.mockImplementation(async (address: number, length: number) => {
-        mockModbusRTU._transactions = { '1': createMockTransaction(address, length) }
-        return { data: [true, false, true], buffer: Buffer.from([0x05]) }
+      appState.setReadGroups({
+        ...emptyReadGroups(),
+        holding_registers: [aGroup('a', 0, 1), aGroup('b', 10, 1)]
       })
 
-      await client.read()
+      await client.read({ groupIds: ['b'] })
 
-      const dataCalls = getWindowCalls('register_data')
-      expect(dataCalls.length).toBe(1)
-    })
-
-    // A toolbar read has one group, `[address, registerConfig.length]`, so the
-    // row count is that length whatever the device padded its answer to.
-    it('reads the configured length of coils, not what the byte held', async () => {
-      await connectClient()
-      appState.updateRegisterConfig({ type: 'coils', address: 0, length: 3 })
-      mockModbusRTU.readCoils.mockImplementation(async (address: number, length: number) => {
-        mockModbusRTU._transactions = { '1': createMockTransaction(address, length) }
-        return {
-          data: [true, false, true, true, true, true, true, true],
-          buffer: Buffer.from([0xfd])
-        }
-      })
-
-      await client.read()
-
-      const sent = getWindowCalls('register_data')[0]?.[1]
-      expect(sent.map((row: { id: number }) => row.id)).toEqual([0, 1, 2])
-    })
-
-    it('reads discrete inputs and sends data', async () => {
-      await connectClient()
-      appState.updateRegisterConfig({ type: 'discrete_inputs' })
-      mockModbusRTU.readDiscreteInputs.mockImplementation(
-        async (address: number, length: number) => {
-          mockModbusRTU._transactions = { '1': createMockTransaction(address, length) }
-          return { data: [false, true], buffer: Buffer.from([0x02]) }
-        }
-      )
-
-      await client.read()
-
-      const dataCalls = getWindowCalls('register_data')
-      expect(dataCalls.length).toBe(1)
-    })
-
-    it('reads input registers and sends data', async () => {
-      await connectClient()
-      appState.updateRegisterConfig({ type: 'input_registers' })
-      mockModbusRTU.readInputRegisters.mockImplementation(
-        async (address: number, length: number) => {
-          mockModbusRTU._transactions = { '1': createMockTransaction(address, length) }
-          return { data: [500], buffer: Buffer.from([0x01, 0xf4]) }
-        }
-      )
-
-      await client.read()
-
-      const dataCalls = getWindowCalls('register_data')
-      expect(dataCalls.length).toBe(1)
-    })
-
-    it('readConfiguration without backend mapping falls back to normal read', async () => {
-      await connectClient()
-      setupHoldingRegisterReadMock([100])
-
-      // readConfiguration is true but registerMapping was never synced to backend.
-      // The backend should fall back to [[address, length]] instead of silently
-      // producing no data.
-      appState.setReadConfiguration(true)
-
-      await client.read()
-
-      const dataCalls = getWindowCalls('register_data')
-      expect(dataCalls.length).toBe(1)
-      expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalled()
-    })
-
-    it('uses group-based reads when readConfiguration is true', async () => {
-      await connectClient()
-      appState.setReadConfiguration(true)
-      appState.setRegisterMapping({
-        coils: {},
-        discrete_inputs: {},
-        input_registers: {},
-        holding_registers: {
-          0: { dataType: 'uint16' },
-          100: { dataType: 'uint16' }
-        }
-      })
-      // Simple mock without _transactions to isolate the grouping logic
-      mockModbusRTU.readHoldingRegisters.mockResolvedValue({
-        data: [100],
-        buffer: Buffer.from([0x00, 0x64])
-      })
-
-      await client.read()
-
-      // Two groups: [0,1] and [100,1]
-      expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalledTimes(2)
-      expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalledWith(0, 1)
-      expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalledWith(100, 1)
-    })
-
-    // The toolbar's group is bounded by neither ceiling here.
-    // `RegisterConfigSchema` takes a length of 65535 at any address, and the
-    // type and the length travel on two channels, so main holds the old length
-    // for one round trip when the type changes under it.
-    it('stops the toolbar read at the last register', async () => {
-      await connectClient()
-      appState.updateRegisterConfig({ type: 'holding_registers', address: 65500, length: 125 })
-      setupHoldingRegisterReadMock([100])
-
-      await client.read()
-
-      expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalledWith(65500, 36)
-    })
-
-    it('stops the toolbar read at what one response carries', async () => {
-      await connectClient()
-      appState.updateRegisterConfig({ type: 'holding_registers', address: 0, length: 2000 })
-      setupHoldingRegisterReadMock([100])
-
-      await client.read()
-
-      expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalledWith(0, 125)
-    })
-
-    // A configured group is left whole. Its length is the data type's width, so
-    // cutting it reads part of a value and `convertRegisterData` answers 0 to a
-    // 64 bit type it has not got the registers for. Refused, the address gets
-    // an error row, which is the truth about a mapping that runs off the end.
-    it('leaves a configured group that runs off the end whole', async () => {
-      await connectClient()
-      appState.setReadConfiguration(true)
-      appState.setRegisterMapping({
-        coils: {},
-        discrete_inputs: {},
-        input_registers: {},
-        holding_registers: {
-          65534: { dataType: 'int64' }
-        }
-      })
-      mockModbusRTU.readHoldingRegisters.mockResolvedValue({
-        data: [100],
-        buffer: Buffer.from([0x00, 0x64])
-      })
-
-      await client.read()
-
-      expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalledWith(65534, 4)
-    })
-
-    // The pair for the group above: a data type on a coil address parses,
-    // because the mapping schema is one object schema for all four types, and
-    // it is the only way a bit mapping gets one.
-    it('reads the toolbar window for a bit type, whatever the mapping carries', async () => {
-      await connectClient()
-      appState.updateRegisterConfig({ type: 'coils', address: 0, length: 10 })
-      appState.setReadConfiguration(true)
-      appState.setRegisterMapping({
-        coils: {
-          0: { dataType: 'uint16' },
-          100: { dataType: 'uint16' }
-        },
-        discrete_inputs: {},
-        input_registers: {},
-        holding_registers: {}
-      })
-      mockModbusRTU.readCoils.mockResolvedValue({
-        data: [true],
-        buffer: Buffer.from([0x01])
-      })
-
-      await client.read()
-
-      expect(mockModbusRTU.readCoils).toHaveBeenCalledTimes(1)
-      expect(mockModbusRTU.readCoils).toHaveBeenCalledWith(0, 10)
-    })
-
-    it('handles read error and continues to next group', async () => {
-      await connectClient()
-      appState.setReadConfiguration(true)
-      appState.setRegisterMapping({
-        coils: {},
-        discrete_inputs: {},
-        input_registers: {},
-        holding_registers: {
-          0: { dataType: 'uint16' },
-          100: { dataType: 'uint16' }
-        }
-      })
-
-      let callCount = 0
-      mockModbusRTU.readHoldingRegisters.mockImplementation(async () => {
-        callCount++
-        if (callCount === 1) throw new Error('read timeout')
-        return { data: [100], buffer: Buffer.from([0x00, 0x64]) }
-      })
-
-      await client.read()
-
-      // In readConfiguration mode, errors go into data rows, not snackbar messages
-      const dataCalls = getWindowCalls('register_data')
-      expect(dataCalls.length).toBeGreaterThan(0)
-      const sentData = dataCalls.at(-1)?.[1]
-      const errorRow = sentData.find((d: any) => d.id === 0)
-      expect(errorRow?.error).toContain('read timeout')
-
-      // Error rows get groupIndex 0 (first group failed)
-      expect(errorRow?.groupIndex).toBe(0)
-
-      // Successful rows get groupIndex 1 (second group succeeded)
-      const successRow = sentData.find((d: any) => d.id === 100)
-      expect(successRow?.groupIndex).toBe(1)
-
-      // Second group should still be read
-      expect(callCount).toBe(2)
-    })
-
-    it('sets groupIndex on readConfiguration rows', async () => {
-      await connectClient()
-      appState.setReadConfiguration(true)
-      appState.setRegisterMapping({
-        coils: {},
-        discrete_inputs: {},
-        input_registers: {},
-        holding_registers: {
-          0: { dataType: 'uint16' },
-          100: { dataType: 'uint16' }
-        }
-      })
-
-      let callCount = 0
-      mockModbusRTU.readHoldingRegisters.mockImplementation(async () => {
-        callCount++
-        return { data: [100], buffer: Buffer.from([0x00, 0x64]) }
-      })
-
-      await client.read()
-
-      const dataCalls = getWindowCalls('register_data')
-      expect(dataCalls.length).toBeGreaterThan(0)
-      const sentData = dataCalls.at(-1)?.[1]
-      // Two groups: [0,1] and [100,1] → groupIndex 0 and 1
-      const row0 = sentData.find((d: any) => d.id === 0)
-      const row100 = sentData.find((d: any) => d.id === 100)
-      expect(row0?.groupIndex).toBe(0)
-      expect(row100?.groupIndex).toBe(1)
-      expect(callCount).toBe(2)
-    })
-
-    it('emits "not connected" warning when disconnected', async () => {
-      await client.read()
-
-      const messages = getWindowCalls('backend_message')
-      expect(messages.some((m) => m[1].message.includes('not connected'))).toBe(true)
+      expect(mockModbusRTU.readHoldingRegisters.mock.calls).toEqual([[10, 1]])
     })
   })
 
-  // One port, one request at a time. A poll and the two scans were the three
-  // owners `_readLoopOwner` named, and a read in flight was not, so two callers
-  // asking at once put two requests on one line.
+  // One port, one request at a time.
   describe('a read while a read is in flight', () => {
     it('sends one request and tells the second caller what is running', async () => {
       await connectClient()
@@ -2108,8 +2900,8 @@ describe('ModbusClient', () => {
 
   /**
    * A reply carries no unit id, no register type and no address of its own, so
-   * what it describes is whatever main asked for. These hold a read open, move
-   * one of those four under it, and then let it answer.
+   * what it describes is whatever main asked for. These hold a read open, change
+   * the configuration under it, and then let it answer.
    */
   describe('a read answers for what it was addressed to', () => {
     /**
@@ -2142,54 +2934,17 @@ describe('ModbusClient', () => {
       await read
 
       expect(getWindowCalls('transaction').length).toBe(1)
-      expect(getWindowCalls('register_data')).toEqual([])
-      expect(getWindowCalls('address_groups')).toEqual([])
+      expect(getWindowCalls('read_group_result')).toEqual([])
     })
 
-    it('drops the data when the register type moved while it was on the wire', async () => {
+    // None of these changes what the read asked the device, so none may cost
+    // the user the answer. The type is the one on screen.
+    it('sends the data when a field the read did not ask about moved', async () => {
       await connectClient()
-      const gate = gateTheReadsFilingTransactions()
+      const gate = gateTheReads()
 
       const read = client.read()
-      appState.updateRegisterConfig({ type: 'coils' })
-      gate.resolveAll()
-      await read
-
-      expect(getWindowCalls('transaction').length).toBe(1)
-      expect(getWindowCalls('register_data')).toEqual([])
-    })
-
-    it('drops the data when the address moved while it was on the wire', async () => {
-      await connectClient()
-      const gate = gateTheReadsFilingTransactions()
-
-      const read = client.read()
-      appState.updateRegisterConfig({ address: 40 })
-      gate.resolveAll()
-      await read
-
-      expect(getWindowCalls('transaction').length).toBe(1)
-      expect(getWindowCalls('register_data')).toEqual([])
-    })
-
-    it('drops the data when the length moved while it was on the wire', async () => {
-      await connectClient()
-      const gate = gateTheReadsFilingTransactions()
-
-      const read = client.read()
-      appState.updateRegisterConfig({ length: 3 })
-      gate.resolveAll()
-      await read
-
-      expect(getWindowCalls('transaction').length).toBe(1)
-      expect(getWindowCalls('register_data')).toEqual([])
-    })
-
-    it('drops the data when the mapping arrived while it was on the wire', async () => {
-      await connectClient()
-      const gate = gateTheReadsFilingTransactions()
-
-      const read = client.read()
+      appState.updateRegisterConfig({ pollRate: 2000, timeout: 4000, type: 'coils' })
       appState.setRegisterMapping({
         coils: {},
         discrete_inputs: {},
@@ -2199,36 +2954,7 @@ describe('ModbusClient', () => {
       gate.resolveAll()
       await read
 
-      expect(getWindowCalls('transaction').length).toBe(1)
-      expect(getWindowCalls('register_data')).toEqual([])
-    })
-
-    it('drops the data when read configuration was switched while it was on the wire', async () => {
-      await connectClient()
-      const gate = gateTheReadsFilingTransactions()
-
-      const read = client.read()
-      appState.setReadConfiguration(true)
-      gate.resolveAll()
-      await read
-
-      expect(getWindowCalls('transaction').length).toBe(1)
-      expect(getWindowCalls('register_data')).toEqual([])
-    })
-
-    // The poll rate is what the next read waits, and the timeout is how long a
-    // request may take. Neither changes what this read asked the device, so
-    // neither may cost the user the answer.
-    it('sends the data when a field the read did not ask about moved', async () => {
-      await connectClient()
-      const gate = gateTheReads()
-
-      const read = client.read()
-      appState.updateRegisterConfig({ pollRate: 2000, timeout: 4000 })
-      gate.resolveAll()
-      await read
-
-      expect(getWindowCalls('register_data').length).toBe(1)
+      expect(getWindowCalls('read_group_result').length).toBe(1)
     })
 
     // The drop is a `return` inside the read the chain is awaiting, so the
@@ -2247,7 +2973,7 @@ describe('ModbusClient', () => {
       client.stopPolling()
 
       expect(mockModbusRTU.readHoldingRegisters.mock.calls.length).toBe(2)
-      expect(getWindowCalls('register_data').length).toBe(1)
+      expect(getWindowCalls('read_group_result').length).toBe(1)
     })
   })
 
@@ -2293,7 +3019,7 @@ describe('ModbusClient', () => {
     // Every `writeFCx` puts the address at bytes 2 and 3 of the frame.
     it('reads the address off the request frame when the library files none', async () => {
       await connectClient()
-      appState.updateRegisterConfig({ type: 'coils', address: 300, length: 4 })
+      askFor('coils', 300, 4)
       mockModbusRTU.readCoils.mockImplementation(async () => {
         fileTransaction({
           nextAddress: 1,
@@ -2447,15 +3173,9 @@ describe('ModbusClient', () => {
     // error the transaction it produced is logged with.
     const readTwoGroups = async (failFirst: boolean) => {
       await connectClient()
-      appState.setReadConfiguration(true)
-      appState.setRegisterMapping({
-        coils: {},
-        discrete_inputs: {},
-        input_registers: {},
-        holding_registers: {
-          0: { dataType: 'uint16' },
-          100: { dataType: 'uint16' }
-        }
+      appState.setReadGroups({
+        ...emptyReadGroups(),
+        holding_registers: [aGroup('a', 0, 1), aGroup('b', 100, 1)]
       })
 
       let callCount = 0
@@ -2885,7 +3605,7 @@ describe('ModbusClient', () => {
     // drops a response whose entry is gone.
     describe('the transaction a write logs', () => {
       let gatedReads: ReturnType<typeof gateTheReads> | undefined
-      let writeInFlight: Promise<void> | undefined
+      let writeInFlight: Promise<unknown> | undefined
 
       /**
        * A read in flight, which is the entry the table holds when a write
@@ -2894,7 +3614,8 @@ describe('ModbusClient', () => {
        * own.
        */
       const aReadInFlight = () => {
-        gatedReads = gateTheReads()
+        askFor('coils', 0, 10)
+        gatedReads = gateTheReads('readCoils')
         fileTransaction()
       }
 
@@ -3078,25 +3799,6 @@ describe('ModbusClient', () => {
       })
     })
 
-    it('refuses a write during a poll', async () => {
-      await connectClient()
-      setupHoldingRegisterReadMock([100])
-      mockModbusRTU.writeFC5.mockImplementation(
-        (_uid: number, _addr: number, _val: boolean, cb: (err: null) => void) => cb(null)
-      )
-
-      client.startPolling()
-      await vi.advanceTimersByTimeAsync(100)
-
-      await client.write({ address: 0, type: 'coils', value: [true], single: true })
-
-      const messages = getWindowCalls('backend_message')
-      expect(messages.some((m) => m[1].message === 'Cannot write during a poll')).toBe(true)
-      expect(mockModbusRTU.writeFC5).not.toHaveBeenCalled()
-
-      client.stopPolling()
-    })
-
     it('refuses a write during a register scan', async () => {
       await connectClient()
       gateTheReads()
@@ -3130,7 +3832,8 @@ describe('ModbusClient', () => {
      */
     it('refuses a scan started while a write is on the wire, and reads back', async () => {
       await connectClient()
-      const gated = gateTheReads()
+      askFor('coils', 0, 1)
+      mockModbusRTU.readCoils.mockResolvedValue({ data: [true], buffer: Buffer.from([1]) })
       const finishers: Array<() => void> = []
       mockModbusRTU.writeFC5.mockImplementation(
         (_uid: number, _addr: number, _val: boolean, cb: (err: null) => void) => {
@@ -3148,16 +3851,14 @@ describe('ModbusClient', () => {
       expect(getWindowCalls('backend_message').map((m) => m[1].message)).toContain(
         'Cannot scan during another write'
       )
-      expect(mockModbusRTU.readHoldingRegisters).not.toHaveBeenCalled()
+      expect(mockModbusRTU.readCoils).not.toHaveBeenCalled()
 
       const [finishWrite] = finishers
       if (!finishWrite) throw new Error('writeFC5 was never called')
       finishWrite()
-      await vi.advanceTimersByTimeAsync(0)
-      gated.resolveAll()
       await writePromise
 
-      expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalledTimes(1)
+      expect(mockModbusRTU.readCoils).toHaveBeenCalledTimes(1)
     })
 
     /**
@@ -3307,6 +4008,366 @@ describe('ModbusClient', () => {
         expect(mockModbusRTU.readHoldingRegisters.mock.calls.length).toBeGreaterThan(1)
       })
 
+      describe.each([
+        {
+          scan: 'register scan',
+          flag: 'scanningRegisters' as const,
+          start: () => client.scanRegisters({ addressRange: [50, 51], length: 1, timeout: 1000 }),
+          stop: () => client.stopScanningRegisters(),
+          stopOther: () => client.stopScanningUnitIds(),
+          stoppedOutcome: { scanned: true, stopped: true, found: [], errors: [] },
+          firstRequest: 'read 50',
+          startNext: () =>
+            client.scanRegisters({ addressRange: [70, 71], length: 1, timeout: 1000 }),
+          nextRequests: ['read 70', 'read 71'],
+          nextOutcome: {
+            scanned: true,
+            stopped: false,
+            found: [expect.objectContaining({ id: 70 }), expect.objectContaining({ id: 71 })]
+          },
+          nextFound: [70, 71]
+        },
+        {
+          scan: 'unit id scan',
+          flag: 'scanningUnitIds' as const,
+          start: () =>
+            client.scanUnitIds({
+              range: [5, 6],
+              address: 60,
+              length: 1,
+              registerTypes: ['holding_registers'],
+              timeout: 1000
+            }),
+          stop: () => client.stopScanningUnitIds(),
+          stopOther: () => client.stopScanningRegisters(),
+          stoppedOutcome: { scanned: true, stopped: true, results: [] },
+          firstRequest: 'read 60',
+          startNext: () =>
+            client.scanUnitIds({
+              range: [7, 8],
+              address: 80,
+              length: 1,
+              registerTypes: ['holding_registers'],
+              timeout: 1000
+            }),
+          nextRequests: ['read 80', 'read 80'],
+          nextOutcome: {
+            scanned: true,
+            stopped: false,
+            results: [expect.objectContaining({ id: 7 }), expect.objectContaining({ id: 8 })]
+          },
+          nextFound: [7, 8]
+        }
+      ])('the requests of a $scan', (scanCase) => {
+        const { scan, flag, start, stop, stopOther, stoppedOutcome, firstRequest } = scanCase
+        const { startNext, nextRequests, nextOutcome, nextFound } = scanCase
+        const aWrite: WriteParameters = { address: 5, type: 'coils', value: [true], single: true }
+        let wire: string[]
+        let out: number
+        let mostOut: number
+        let answers: Array<() => void>
+
+        /** Every request stays out until the test answers it, the oldest first. */
+        const answerNext = async (): Promise<void> => {
+          const answer = answers.shift()
+          if (!answer) throw new Error('no request is out')
+          answer()
+          await vi.advanceTimersByTimeAsync(0)
+        }
+
+        const sent = (request: string, answer: () => void): void => {
+          wire.push(request)
+          mostOut = Math.max(mostOut, ++out)
+          answers.push(() => {
+            out--
+            answer()
+          })
+        }
+
+        beforeEach(async () => {
+          wire = []
+          out = 0
+          mostOut = 0
+          answers = []
+          mockModbusRTU.readHoldingRegisters.mockImplementation(
+            (address: number) =>
+              new Promise((resolve) =>
+                sent(`read ${address}`, () =>
+                  resolve({ data: [1], buffer: Buffer.from([0x00, 0x01]) })
+                )
+              )
+          )
+          mockModbusRTU.writeFC5.mockImplementation(
+            (_uid: number, address: number, _value: boolean, next: (error: null) => void) =>
+              sent(`write ${address}`, () => next(null))
+          )
+          await connectClient()
+        })
+
+        const poll = async (): Promise<void> => {
+          client.startPolling()
+          await vi.advanceTimersByTimeAsync(0)
+          expect(wire).toEqual(['read 0'])
+        }
+
+        it('keep out a write that comes while it waits for the last read of the poll', async () => {
+          await poll()
+
+          const scanned = start()
+          const written = client.write(aWrite)
+          while (answers.length > 0) await answerNext()
+
+          expect(mostOut).toBe(1)
+          expect(await written).toEqual({ written: false, reason: 'busy' })
+          expect(getWindowCalls('backend_message').map((m) => m[1].message)).toContain(
+            `Cannot write during a ${scan}`
+          )
+          expect(await scanned).toMatchObject({ scanned: true, stopped: false })
+          expect(wire.slice(0, 2)).toEqual(['read 0', firstRequest])
+        })
+
+        it('do not go out while a write waits behind the poll', async () => {
+          await poll()
+
+          const written = client.write(aWrite)
+          const scanned = start()
+          expect(await scanned).toEqual({ scanned: false, reason: 'busy' })
+          await answerNext()
+          await answerNext()
+
+          expect(await written).toEqual({ written: true })
+          expect(wire.slice(0, 2)).toEqual(['read 0', 'write 5'])
+          expect(mostOut).toBe(1)
+          expect(client.state.polling).toBe(true)
+          client.stopPolling()
+        })
+
+        // Stopping gives the client up at once, with the last request still out.
+        it('hold back a write that comes after a stop', async () => {
+          const scanned = start()
+          await vi.advanceTimersByTimeAsync(0)
+          stop()
+          const written = client.write(aWrite)
+          await vi.advanceTimersByTimeAsync(0)
+          expect(wire).toEqual([firstRequest])
+
+          await answerNext()
+          await answerNext()
+
+          expect(await scanned).toMatchObject({ scanned: true, stopped: true })
+          expect(await written).toEqual({ written: true })
+          expect(wire).toEqual([firstRequest, 'write 5'])
+          expect(mostOut).toBe(1)
+        })
+
+        it('never go out where it is stopped while it waits for the poll', async () => {
+          await poll()
+
+          const scanned = start()
+          stop()
+          await answerNext()
+
+          expect(await scanned).toEqual(stoppedOutcome)
+          expect(wire).toEqual(['read 0'])
+          expect(client.state[flag]).toBe(false)
+        })
+
+        it('never go out where the connection goes while it waits for the poll', async () => {
+          await poll()
+
+          const scanned = start()
+          mockModbusRTU.isOpen = false
+          fireClientEvent('close')
+
+          expect(await scanned).toEqual({ scanned: false, reason: 'not_connected' })
+          expect(wire).toEqual(['read 0'])
+          expect(client.state[flag]).toBe(false)
+        })
+
+        /** The register addresses or unit ids the window was told about. */
+        const reported = (): number[] => [
+          ...getWindowCalls('register_data').flatMap((call) =>
+            call[1].map((row: { id: number }) => row.id)
+          ),
+          ...getWindowCalls('scan_unit_id_result').map((call) => call[1].id)
+        ]
+        const progress = (): number[] => getWindowCalls('scan_progress').map((call) => call[1])
+
+        describe('once it is stopped', () => {
+          it('report nothing of the answer that was still out', async () => {
+            const scanned = start()
+            await vi.advanceTimersByTimeAsync(0)
+            stop()
+            await answerNext()
+
+            expect(await scanned).toEqual(stoppedOutcome)
+            expect(wire).toEqual([firstRequest])
+            expect(reported()).toEqual([])
+            expect(progress()).toEqual([])
+            expect(getLastClientState()[flag]).toBe(false)
+          })
+
+          it('say nothing of a request that failed after the stop', async () => {
+            const failures: Array<(error: Error) => void> = []
+            mockModbusRTU.readHoldingRegisters.mockImplementation(
+              () => new Promise((_resolve, reject) => failures.push(reject))
+            )
+            const scanned = start()
+            await vi.advanceTimersByTimeAsync(0)
+            stop()
+            expect(failures).toHaveLength(1)
+            failures.forEach((fail) => fail(new Error('Timed out')))
+
+            expect(await scanned).toEqual(stoppedOutcome)
+            expect(getWindowCalls('backend_message').map((m) => m[1].message)).not.toContain(
+              'Timed out'
+            )
+          })
+
+          it('keep what they found before the stop', async () => {
+            const scanned = startNext()
+            await vi.advanceTimersByTimeAsync(0)
+            await answerNext()
+            stop()
+            await answerNext()
+
+            const outcome = await scanned
+            if (!outcome.scanned) throw new Error('the scan did not run')
+            expect(outcome.stopped).toBe(true)
+            const found = 'found' in outcome ? outcome.found : outcome.results
+            expect(found.map(({ id }) => id)).toEqual(nextFound.slice(0, 1))
+            expect(reported()).toEqual(nextFound.slice(0, 1))
+          })
+
+          it('leave the scan started after it alone', async () => {
+            const first = start()
+            await vi.advanceTimersByTimeAsync(0)
+            stop()
+            const second = startNext()
+            await vi.advanceTimersByTimeAsync(0)
+            expect(wire).toEqual([firstRequest])
+
+            await answerNext()
+            expect(await first).toEqual(stoppedOutcome)
+            expect(client.state[flag]).toBe(true)
+            expect(getLastClientState()[flag]).toBe(true)
+            expect(progress()).toEqual([])
+
+            while (answers.length > 0) await answerNext()
+
+            expect(await second).toMatchObject(nextOutcome)
+            expect(wire).toEqual([firstRequest, ...nextRequests])
+            expect(mostOut).toBe(1)
+            expect(reported()).toEqual(nextFound)
+            expect(progress().at(-1)).toBe(100)
+            expect(Math.max(...progress())).toBe(100)
+            expect(client.state[flag]).toBe(false)
+          })
+
+          it('never go out where the stop comes while they wait for the wire', async () => {
+            const first = start()
+            await vi.advanceTimersByTimeAsync(0)
+            stop()
+            const second = startNext()
+            await vi.advanceTimersByTimeAsync(0)
+            stop()
+            while (answers.length > 0) await answerNext()
+
+            expect(await first).toEqual(stoppedOutcome)
+            expect(await second).toEqual(stoppedOutcome)
+            expect(wire).toEqual([firstRequest])
+          })
+
+          it('announce nothing where the stop comes while they wait for the poll', async () => {
+            await poll()
+
+            const scanned = start()
+            stop()
+            await answerNext()
+            await scanned
+
+            expect(getWindowCalls('scan_started')).toEqual([])
+            expect(progress()).toEqual([])
+            // The dialog's button reads this one.
+            expect(getLastClientState()[flag]).toBe(false)
+          })
+
+          it('do not come back with a scan started while both wait for the poll', async () => {
+            await poll()
+
+            const first = start()
+            stop()
+            const second = startNext()
+            while (answers.length > 0) await answerNext()
+
+            expect(await first).toEqual(stoppedOutcome)
+            expect(await second).toMatchObject(nextOutcome)
+            expect(wire).toEqual(['read 0', ...nextRequests])
+            expect(reported()).toEqual(nextFound)
+          })
+        })
+
+        // The renderer stops a unit id scan on every load, whatever runs.
+        it('go on where the other kind of scan is stopped', async () => {
+          const scanned = start()
+          await vi.advanceTimersByTimeAsync(0)
+          stopOther()
+          while (answers.length > 0) await answerNext()
+
+          expect(await scanned).toMatchObject({ scanned: true, stopped: false })
+          expect(wire).toHaveLength(2)
+        })
+      })
+
+      it('counts no step of a stopped register scan in the unit id scan after it', async () => {
+        await connectClient()
+        const gated: Array<() => void> = []
+        mockModbusRTU.readHoldingRegisters.mockImplementation(
+          () =>
+            new Promise((resolve) =>
+              gated.push(() => resolve({ data: [1], buffer: Buffer.from([0, 1]) }))
+            )
+        )
+        const first = client.scanRegisters({ addressRange: [50, 51], length: 1, timeout: 1000 })
+        await vi.advanceTimersByTimeAsync(0)
+        client.stopScanningRegisters()
+        const second = client.scanUnitIds({
+          range: [1, 4],
+          address: 0,
+          length: 1,
+          registerTypes: ['holding_registers'],
+          timeout: 1000
+        })
+        for (const answer of gated) {
+          // Past the 100 ms between two reports, so every step is reported.
+          await vi.advanceTimersByTimeAsync(150)
+          answer()
+          await vi.advanceTimersByTimeAsync(0)
+        }
+        await first
+        await second
+
+        expect(getWindowCalls('scan_progress').map((call) => call[1])).toEqual([25, 50, 75, 100])
+      })
+
+      // The poll's last read belongs to its group, whoever waits for it.
+      it('leaves the last read of the poll a read of its group', async () => {
+        await connectClient()
+        const gated = gateTheReads()
+        client.startPolling()
+        await vi.advanceTimersByTimeAsync(0)
+
+        const scan = client.scanRegisters({ addressRange: [50, 50], length: 1, timeout: 1000 })
+        setupHoldingRegisterReadMock([100])
+        gated.resolveAll()
+        await scan
+
+        const [result] = getWindowCalls('read_group_result').map((call) => call[1])
+        expect(result.rows[0]).toMatchObject({ id: 0, isScanned: false })
+        const [found] = getWindowCalls('register_data').map((call) => call[1])
+        expect(found[0]).toMatchObject({ id: 50, isScanned: true })
+      })
+
       // A poll starting twice is two callers arriving at once rather than a
       // mistake, so it stays the silent no-op it was.
       it('says nothing when a poll is started while polling', async () => {
@@ -3344,21 +4405,6 @@ describe('ModbusClient', () => {
         variant: 'warning'
       })
       expect(client.state.writing).toBe(false)
-    })
-
-    it('triggers auto-read after write when not polling', async () => {
-      await connectClient()
-      setupHoldingRegisterReadMock([100])
-      mockModbusRTU.writeFC5.mockImplementation(
-        (_uid: number, _addr: number, _val: boolean, cb: (err: null) => void) => cb(null)
-      )
-
-      await client.write({ address: 0, type: 'coils', value: [true], single: true })
-      // Let the fire-and-forget read complete
-      await vi.advanceTimersByTimeAsync(100)
-
-      // A read was triggered (readHoldingRegisters was called from the auto-read)
-      expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalled()
     })
 
     describe('a write while a write is in flight', () => {
@@ -3962,6 +5008,26 @@ describe('ModbusClient', () => {
       expect(mockModbusRTU.setID).toHaveBeenCalledWith(42)
     })
 
+    // The answer of `client_scan_registers` names the unit and the type it was
+    // asked for, and both can change while the poll's last read is out.
+    it('scans the unit and the type it was asked for', async () => {
+      await connectClient()
+      const gated = gateTheReads()
+      client.startPolling()
+      await vi.advanceTimersByTimeAsync(0)
+
+      const scan = client.scanRegisters({ addressRange: [50, 50], length: 1, timeout: 1000 })
+      appState.updateConnectionConfig({ unitId: 42 })
+      appState.updateRegisterConfig({ type: 'coils' })
+      setupHoldingRegisterReadMock([100])
+      gated.resolveAll()
+      await scan
+
+      expect(mockModbusRTU.setID.mock.calls.at(-1)).toEqual([1])
+      expect(mockModbusRTU.readHoldingRegisters.mock.calls.at(-1)).toEqual([50, 1])
+      expect(mockModbusRTU.readCoils).not.toHaveBeenCalled()
+    })
+
     it('calls setID before the first read operation', async () => {
       await connectClient()
       setupHoldingRegisterReadMock([100])
@@ -4000,6 +5066,47 @@ describe('ModbusClient', () => {
       const dataCalls = getWindowCalls('register_data')
       expect(dataCalls.length).toBeGreaterThan(0)
       expect(client.state.scanningRegisters).toBe(false)
+    })
+
+    it.each([
+      ['the type it names', 'coils' as const, 'coils'],
+      ['the type of the client when it names none', undefined, 'holding_registers']
+    ])('says what it scans, with %s', async (_case, registerType, type) => {
+      await connectClient()
+      setupHoldingRegisterReadMock([100])
+      const scanPromise = client.scanRegisters({
+        addressRange: [5, 20],
+        length: 10,
+        timeout: 1000,
+        registerType
+      })
+      await vi.advanceTimersByTimeAsync(1000)
+      await scanPromise
+
+      expect(getWindowCalls('scan_started').map((call) => call[1])).toEqual([
+        { type, range: [5, 20] }
+      ])
+    })
+
+    it('says what it scans before its first request', async () => {
+      await connectClient()
+      let sentBefore: unknown[] = []
+      mockModbusRTU.readHoldingRegisters.mockImplementationOnce(async () => {
+        sentBefore = getWindowCalls('scan_started').map((call) => call[1])
+        return { data: [0], buffer: Buffer.alloc(2) }
+      })
+
+      const scanPromise = client.scanRegisters({ addressRange: [5, 5], length: 1, timeout: 1000 })
+      await vi.advanceTimersByTimeAsync(1000)
+      await scanPromise
+
+      expect(sentBefore).toEqual([{ type: 'holding_registers', range: [5, 5] }])
+    })
+
+    it('says nothing of a scan it refuses', async () => {
+      await client.scanRegisters({ addressRange: [5, 20], length: 10, timeout: 1000 })
+
+      expect(getWindowCalls('scan_started')).toEqual([])
     })
 
     it('filters out zero-value registers during scan', async () => {
@@ -4208,11 +5315,12 @@ describe('ModbusClient', () => {
       expect(sentData.every((d: { bit: boolean }) => d.bit === true)).toBe(true)
     })
 
-    // The chunk size and the grid's read length are two separate fields, and
+    // The chunk size and a read group's length are two separate numbers, and
     // the chunk is what goes on the wire.
-    it('sends every coil a chunk read, not the grid length', async () => {
+    it('sends every coil a chunk read, not the length of a read group', async () => {
       await connectClient()
-      appState.updateRegisterConfig({ type: 'coils', length: 10 })
+      appState.updateRegisterConfig({ type: 'coils' })
+      appState.setReadGroups({ ...emptyReadGroups(), coils: [aBitGroup('a', 0, 10)] })
       mockModbusRTU.readCoils.mockImplementation(async (address: number, length: number) => {
         mockModbusRTU._transactions = { '1': createMockTransaction(address, length) }
         return {

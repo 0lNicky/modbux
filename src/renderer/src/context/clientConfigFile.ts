@@ -19,13 +19,15 @@ import { useLayoutZustand } from './layout.zustand'
 
 /** The client config file for what the store holds now, as the text Save writes. */
 export const exportClientConfig = (): string => {
-  const { name, connectionConfig, registerConfig, registerMapping } = useClientZustand.getState()
+  const { name, connectionConfig, registerConfig, readGroups, registerMapping } =
+    useClientZustand.getState()
   return serializeClientConfig({
     // The layout store reads the version once at startup.
     modkitVersion: useLayoutZustand.getState().version,
     name,
     connectionConfig,
     registerConfig,
+    readGroups,
     registerMapping
   })
 }
@@ -41,8 +43,9 @@ const REFUSALS = {
  * Writes a parsed client config into the store, as one step to undo, and
  * answers what `writeClientConfiguration` answered.
  *
- * A config without connection or read settings, which one migrated from v2 is,
- * keeps the ones the client holds. The project import calls this too.
+ * A config without connection settings, read settings or read groups, which one
+ * migrated from v2 is, keeps the ones the client holds. The project import calls
+ * this too.
  */
 export const applyClientConfig = async (
   config: RegisterMapConfig
@@ -57,12 +60,13 @@ export const applyClientConfig = async (
       name: config.name || current.name,
       connectionConfig: config.connectionConfig ?? current.connectionConfig,
       registerConfig: {
-        ...(config.registerConfig ?? current.registerConfig),
+        ...current.registerConfig,
+        ...config.registerConfig,
         littleEndian: config.littleEndian,
         byteSwap: config.byteSwap ?? false
       },
       registerMapping: config.registerMapping,
-      readConfiguration: false
+      readGroups: config.readGroups ?? current.readGroups
     })
   })
   return outcome
@@ -75,8 +79,8 @@ export const clientRefusal = (outcome: 'refused' | 'refused-connected'): string 
  * Reads a client config file into the store, as one step to undo.
  *
  * A file that does not parse changes nothing. A file that does sets the byte
- * order, the mapping and the name when it carries one. A v3 file carries the
- * connection and read settings too, and those are applied; a file migrated
+ * order, the mapping and the name when it carries one. A file from v3 on carries
+ * the connection and read settings too, and those are applied; a file migrated
  * from v2 carries neither, and the client keeps the ones it holds. Applying
  * other connection settings while a connection stands is refused, whole.
  */

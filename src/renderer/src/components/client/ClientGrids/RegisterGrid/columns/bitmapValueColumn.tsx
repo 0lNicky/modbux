@@ -1,5 +1,6 @@
 import { GridColDef } from '@mui/x-data-grid/models'
-import { BITMAP_DATATYPE, RegisterData, RegisterMapObject } from '@shared'
+import { BITMAP_DATATYPE, RegisterMapObject } from '@shared'
+import { GridPointRow } from '../gridRows'
 import { convertedValueColumn, getConvertedValue, renderConvertedValue } from './convertedValue'
 import { ExpandCell } from './ExpandCell'
 
@@ -15,17 +16,19 @@ import { ExpandCell } from './ExpandCell'
 export const bitmapValueColumn = (
   registerMap: RegisterMapObject,
   showRaw: boolean
-): GridColDef<RegisterData> => ({
+): GridColDef<GridPointRow> => ({
   ...convertedValueColumn(registerMap, showRaw),
-  valueGetter: (_: unknown, row: RegisterData): number | string | undefined => {
-    if (registerMap[row.id]?.dataType === BITMAP_DATATYPE) return undefined
+  valueGetter: (_: unknown, row): number | string | undefined => {
+    if (registerMap[row.address]?.dataType === BITMAP_DATATYPE) return undefined
     return getConvertedValue(row, registerMap, showRaw)
   },
   renderCell: (params): JSX.Element | string | number => {
     // An error is what the cell says whatever the data type is, so a bitmap row
     // that failed to read gets the same red text as any other.
-    const isBitmap = registerMap[params.row.id]?.dataType === BITMAP_DATATYPE
-    if (isBitmap && !params.row.error) return <ExpandCell address={params.row.id} />
+    const isBitmap = registerMap[params.row.address]?.dataType === BITMAP_DATATYPE
+    if (isBitmap && !params.row.data?.error) {
+      return <ExpandCell rowId={params.row.id} address={params.row.address} />
+    }
     return renderConvertedValue(params)
   }
 })

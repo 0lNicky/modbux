@@ -667,7 +667,7 @@ describe('configMigration', () => {
 
         expect(result.migrated).toBe(true)
         expect(result.fromVersion).toBe(2)
-        expect(result.config.version).toBe(3)
+        expect(result.config.version).toBe(CURRENT_CLIENT_CONFIG_VERSION)
         expect(result.config.name).toBe('Test Client Config V2')
         expect(result.config.littleEndian).toBe(false)
         expect(result.config.registerMapping.holding_registers[100]).toEqual({
@@ -676,6 +676,7 @@ describe('configMigration', () => {
         })
         expect(result.config).not.toHaveProperty('connectionConfig')
         expect(result.config).not.toHaveProperty('registerConfig')
+        expect(result.config).not.toHaveProperty('readGroups')
       })
     })
 

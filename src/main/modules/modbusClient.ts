@@ -1,13 +1,15 @@
 import ModbusRTU from 'modbus-serial'
 import { AppState } from '../state'
 import {
-  AddressGroup,
   BackendMessage,
   BaseDataType,
+  ByteOrderFlags,
+  byteOrderFlags,
+  changedReadGroupIds,
   ClientState,
   clientOwner,
+  ConnectionHealth,
   convertBitData,
-  configuredReadGroups,
   convertRegisterData,
   createRegisters,
   defaultClientState,
@@ -15,36 +17,84 @@ import {
   isBooleanRegister,
   maxReadQuantity,
   PROTOCOL_LABELS,
-  readLoopOwner,
+  ReadGroup,
+  ReadGroupResult,
+  ReadGroups,
+  ReadGroupStatus,
   RegisterData,
   registersFrom,
   RegisterType,
+  registerWidth,
   ScanRegistersParameters,
+  ScanStart,
   ScanUnitIDParameters,
   ScanUnitIDResult,
+  WriteOutcome,
   WriteParameters
 } from '@shared'
 import { Windows } from '../windows'
+import { discardReceived } from './modbusClient/portBuffer'
 import * as serialPorts from './modbusClient/serialPorts'
 import { LoggedTransaction, TransactionLog, TransactionQuery } from './modbusClient/transactionLog'
 import {
   NodeStyleCallback,
-  ReadCoilResult,
-  ReadRegisterResult,
   WriteCoilResult,
   WriteMultipleResult,
   WriteRegisterResult
 } from 'modbus-serial/ModbusRTU'
 import round from 'lodash/round'
 
-type ReadRegisters = (address: number, length: number) => Promise<RegisterData[]>
+type ReadRegisters = (
+  address: number,
+  length: number,
+  order: ByteOrderFlags,
+  isScanned: boolean
+) => Promise<RegisterData[]>
+
+/** A read group with the register type it is filed under. */
+interface ReadTarget {
+  type: RegisterType
+  group: ReadGroup
+}
+
+/** The order a round goes through the register types in. */
+const READ_ORDER: readonly RegisterType[] = [
+  'coils',
+  'discrete_inputs',
+  'input_registers',
+  'holding_registers'
+]
+
+/** Which groups a round reads, and what it runs inside. */
+interface ReadRound {
+  /** Every group where it is left out. */
+  groupIds?: readonly string[]
+  /** The poll chain the round belongs to. Stopping the chain ends the round. */
+  pollGeneration?: number
+  /** The caller holds the wire already, so the round does not wait for it. */
+  holdsWire?: boolean
+  /** The unit a write went to, which its read back asks. The client's own where it is left out. */
+  unitId?: number
+}
+
+/** The registers or coils a write reaches, which are the ones it reads back. */
+interface WrittenRange {
+  type: RegisterType
+  address: number
+  length: number
+}
+
+/** The flag in `ClientState` that says a scan holds the client. */
+type ScanFlag = 'scanningRegisters' | 'scanningUnitIds'
 
 type ScanUnitIdFn = ({
+  scan,
   id,
   address,
   length,
-  registerTypes
-}: Omit<ScanUnitIDParameters, 'range' | 'timeout'> & { id: number }) => Promise<
+  registerTypes,
+  timeout
+}: Omit<ScanUnitIDParameters, 'range'> & { id: number; scan: number }) => Promise<
   ScanUnitIDResult | undefined
 >
 
@@ -61,19 +111,6 @@ type WriteAttempt =
   | { sent: true; transactionIdKey: string; errorMessage: string | undefined }
 
 /**
- * What a write did, for a caller in main that wants to know.
- *
- * A write refused before it goes out answers `written: false`: `not_connected`
- * is a port that is shut, `busy` another owner holding the client, and
- * `refused` a request ModKit cannot put on the wire. A write that went out
- * answers `written: true`, with the device's error where it answered one. Each
- * refusal has already put its message in the window.
- */
-export type WriteOutcome =
-  | { written: false; reason: 'not_connected' | 'busy' | 'refused' }
-  | { written: true; error?: string }
-
-/**
  * A write whose words are already encoded, or a run of coils.
  *
  * `single` asks for FC5 or FC6, which carry exactly one coil or one word;
@@ -83,39 +120,31 @@ export type RawWriteRequest =
   | { type: 'coils'; address: number; values: boolean[]; single: boolean }
   | { type: 'holding_registers'; address: number; words: number[]; single: boolean }
 
-/** A group whose request failed, with the text the read reported for it. */
-export interface ReadGroupError {
-  group: AddressGroup
-  message: string
-}
-
 /**
  * What a read did, for a caller in main that wants the values back.
  *
- * `register_data` and `address_groups` still carry the same rows to the main
- * window; this is the same read answered to whoever called it.
+ * `read_group_result` carries each group to the main window as it is read; this
+ * is the same list, whole.
  *
  * A refused read put nothing on the wire: `busy` is another owner holding the
- * client, `not_connected` is a port that is shut. `superseded` is a read that
- * did go out, under a unit id, register type, address, length, mapping or read
- * configuration that changed before it answered (`AppState.readGeneration`),
- * so its rows describe a configuration that is gone and the window was not
- * sent them either.
+ * client, `not_connected` a port that is shut, `no_groups` nothing to ask for.
+ * `superseded` is a read that did go out, for a unit id or groups that changed
+ * before it was done (`AppState.readGeneration`).
  *
- * A read that went out answers its rows, the groups they were asked for in,
- * and one entry per group that failed. A failed group in a configured read
- * also leaves error rows in `data`, which is what the grid draws for it.
+ * `results` is short of a group where the round ended before reaching it,
+ * because the connection dropped or the poll was stopped.
  */
 export type ReadOutcome =
-  | { read: false; reason: 'busy' | 'not_connected' | 'superseded' }
-  | { read: true; data: RegisterData[]; groups: AddressGroup[]; errors: ReadGroupError[] }
+  | { read: false; reason: 'busy' | 'not_connected' | 'superseded' | 'no_groups' }
+  | { read: true; results: ReadGroupResult[] }
 
 /**
  * What a scan answers its caller, beside the events it sends the window.
  *
  * `scanned: false` means no request went out. `stopped` is true when a stop or
  * a disconnect cut the scan short, so a caller can tell a range that was
- * covered from one that was not.
+ * covered from one that was not. The answer of a request that was out at the
+ * stop is in neither list, because the window was not shown it either.
  */
 export type ScanRegistersOutcome =
   | { scanned: false; reason: 'busy' | 'not_connected' }
@@ -138,15 +167,6 @@ export type ScanUnitIdsOutcome =
     }
 
 /**
- * An exception reply rather than silence.
- *
- * modbus-serial hangs `modbusCode` on the error it builds from an exception
- * frame, and nothing else it throws carries one: a timeout is a
- * TransactionTimedOutError, a closed port is a PortNotOpenError. So the code
- * is the whole test, and it separates a unit that refused a request from a
- * unit that was never there.
- */
-/**
  * The message of an error `modbus-serial` threw, with exception 11 read the
  * way the spec reads it.
  *
@@ -162,8 +182,32 @@ const errorText = (error: unknown): string =>
     'Gateway target device failed to respond (device is usually not present on the network)'
   )
 
-const isModbusException = (error: unknown): boolean =>
-  typeof (error as { modbusCode?: unknown })?.modbusCode === 'number'
+/**
+ * The exception code the device answered, where it answered with one.
+ *
+ * modbus-serial hangs `modbusCode` on the error it builds from an exception
+ * frame, and nothing else it throws carries one: a timeout is a
+ * TransactionTimedOutError, a closed port is a PortNotOpenError. So the code
+ * is the whole test, and it separates a unit that refused a request from a
+ * unit that was never there.
+ */
+const exceptionCodeOf = (error: unknown): number | undefined => {
+  const code = (error as { modbusCode?: unknown })?.modbusCode
+  return typeof code === 'number' ? code : undefined
+}
+
+const isModbusException = (error: unknown): boolean => exceptionCodeOf(error) !== undefined
+
+/** modbus-serial names its timeout error and does not export the class. */
+const isTimeout = (error: unknown): boolean =>
+  (error as Error | undefined)?.name === 'TransactionTimedOutError'
+
+/** The port went away with the request out, so the device said nothing about it. */
+class ConnectionLostError extends Error {
+  constructor() {
+    super('The connection closed before the device answered')
+  }
+}
 
 /**
  * The `removeAllListeners` under a `ModbusRTU`.
@@ -215,6 +259,15 @@ export class ModbusClient {
       windows
     })
 
+    appState.watchReadGroups((before, after) => {
+      this._forgetChangedGroups(before, after)
+      this._recheckLine()
+    })
+    appState.watchUnitId(() => {
+      // A status describes the unit it was read from.
+      this._groupStatuses.clear()
+      this._recheckLine()
+    })
     this._attachClientHandlers()
   }
 
@@ -246,8 +299,9 @@ export class ModbusClient {
       .on('close', () => {
         // If we were connected, go to 'connecting' and try to reconnect
         if (this._shouldAutoReconnect) {
-          // Remember polling state before trying to reconnect
-          this._reconnectWasPolling = this._clientState.polling
+          // Taken before `stopPolling`, which forgets it. A second drop can come
+          // before the poll of the first has resumed, and it is owed still.
+          const wasPolling = this._reconnectWasPolling || this._clientState.polling
           // The connection this timer vouched for is gone. Left running, it
           // would zero the count in the middle of the burst that follows, and
           // the burst would run past its limit.
@@ -262,7 +316,11 @@ export class ModbusClient {
             })
           }
           this._clientState.connectState = 'connecting'
-          this._sendClientState()
+          this._dropRequests()
+          // Sends the state. A round that came due before the reconnect would
+          // find no connection.
+          this.stopPolling()
+          this._reconnectWasPolling = wasPolling
           this._scheduleReconnect()
         } else {
           // Every close that gets here is one the app did not ask for.
@@ -272,6 +330,7 @@ export class ModbusClient {
           // port. The other way out of `disconnect` is the timeout, and that
           // one takes the handlers off itself, for the reason written there.
           this._clientState.connectState = 'disconnected'
+          this._dropRequests()
           this._sendClientState()
           this._emitMessage({
             message: 'Connection closed unexpectedly',
@@ -299,15 +358,17 @@ export class ModbusClient {
   private _sendClientState = (): void => {
     this._windows.send('client_state', this._clientState, 'main')
   }
+  private _sendScanStart = (scan: ScanStart): void => {
+    this._windows.send('scan_started', scan, 'main')
+  }
   private _sendData = (data: RegisterData[]): void => {
     this._windows.send('register_data', data, 'main')
   }
   private _sendUnitIdResult = (result: ScanUnitIDResult): void => {
     this._windows.send('scan_unit_id_result', result, 'main')
   }
-
-  private _sendGroups = (groups: AddressGroup[]): void => {
-    this._windows.send('address_groups', groups, 'main')
+  private _sendHealth = (): void => {
+    this._windows.send('connection_health', this.health, 'main')
   }
 
   /**
@@ -339,6 +400,10 @@ export class ModbusClient {
   }
   private _setDisconnected = (): void => {
     this._clientState.connectState = 'disconnected'
+    // Nothing connects again by itself from here.
+    clearTimeout(this._reconnectTimeout)
+    this._reconnectTimeout = undefined
+    this._dropRequests()
     // A scan is a read loop like polling is, so it ends here too. The loops
     // break on the connect state as well, so what these two add is the flag
     // reaching the dialogs in the `client_state` reporting the disconnect
@@ -353,13 +418,14 @@ export class ModbusClient {
   /**
    * Whether the port is open, with the message a caller that finds it shut gets.
    *
-   * Three callers ask it, `_read`, `write` and either scan, and the state they
-   * find is one to correct rather than to report around: `connected` over a
-   * closed port leaves the view reading connected until something says
-   * otherwise, and `_setDisconnected` is what says it.
+   * `connected` over a closed port is a state to correct rather than to report
+   * around: the view reads connected until something says otherwise, and
+   * `_setDisconnected` is what says it. Every other state is left to whoever set
+   * it. `connecting` has a reconnect armed or an open on its way, and that is
+   * what ends it.
    *
-   * A poll's own read is the one caller with nobody to answer, and it is the
-   * one that passes `quiet`: the close that ended it has already spoken.
+   * `quiet` is for a caller with nobody to answer: a poll, whose connection has
+   * already said that it went, and a scan that was stopped while it waited.
    */
   private _requireConnected = (verb: string, quiet = false): boolean => {
     if (this._clientState.connectState === 'connected' && this._client.isOpen) return true
@@ -370,7 +436,7 @@ export class ModbusClient {
         error: null
       })
     }
-    this._setDisconnected()
+    if (this._clientState.connectState === 'connected') this._setDisconnected()
     return false
   }
 
@@ -398,11 +464,181 @@ export class ModbusClient {
 
   //
   //
+  // Connection health
+  private _lastResponseAt: number | undefined
+
+  get health(): ConnectionHealth {
+    return {
+      lastResponseAt: this._lastResponseAt,
+      reconnectAttempt: this._consecutiveReconnects
+    }
+  }
+
+  private _setLastResponseAt = (at: number | undefined): void => {
+    if (at === this._lastResponseAt) return
+    this._lastResponseAt = at
+    this._sendHealth()
+  }
+
+  private _setConsecutiveReconnects = (attempts: number): void => {
+    if (attempts === this._consecutiveReconnects) return
+    this._consecutiveReconnects = attempts
+    this._sendHealth()
+  }
+
+  //
+  //
+  // The wire
+  /** Rejects each request that is out. `_dropRequests` is the one caller. */
+  private _requestsOut = new Set<(error: Error) => void>()
+
+  /**
+   * A request, noted as a response once the device answers it, an exception
+   * included. Every other end leaves the line waiting for the answer.
+   */
+  private _answered = <T>(request: Promise<T>): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const line = this._line
+      if (line !== undefined) this._answerDueUntil.set(line, performance.now() + 2 * this._timeout)
+      const noteAnswer = (): void => {
+        if (line !== undefined) this._answerDueUntil.delete(line)
+        this._setLastResponseAt(Date.now())
+      }
+      this._requestsOut.add(reject)
+      request.then(
+        (answer) => {
+          if (!this._requestsOut.delete(reject)) return
+          noteAnswer()
+          resolve(answer)
+        },
+        (error) => {
+          if (!this._requestsOut.delete(reject)) return
+          if (isModbusException(error)) noteAnswer()
+          reject(error)
+        }
+      )
+    })
+
+  /**
+   * End every request that is out on a port that is gone.
+   *
+   * modbus-serial would end it with its timeout, seconds later and as if the
+   * device had stayed silent. After a `destroy` it never ends at all, because
+   * that clears the timers, and whoever waits for the wire would wait forever.
+   */
+  private _dropRequests = (): void => {
+    for (const reject of this._requestsOut) reject(new ConnectionLostError())
+    this._requestsOut.clear()
+  }
+
+  private _wireHeld = false
+  private _wireQueue: Array<() => void> = []
+
+  /**
+   * Run `task` once whoever holds the wire is done with it, in the order asked.
+   *
+   * A write may arrive during a poll, and two requests out at once collide on a
+   * serial port, where both file under transaction key 1. A round holds the wire
+   * for one group at a time, so a write goes out between two groups, and the
+   * write holds it through its read back. A scan holds it for one request at a
+   * time, because a stop gives the client up with the last one still out. Free,
+   * the wire is taken without waiting.
+   */
+  private _holdingTheWire = async <T>(task: () => Promise<T>): Promise<T> => {
+    if (this._wireHeld) await new Promise<void>((resolve) => this._wireQueue.push(resolve))
+    this._wireHeld = true
+    try {
+      return await task()
+    } finally {
+      // Handed over still held, so nobody who asks now gets in between.
+      const next = this._wireQueue.shift()
+      if (next) next()
+      else this._wireHeld = false
+    }
+  }
+
+  /**
+   * The line the connection carries RTU frames on: the serial path, or the host
+   * and port of RTU over TCP. Undefined over Modbus TCP, where a frame has a
+   * transaction id that names its request.
+   */
+  private _line: string | undefined
+
+  /** The timeout of the request that is out, or of the last one that was. */
+  private _timeout = 0
+
+  /**
+   * Until when the answer to the last request on a line may still arrive, as
+   * `performance.now()` counts. A request that was answered leaves no entry.
+   *
+   * By line and not by connection, because closing the port does not take back
+   * what the device was asked.
+   */
+  private _answerDueUntil = new Map<string, number>()
+
+  /** Has the request that waits for the line ask again. There is one, because it holds the wire. */
+  private _recheckLine: () => void = () => {}
+
+  /**
+   * Send a request to `unitId` with `ask` once the line is ready for it, or
+   * answer undefined where `isOver` says that it need not go out any more. The
+   * caller holds the wire.
+   *
+   * The rule on RTU framing: while the answer to any request this client put on
+   * the line may still arrive, no other request goes out on that line, and what
+   * is received is given to nobody. An answer may arrive until its request was
+   * answered, or until twice the timeout after the request went out. The second
+   * half of that is the drain.
+   *
+   * It holds for every unit, because an RTU frame does not name its request and
+   * modbus-serial looks for one at every byte it received. A value inside a late
+   * frame can look like the start of an answer from the unit asked next. And it
+   * holds after every end but an answer: a timeout, a checksum error, a
+   * disconnect or a dropped connection leaves the real answer on its way.
+   *
+   * A request that is not answered costs up to twice the timeout. An answer
+   * later than that can still be taken for another one.
+   *
+   * `isOver` ends the wait and not the drain, so the next request on the line
+   * waits for the rest of it, also after a reconnect.
+   */
+  private _askWhenReady = async <T>(
+    { unitId, timeout }: { unitId: number; timeout: number },
+    isOver: () => boolean,
+    ask: () => Promise<T>
+  ): Promise<T | undefined> => {
+    while (!isOver()) {
+      const left = this._answerDueIn()
+      if (left <= 0) break
+      await new Promise<void>((resolve) => {
+        const drained = setTimeout(resolve, left)
+        this._recheckLine = (): void => {
+          clearTimeout(drained)
+          resolve()
+        }
+      })
+    }
+    if (isOver()) return undefined
+    if (this._line !== undefined) discardReceived(this._client)
+    this._timeout = timeout
+    this._client.setID(unitId)
+    this._client.setTimeout(timeout)
+    return ask()
+  }
+
+  /** How long an answer may still arrive on the line, in ms. Zero or less where none may. */
+  private _answerDueIn = (): number => {
+    const until = this._line === undefined ? undefined : this._answerDueUntil.get(this._line)
+    return until === undefined ? 0 : until - performance.now()
+  }
+
+  //
+  //
   // Connect
   // --- Auto-reconnect logic ---
   private _reconnectTriggered = false
   private _scheduleReconnect = (): void => {
-    this._consecutiveReconnects++
+    this._setConsecutiveReconnects(this._consecutiveReconnects + 1)
 
     if (this._consecutiveReconnects >= this._maxConsecutiveReconnects) {
       this._shouldAutoReconnect = false
@@ -411,9 +647,8 @@ export class ModbusClient {
         variant: 'error',
         error: null
       })
-      this._reconnectWasPolling = false
       this._reconnectTriggered = false
-      clearTimeout(this._reconnectResumePollingTimeout)
+      this._setConsecutiveReconnects(0)
       this._setDisconnected()
       return
     }
@@ -470,7 +705,7 @@ export class ModbusClient {
     this._lastConnectError = undefined
     const generation = ++this._connectGeneration
     this._shouldAutoReconnect = true
-    if (!this._reconnectTriggered) this._consecutiveReconnects = 0
+    if (!this._reconnectTriggered) this._setConsecutiveReconnects(0)
     if (this._reconnectTimeout) clearTimeout(this._reconnectTimeout)
     this._reconnectTimeout = undefined
     this._clientState.connectState = 'connecting'
@@ -492,6 +727,11 @@ export class ModbusClient {
 
     // Enables storing transaction requests and responses for logging purposes
     this._client['isDebugEnabled'] = true
+    this._line = {
+      ModbusTcp: undefined,
+      ModbusRtuOverTcp: `${host}:${tcpOptions.port}`,
+      ModbusRtu: com
+    }[protocol]
 
     this._connectInFlight = true
     try {
@@ -561,9 +801,9 @@ export class ModbusClient {
       }
 
       if (this._reconnectResetTimeout) clearTimeout(this._reconnectResetTimeout)
-      this._reconnectResetTimeout = setTimeout(() => {
-        this._consecutiveReconnects = 0
-      }, 10000)
+      this._reconnectResetTimeout = setTimeout(() => this._setConsecutiveReconnects(0), 10000)
+      // Silence is measured from the last answer on this connection.
+      this._setLastResponseAt(undefined)
       this._setConnected()
     } catch (error) {
       if (generation !== this._connectGeneration) {
@@ -602,7 +842,7 @@ export class ModbusClient {
     const { protocol } = this._appState.connectionConfig
     this._shouldAutoReconnect = false
     this._connectGeneration++
-    this._consecutiveReconnects = 0
+    this._setConsecutiveReconnects(0)
     if (this._reconnectResetTimeout) clearTimeout(this._reconnectResetTimeout)
     if (this._reconnectTimeout) clearTimeout(this._reconnectTimeout)
 
@@ -671,21 +911,52 @@ export class ModbusClient {
     }
   }
 
+  //
+  //
+  // Read groups
+  private _groupStatuses = new Map<string, ReadGroupStatus>()
+
+  /** How each group's last read went, by group id. A group not read yet has none. */
+  get groupStatuses(): Record<string, ReadGroupStatus> {
+    return Object.fromEntries(this._groupStatuses)
+  }
+
+  /** A status is about one request, so a group that asks for another loses it. */
+  private _forgetChangedGroups = (before: ReadGroups, after: ReadGroups): void => {
+    for (const id of changedReadGroupIds(before, after, ['address', 'length'])) {
+      this._groupStatuses.delete(id)
+    }
+  }
+
+  /** The groups of a round, in the order they go out. */
+  private _targets = (groupIds?: readonly string[]): ReadTarget[] =>
+    READ_ORDER.flatMap((type) =>
+      this._appState.readGroups[type]
+        .filter(({ id }) => !groupIds || groupIds.includes(id))
+        .map((group) => ({ type, group }))
+    )
+
+  private _sayNoGroups = (verb: string): void => {
+    this._emitMessage({
+      message: `There are no read groups to ${verb}`,
+      variant: 'warning',
+      error: null
+    })
+  }
+
   /**
-   * One read, and nothing else on the port until it has answered.
+   * One round over the groups, or over the ones `scope` names.
    *
-   * `_read` puts one request per group on the line and waits for each, so two
-   * of them running at once is two masters on one bus. `_clientOwner` is who
-   * holds it, and a read in flight is one of the five: `_readOwningTheClient`
-   * puts that state out before the first request and takes it back after the
-   * last, and the caller that finds it set is refused the way a caller during a
-   * poll is. The loops do not go through here, so a poll blocks a read without
-   * a read ever blocking a poll.
+   * `_clientOwner` is who holds the client, and a read in flight is one of the
+   * five: `_readOwningTheClient` puts that state out before the first request
+   * and takes it back after the last, and the caller that finds it set is
+   * refused the way a caller during a poll is. The loops do not go through here,
+   * so a poll blocks a read without a read ever blocking a poll.
    */
-  public read = async (): Promise<ReadOutcome> => {
+  public read = async (scope?: { groupIds: readonly string[] }): Promise<ReadOutcome> => {
     if (!this._requireClient('read')) return { read: false, reason: 'busy' }
 
-    return this._readOwningTheClient()
+    return this._readOwningTheClient({ groupIds: scope?.groupIds })
   }
 
   /**
@@ -696,131 +967,112 @@ export class ModbusClient {
    * passed the question once already, and asking again during its own write
    * would refuse it.
    */
-  private _readOwningTheClient = async (): Promise<ReadOutcome> => {
+  private _readOwningTheClient = async (round: ReadRound): Promise<ReadOutcome> => {
     this._clientState.reading = true
     this._sendClientState()
     try {
-      return await this._read()
+      return await this._read(round)
     } finally {
       this._clientState.reading = false
       this._sendClientState()
     }
   }
 
-  private _read = async (): Promise<ReadOutcome> => {
+  private _read = async ({
+    groupIds,
+    pollGeneration,
+    holdsWire = false,
+    unitId = this._appState.connectionConfig.unitId
+  }: ReadRound): Promise<ReadOutcome> => {
     if (!this._requireConnected('read', this._clientState.polling)) {
       return { read: false, reason: 'not_connected' }
     }
 
+    const targets = this._targets(groupIds)
+    if (targets.length === 0) {
+      this._sayNoGroups(pollGeneration === undefined ? 'read' : 'poll')
+      return { read: false, reason: 'no_groups' }
+    }
+
     // What this read is addressed to, taken before the first request goes out.
     const readGeneration = this._appState.readGeneration
+    const isSuperseded = (): boolean => this._appState.readGeneration !== readGeneration
+    const isOver = (): boolean =>
+      this._clientState.connectState !== 'connected' ||
+      (pollGeneration !== undefined && pollGeneration !== this._pollGeneration)
 
-    // Set unit id before reading (in case of TCP)
-    const { unitId } = this._appState.connectionConfig
-    this._client.setID(unitId)
-    this._client.setTimeout(this._appState.registerConfig.timeout)
+    const results: ReadGroupResult[] = []
+    for (const target of targets) {
+      const ask = (): Promise<ReadGroupResult | undefined> =>
+        this._askWhenReady(
+          { unitId, timeout: this._appState.registerConfig.timeout },
+          // Asked again here, because a write can have held the wire in between.
+          () => isOver() || isSuperseded(),
+          () => this._readGroup(target)
+        )
+      const result = await (holdsWire ? ask() : this._holdingTheWire(ask))
 
-    const data: RegisterData[] = []
-    const errors: ReadGroupError[] = []
+      // A reply carries no group and no unit id, so only main knows that this
+      // one answers for a configuration that is gone.
+      if (isSuperseded()) return { read: false, reason: 'superseded' }
+      if (!result) break
+      // The read back of a write to the unit before. The groups show another one now.
+      if (unitId !== this._appState.connectionConfig.unitId) continue
 
-    const { type, address, length } = this._appState.registerConfig
+      this._groupStatuses.set(result.groupId, result.status)
+      this._windows.send('read_group_result', result, 'main')
+      results.push(result)
+    }
+    return { read: true, results }
+  }
 
-    // Read configuration groups by data type, and a bit type carries none.
-    // `configuredReadGroups` is that question, in `@shared` because the
-    // renderer asks it too: `clearRegisterDataWhenIdle` draws the mapping and
-    // asks for a read, and an empty answer here is the toolbar's group coming
-    // back instead of what it drew.
-    const configGroups = configuredReadGroups(
-      this._appState.readConfiguration,
-      type,
-      this._appState.registerMapping
-    )
-    // The toolbar's group is bounded by neither ceiling. `RegisterConfigSchema`
-    // takes a length of 65535 at any address, so a persisted store carries a
-    // read past the last register there is; and the type and the length are two
-    // channels, so main holds the old length for one round trip when the type
-    // changes under it, which is how 2000 coils became 2000 holding registers.
-    //
-    // A configured group is left whole on purpose. Its length is the data
-    // type's width, so cutting it reads part of a value: an int64 at 65534 came
-    // back as 2 registers, and `convertRegisterData` answers 0 to a 64 bit type
-    // it has not got the registers for. Refused, the address gets an error row
-    // instead, which is the truth about a mapping that runs off the end.
-    const toolbarGroup: AddressGroup = [
-      address,
-      Math.min(length, maxReadQuantity([type]), registersFrom(address))
-    ]
-    const groups = configGroups.length > 0 ? configGroups : [toolbarGroup]
-
-    for (const [groupIndex, [groupAddress, groupLength]] of groups.entries()) {
-      // Per group: `TransactionLog.log` below runs whether the group threw or not,
-      // so an errorMessage that outlives its group logs a clean group as failed.
-      let errorMessage: string | undefined
-      const transactionIdKey = this._transactionLog.nextTransactionIdKey()
-      try {
-        const rows = await this._readers[type](groupAddress, groupLength)
-        rows.forEach((row) => {
-          row.groupIndex = groupIndex
-        })
-        data.push(...rows)
-      } catch (error) {
-        const readError = error as Error
-        errorMessage = errorText(readError)
-        errors.push({ group: [groupAddress, groupLength], message: errorMessage })
-
-        if (this._appState.readConfiguration) {
-          // Generate error placeholder rows for configured addresses in this failed group
-          const mapping = this._appState.registerMapping?.[type]
-          if (mapping) {
-            for (const [addressKey, mapValue] of Object.entries(mapping)) {
-              const mappedAddress = Number(addressKey)
-              if (
-                mappedAddress >= groupAddress &&
-                mappedAddress < groupAddress + groupLength &&
-                mapValue?.dataType &&
-                mapValue.dataType !== 'none'
-              ) {
-                data.push({
-                  id: mappedAddress,
-                  buffer: new Uint8Array(2),
-                  hex: '0000',
-                  words: undefined,
-                  bit: false,
-                  isScanned: false,
-                  error: errorMessage,
-                  groupIndex
-                })
-              }
-            }
-          }
-        } else {
-          this._emitMessage({
-            message: `${errorMessage} [addr:${groupAddress}, len:${groupLength}, id:${this._appState.connectionConfig.unitId}]`,
-            variant: 'error',
-            error
-          })
+  /** One group's request, or undefined where the connection went before the answer. */
+  private _readGroup = async ({
+    type,
+    group
+  }: ReadTarget): Promise<ReadGroupResult | undefined> => {
+    const previous = this._groupStatuses.get(group.id)
+    const order = group.byteOrder ? byteOrderFlags(group.byteOrder) : this._appState.registerConfig
+    const transactionIdKey = this._transactionLog.nextTransactionIdKey()
+    const attemptedAt = Date.now()
+    let errorMessage: string | undefined
+    try {
+      const rows = await this._readers[type](group.address, group.length, order, false)
+      const answeredAt = Date.now()
+      return {
+        groupId: group.id,
+        type,
+        rows,
+        status: {
+          outcome: 'ok',
+          attemptedAt,
+          durationMs: answeredAt - attemptedAt,
+          lastSuccessAt: answeredAt,
+          consecutiveFailures: 0
         }
       }
+    } catch (error) {
+      errorMessage = errorText(error)
+      if (error instanceof ConnectionLostError) return undefined
+      const exceptionCode = exceptionCodeOf(error)
+      return {
+        groupId: group.id,
+        type,
+        rows: [],
+        status: {
+          outcome:
+            exceptionCode !== undefined ? 'exception' : isTimeout(error) ? 'timeout' : 'error',
+          exceptionCode,
+          message: errorMessage,
+          attemptedAt,
+          durationMs: Date.now() - attemptedAt,
+          lastSuccessAt: previous?.lastSuccessAt,
+          consecutiveFailures: (previous?.consecutiveFailures ?? 0) + 1
+        }
+      }
+    } finally {
       this._transactionLog.log(transactionIdKey, errorMessage)
-      if (this._clientState.connectState !== 'connected') break
     }
-
-    // A reply describes the unit id, type, address and length the requests
-    // went out under, and carries none of them. `register_data` replaces the
-    // grid with what arrives, and `clearRegisterDataWhenIdle` has emptied it or
-    // drawn the new mapping by then, so the old unit's values would land in the
-    // rows drawn for the new one. The renderer cannot tell the two apart: only
-    // main knows what its read asked. The transactions above are logged either
-    // way, because they happened.
-    if (this._appState.readGeneration !== readGeneration)
-      return { read: false, reason: 'superseded' }
-
-    if (data.length > 0) {
-      // Send the groups so we can slice the utf8 string correctly.
-      this._sendGroups(groups)
-      this._sendData(data)
-    }
-    return { read: true, data, groups, errors }
   }
 
   //
@@ -839,15 +1091,25 @@ export class ModbusClient {
   public startPolling = (): void => {
     if (this._clientState.polling) return
     if (!this._requireClient('poll')) return
+    if (this._targets().length === 0) {
+      this._sayNoGroups('poll')
+      return
+    }
+    // Before the flag, because ending a poll also ends the one a reconnect owes.
+    if (!this._requireConnected('poll', true)) return
 
     this._clientState.polling = true
     this._sendClientState()
     this._poll(++this._pollGeneration)
   }
 
+  /** A stop outlasts a reconnect that would have resumed the poll. */
   public stopPolling = (): void => {
+    this._reconnectWasPolling = false
+    clearTimeout(this._reconnectResumePollingTimeout)
     clearTimeout(this._pollTimeout)
     this._pollGeneration++
+    this._recheckLine()
     this._clientState.polling = false
     this._sendClientState()
   }
@@ -855,11 +1117,9 @@ export class ModbusClient {
   /**
    * The port, once the poll has let go of it.
    *
-   * `stopPolling` ends the chain and returns, and a chain awaiting a read is
-   * still inside `_read`'s group loop, which breaks on the connect state and
-   * not on the generation. So a scan that stopped a poll put its own requests
-   * on the client while the poll's last read was still on the wire, and on a
-   * serial port both file under transaction key 1, where the scan's
+   * `stopPolling` ends the chain and returns, and the request the chain has out
+   * is still on the wire. A scan that went ahead then would put its own beside
+   * it, and on a serial port both file under transaction key 1, where the scan's
    * `TransactionLog.log` deletes the entry that read is waiting on. That is the
    * collision `_requireClient` exists to prevent, reached through the one
    * owner a scan does not refuse.
@@ -886,9 +1146,6 @@ export class ModbusClient {
    * own request on the client waits here, for the reason the scans do.
    */
   public stopPollingAndWait = async (): Promise<void> => {
-    // A stop asked for outlasts a reconnect that would have resumed the poll.
-    this._reconnectWasPolling = false
-    clearTimeout(this._reconnectResumePollingTimeout)
     this._pollRequest++
     this.stopPolling()
     await this._pollReadsSettled()
@@ -916,14 +1173,21 @@ export class ModbusClient {
    * timer nothing can clear.
    */
   private _poll = async (generation: number): Promise<void> => {
-    const pollRead = this._read()
+    const pollRead = this._read({ pollGeneration: generation })
     this._pollReads.add(pollRead)
+    let outcome: ReadOutcome
     try {
-      await pollRead
+      outcome = await pollRead
     } finally {
       this._pollReads.delete(pollRead)
     }
     if (generation !== this._pollGeneration) return
+    // The last group went while the poll ran, or the connection did without a
+    // reconnect to resume it, and the next round would only find the same.
+    if (!outcome.read && (outcome.reason === 'no_groups' || outcome.reason === 'not_connected')) {
+      this.stopPolling()
+      return
+    }
     this._pollTimeout = setTimeout(
       () => this._poll(generation),
       this._appState.registerConfig.pollRate
@@ -936,54 +1200,64 @@ export class ModbusClient {
   /**
    * The read each register type asks for, and the rows behind its reply.
    *
-   * `_read` and `_scanRegister` take the rows. The unit id scan takes the same
-   * four functions and reads only whether the call threw. Each entry reaches
+   * `_readGroup` and `_scanRegister` take the rows. The unit id scan takes the
+   * same four functions and reads only whether the call threw. Each entry reaches
    * `this._client` when it runs rather than closing over it, because a
    * disconnect that times out replaces the client.
+   *
+   * modbus-serial answers a bit read with eight booleans per byte, so a read of
+   * three comes back as eight and the row count has to come from the request.
    */
   private _readers: Record<RegisterType, ReadRegisters> = {
-    coils: async (address, length) =>
-      this._toBits(await this._client.readCoils(address, length), address, length),
-    discrete_inputs: async (address, length) =>
-      this._toBits(await this._client.readDiscreteInputs(address, length), address, length),
-    input_registers: async (address, length) =>
-      this._toRegisters(await this._client.readInputRegisters(address, length), address),
-    holding_registers: async (address, length) =>
-      this._toRegisters(await this._client.readHoldingRegisters(address, length), address)
+    coils: async (address, length, _order, isScanned) =>
+      convertBitData(
+        await this._answered(this._client.readCoils(address, length)),
+        address,
+        length,
+        isScanned
+      ),
+    discrete_inputs: async (address, length, _order, isScanned) =>
+      convertBitData(
+        await this._answered(this._client.readDiscreteInputs(address, length)),
+        address,
+        length,
+        isScanned
+      ),
+    input_registers: async (address, length, order, isScanned) =>
+      convertRegisterData(
+        await this._answered(this._client.readInputRegisters(address, length)),
+        address,
+        order,
+        isScanned
+      ),
+    holding_registers: async (address, length, order, isScanned) =>
+      convertRegisterData(
+        await this._answered(this._client.readHoldingRegisters(address, length)),
+        address,
+        order,
+        isScanned
+      )
   }
-
-  /**
-   * One row per bit that was asked for.
-   *
-   * The length is the read's own, not `registerConfig.length`. modbus-serial
-   * answers a bit read with eight booleans per byte, so a read of three comes
-   * back as eight and the row count has to come from the request. Even the
-   * toolbar's own group is not `registerConfig.length` any more: it is that
-   * length under both read ceilings, so 2000 coils asked for at 65500 is a
-   * group of 36.
-   */
-  private _toBits = (result: ReadCoilResult, address: number, length: number): RegisterData[] =>
-    convertBitData(result, address, length, this._clientState.scanningRegisters)
-
-  private _toRegisters = (result: ReadRegisterResult, address: number): RegisterData[] =>
-    convertRegisterData(
-      result,
-      address,
-      this._appState.registerConfig,
-      this._clientState.scanningRegisters
-    )
 
   //
   //
   //
   //
   // Write
-  public write = async (writeParameters: WriteParameters): Promise<void> => {
-    const { address, type, value, dataType, single } = writeParameters
-    await this._writeOwningTheClient(() =>
-      type === 'coils'
-        ? this._writeCoil(address, value, single)
-        : this._writeRegister(address, value, dataType, single)
+  public write = (parameters: WriteParameters): Promise<WriteOutcome> => {
+    const { address, single } = parameters
+    if (parameters.type === 'coils') {
+      const { type, value } = parameters
+      return this._writeOwningTheClient(
+        { type, address, length: single ? 1 : value.length },
+        (unitId) => this._writeCoil(unitId, address, value, single)
+      )
+    }
+    const { type, value, dataType, byteOrder } = parameters
+    const order = byteOrder ? byteOrderFlags(byteOrder) : this._appState.registerConfig
+    return this._writeOwningTheClient(
+      { type, address, length: registerWidth(dataType) },
+      (unitId) => this._writeRegister(unitId, address, value, dataType, single, order)
     )
   }
 
@@ -996,53 +1270,86 @@ export class ModbusClient {
    * and a data type. Everything after the encoding is `write`'s: the guards,
    * the timeout, the transaction log and the read back.
    */
-  public writeRaw = (request: RawWriteRequest): Promise<WriteOutcome> =>
-    this._writeOwningTheClient(() =>
+  public writeRaw = (request: RawWriteRequest): Promise<WriteOutcome> => {
+    const { type, address, single } = request
+    const length = request.type === 'coils' ? request.values.length : request.words.length
+    return this._writeOwningTheClient({ type, address, length }, (unitId) =>
       request.type === 'coils'
-        ? this._writeCoil(request.address, request.values, request.single)
-        : this._writeWords(request.address, request.words, request.single)
+        ? this._writeCoil(unitId, address, request.values, single)
+        : this._writeWords(unitId, address, request.words, single)
     )
+  }
 
+  /**
+   * A write, and the read back of the groups it reached.
+   *
+   * During a poll it waits for the request on the wire and goes out before the
+   * next group. A scan, a read and another write refuse it.
+   *
+   * The unit id is taken here, before the wait, because it is the one the user
+   * confirmed. The timeout is taken once the write holds the wire: it says how
+   * long to wait for an answer, and nothing about what is written or where.
+   */
   private _writeOwningTheClient = async (
-    send: () => Promise<WriteAttempt>
+    written: WrittenRange,
+    send: (unitId: number) => Promise<WriteAttempt>
   ): Promise<WriteOutcome> => {
     // `writeFC5`, `writeFC6`, `writeFC15` and `writeFC16` answer a closed port
     // with a `PortNotOpenError` before they file a transaction, so a write down
     // a closed port has nothing of its own to log.
     if (!this._requireConnected('write')) return { written: false, reason: 'not_connected' }
 
-    if (!this._requireClient('write')) return { written: false, reason: 'busy' }
+    if (!this._requireClient('write', true)) return { written: false, reason: 'busy' }
 
-    // The timeout the user set, the way `_read` does it. Nothing on this path
-    // called `setTimeout`, so a write inherited whatever ran last on the
-    // client: a register scan at the scan field's floor of 100 ms left FC6 a
-    // tenth of the 1000 ms the toolbar's own floor promises, and a write with
-    // no read since the connect got the 3000 ms `_connect` opens with. The
-    // read back at the end corrects it, which is one request too late.
-    this._client.setTimeout(this._appState.registerConfig.timeout)
-
+    const { unitId } = this._appState.connectionConfig
     this._clientState.writing = true
     this._sendClientState()
     try {
-      const attempt = await send()
-
-      // A refused write has nothing to log and nothing to read back: every
-      // `sent: false` emitted its own warning and put no request on the wire,
-      // so the device holds what it held.
-      if (!attempt.sent) return { written: false, reason: 'refused' }
-      this._transactionLog.log(attempt.transactionIdKey, attempt.errorMessage)
-
-      // Read back what the device now holds, unless a loop started during the
-      // write and is reading anyway. `reading` is not in that question: this
-      // write owns the client, so nothing else can have set it.
-      if (!readLoopOwner(this._clientState)) await this._readOwningTheClient()
-      return attempt.errorMessage === undefined
-        ? { written: true }
-        : { written: true, error: attempt.errorMessage }
+      return await this._holdingTheWire(() => this._writeAndReadBack(unitId, written, send))
     } finally {
       this._clientState.writing = false
       this._sendClientState()
     }
+  }
+
+  private _writeAndReadBack = async (
+    unitId: number,
+    written: WrittenRange,
+    send: (unitId: number) => Promise<WriteAttempt>
+  ): Promise<WriteOutcome> => {
+    const attempt = await this._askWhenReady(
+      { unitId, timeout: this._appState.registerConfig.timeout },
+      // Asked again, because the connection can go while the write waits.
+      () => this._clientState.connectState !== 'connected' || !this._client.isOpen,
+      () => send(unitId)
+    )
+    if (!attempt) {
+      this._requireConnected('write')
+      return { written: false, reason: 'not_connected' }
+    }
+
+    // A refused write has nothing to log and nothing to read back: every
+    // `sent: false` emitted its own warning and put no request on the wire,
+    // so the device holds what it held.
+    if (!attempt.sent) return { written: false, reason: 'refused' }
+    this._transactionLog.log(attempt.transactionIdKey, attempt.errorMessage)
+
+    const answered: WriteOutcome =
+      attempt.errorMessage === undefined
+        ? { written: true }
+        : { written: true, error: attempt.errorMessage }
+    // The write lost the connection, so there is nothing to read back from.
+    if (this._clientState.connectState !== 'connected') return answered
+
+    const groupIds = this._appState.readGroups[written.type]
+      .filter(
+        ({ address, length }) =>
+          address < written.address + written.length && written.address < address + length
+      )
+      .map(({ id }) => id)
+    if (groupIds.length > 0) await this._readOwningTheClient({ groupIds, holdsWire: true, unitId })
+
+    return answered
   }
 
   /**
@@ -1056,23 +1363,24 @@ export class ModbusClient {
    * the method and its arguments stay where the reader is.
    */
   private _awaitWrite = <R>(write: (next: NodeStyleCallback<R>) => void): Promise<R> =>
-    new Promise<R>((resolve, reject) =>
-      write((error, data) => {
-        if (error) {
-          reject(error)
-          return
-        }
-        resolve(data)
-      })
+    this._answered(
+      new Promise<R>((resolve, reject) =>
+        write((error, data) => {
+          if (error) {
+            reject(error)
+            return
+          }
+          resolve(data)
+        })
+      )
     )
 
   private _writeCoil = async (
+    unitId: number,
     address: number,
     value: boolean[],
     single: boolean
   ): Promise<WriteAttempt> => {
-    const { unitId } = this._appState.connectionConfig
-
     // The schema accepts an empty list, and neither function code can carry
     // one. FC5 writes the first coil, which would be `undefined` on the wire.
     // FC15 writes `array.length` into the frame as the quantity of coils, so
@@ -1109,13 +1417,13 @@ export class ModbusClient {
   }
 
   private _writeRegister = async (
+    unitId: number,
     address: number,
     value: number,
     dataType: BaseDataType,
-    single: boolean
+    single: boolean,
+    order: ByteOrderFlags
   ): Promise<WriteAttempt> => {
-    const { littleEndian, byteSwap } = this._appState.registerConfig
-
     if (single && !['int16', 'uint16'].includes(dataType)) {
       this._emitMessage({
         message: 'Single register only supported for 16 bit values',
@@ -1137,14 +1445,11 @@ export class ModbusClient {
       return { sent: false }
     }
 
-    return this._writeWords(
-      address,
-      createRegisters(dataType, value, { littleEndian, byteSwap }),
-      single
-    )
+    return this._writeWords(unitId, address, createRegisters(dataType, value, order), single)
   }
 
   private _writeWords = async (
+    unitId: number,
     address: number,
     registers: number[],
     single: boolean
@@ -1161,7 +1466,6 @@ export class ModbusClient {
       return { sent: false }
     }
 
-    const { unitId } = this._appState.connectionConfig
     const transactionIdKey = this._transactionLog.nextTransactionIdKey()
 
     try {
@@ -1190,17 +1494,64 @@ export class ModbusClient {
   // Polling and scanning are two read loops over one port, so starting a scan
   // stops the poll. That is a consequence of scanning rather than something the
   // user asked for, so it is taken here and neither dialog does it.
-  //
-  // Scan Unit ID
-  public scanUnitIds = async (params: ScanUnitIDParameters): Promise<ScanUnitIdsOutcome> => {
-    if (!this._requireConnected('scan')) return { scanned: false, reason: 'not_connected' }
-    if (!this._requireClient('scan', true)) return { scanned: false, reason: 'busy' }
+  /**
+   * Which scan is running.
+   *
+   * A stop gives the client up with the scan's last request still out, so the
+   * next scan can set the same flag before the first one hears its answer. The
+   * flag says that a scan runs and this says which one. The two kinds share it,
+   * because `_requireClient` refuses either while the other runs.
+   */
+  private _scanGeneration = 0
+
+  private _isStopped = (scan: number): boolean => scan !== this._scanGeneration
+
+  /** Whether `scan` may send another request. */
+  private _mayScan = (scan: number): boolean =>
+    !this._isStopped(scan) && this._clientState.connectState === 'connected'
+
+  /** A stop of a kind that is not running leaves the other kind alone. */
+  private _stopScan = (flag: ScanFlag): void => {
+    if (!this._clientState[flag]) return
+    this._clientState[flag] = false
+    this._scanGeneration++
+    this._recheckLine()
+  }
+
+  /** The end of a scan's loop, which frees the client only where the scan still holds it. */
+  private _endScan = (flag: ScanFlag, scan: number): void => {
+    if (!this._isStopped(scan)) this._clientState[flag] = false
+    this._sendClientState()
+  }
+
+  /**
+   * Take the client for a scan once the poll has let go of it, or answer why not.
+   *
+   * The scan holds the client from before the wait. Set after it, the flag
+   * leaves the client without an owner for as long as the poll's last read
+   * takes, and a write asked for in that time goes out beside the scan.
+   */
+  private _claimForScan = async (
+    flag: ScanFlag
+  ): Promise<number | 'busy' | 'not_connected' | 'stopped'> => {
+    if (!this._requireConnected('scan')) return 'not_connected'
+    if (!this._requireClient('scan', true)) return 'busy'
+    const scan = ++this._scanGeneration
+    this._clientState[flag] = true
     this.stopPolling()
     await this._pollReadsSettled()
+    // Asked again, because the connection can go while the scan waits.
+    const connected = this._requireConnected('scan', this._isStopped(scan))
+    if (connected && !this._isStopped(scan)) return scan
+    this._endScan(flag, scan)
+    return connected ? 'stopped' : 'not_connected'
+  }
 
-    this._client.setTimeout(params.timeout)
-    this._clientState.scanningUnitIds = true
-    this._sendClientState()
+  // Scan Unit ID
+  public scanUnitIds = async (params: ScanUnitIDParameters): Promise<ScanUnitIdsOutcome> => {
+    const scan = await this._claimForScan('scanningUnitIds')
+    if (scan === 'stopped') return { scanned: true, stopped: true, results: [] }
+    if (typeof scan !== 'number') return { scanned: false, reason: scan }
 
     const { range } = params
 
@@ -1211,28 +1562,29 @@ export class ModbusClient {
     const results: ScanUnitIDResult[] = []
     let stopped = false
     for (let id = range[0]; id <= range[1]; id++) {
-      const result = await this._scanUnitIds({ id, ...params })
-      if (result) results.push(result)
-      if (!this._clientState.scanningUnitIds || this._clientState.connectState !== 'connected') {
-        stopped = result === undefined || id < range[1]
+      const result = await this._scanUnitIds({ scan, id, ...params })
+      if (!result) {
+        stopped = true
         break
       }
+      results.push(result)
     }
 
-    this._clientState.scanningUnitIds = false
-    this._sendClientState()
+    this._endScan('scanningUnitIds', scan)
     return { scanned: true, stopped, results }
   }
 
-  public stopScanningUnitIds = (): void => {
-    // Set scanning unit id to false so the scanning is stopped
-    // after the last asynchonous operation has completed.
-    this._clientState.scanningUnitIds = false
-  }
+  public stopScanningUnitIds = (): void => this._stopScan('scanningUnitIds')
 
-  private _scanUnitIds: ScanUnitIdFn = async ({ address, id, length, registerTypes }) => {
-    this._client.setID(id)
-
+  /** One unit, or undefined where the scan ended before it was done with it. */
+  private _scanUnitIds: ScanUnitIdFn = async ({
+    scan,
+    address,
+    id,
+    length,
+    registerTypes,
+    timeout
+  }) => {
     const result: ScanUnitIDResult = {
       id,
       registerTypes: [],
@@ -1247,29 +1599,31 @@ export class ModbusClient {
     }
 
     for (const registerType of registerTypes) {
-      if (!this._clientState.scanningUnitIds) {
-        this._sendClientState()
-        return undefined
+      const ask = async (): Promise<true> => {
+        let errorMessage: string | undefined
+        const transactionIdKey = this._transactionLog.nextTransactionIdKey()
+        try {
+          await this._readers[registerType](address, length, this._appState.registerConfig, true)
+          result.registerTypes.push(registerType)
+        } catch (error) {
+          errorMessage = errorText(error)
+          result.errorMessage[registerType] = errorMessage
+          if (isModbusException(error)) result.refusedRegisterTypes.push(registerType)
+        }
+        this._transactionLog.log(transactionIdKey, errorMessage)
+        return true
       }
-
-      let errorMessage: string | undefined
-      const transactionIdKey = this._transactionLog.nextTransactionIdKey()
-      try {
-        await this._readers[registerType](address, length)
-        result.registerTypes.push(registerType)
-      } catch (error) {
-        errorMessage = errorText(error)
-        result.errorMessage[registerType] = errorMessage
-        if (isModbusException(error)) result.refusedRegisterTypes.push(registerType)
-      }
-      this._transactionLog.log(transactionIdKey, errorMessage)
+      const asked = await this._holdingTheWire(() =>
+        this._askWhenReady(
+          { unitId: id, timeout },
+          // Asked with the wire held, because the scan can end while it waits for it.
+          () => !this._mayScan(scan),
+          ask
+        )
+      )
+      if (!asked || this._isStopped(scan)) return undefined
 
       this._countScanStep()
-    }
-
-    if (!this._clientState.scanningUnitIds) {
-      this._sendClientState()
-      return undefined
     }
 
     this._sendUnitIdResult(result)
@@ -1282,55 +1636,60 @@ export class ModbusClient {
   //
   // Scan Registers
   public scanRegisters = async (params: ScanRegistersParameters): Promise<ScanRegistersOutcome> => {
-    if (!this._requireConnected('scan')) return { scanned: false, reason: 'not_connected' }
-    if (!this._requireClient('scan', true)) return { scanned: false, reason: 'busy' }
-    this.stopPolling()
-    await this._pollReadsSettled()
-
+    // Taken before the wait, because this is what the user asked to scan.
     const { unitId } = this._appState.connectionConfig
-    this._client.setID(unitId)
-    this._client.setTimeout(params.timeout)
+    const type = params.registerType ?? this._appState.registerConfig.type
+
+    const scan = await this._claimForScan('scanningRegisters')
+    if (scan === 'stopped') return { scanned: true, stopped: true, found: [], errors: [] }
+    if (typeof scan !== 'number') return { scanned: false, reason: scan }
 
     // The chunk is the stride, the divisor of the progress and the quantity of
     // every request, so it is one number here. `ScanRegistersParametersSchema`
     // takes any positive chunk size, and `ChunkSizeField`'s mask reads the
     // register type selected, so a chunk of 2000 typed under coils reaches this
     // with holding registers selected.
-    const { addressRange } = params
-    const type = params.registerType ?? this._appState.registerConfig.type
+    const { addressRange, timeout } = params
     const length = Math.min(params.length, maxReadQuantity([type]))
 
     this._totalScans = Math.ceil((addressRange[1] - addressRange[0] + 1) / length)
     this._scansDone = 0
     this._scanProgressSentAt = 0
 
-    this._clientState.scanningRegisters = true
-    this._sendClientState()
+    this._sendScanStart({ type, range: addressRange })
 
     const found: RegisterData[] = []
     const errors: string[] = []
     let stopped = false
     for (let address = addressRange[0]; address <= addressRange[1]; address += length) {
-      const chunk = await this._scanRegister(address, length, type)
+      const chunk = await this._holdingTheWire(() =>
+        this._askWhenReady(
+          { unitId, timeout },
+          // Asked with the wire held, because the scan can end while it waits for it.
+          () => !this._mayScan(scan),
+          () => this._scanRegister(scan, address, length, type)
+        )
+      )
+      if (!chunk) {
+        stopped = true
+        break
+      }
       found.push(...chunk.rows)
       if (chunk.error) errors.push(chunk.error)
       this._countScanStep()
-      if (!this._clientState.scanningRegisters || this._clientState.connectState !== 'connected') {
-        stopped = address + length <= addressRange[1]
-        break
-      }
     }
 
-    this._clientState.scanningRegisters = false
-    this._sendClientState()
+    this._endScan('scanningRegisters', scan)
     return { scanned: true, stopped, found, errors }
   }
 
+  /** One chunk, or undefined where the scan was stopped before the answer. */
   private _scanRegister = async (
+    scan: number,
     address: number,
     length: number,
     type: RegisterType
-  ): Promise<{ rows: RegisterData[]; error?: string }> => {
+  ): Promise<{ rows: RegisterData[]; error?: string } | undefined> => {
     // The last chunk alone, so the stride its caller walks is untouched. What
     // one response carries is clamped there, where the same number is the
     // stride and the progress divisor.
@@ -1341,26 +1700,24 @@ export class ModbusClient {
 
     const transactionIdKey = this._transactionLog.nextTransactionIdKey()
     try {
-      data = await this._readers[type](address, length)
+      data = await this._readers[type](address, length, this._appState.registerConfig, true)
     } catch (error) {
-      const readError = error as Error
-      errorMessage = errorText(readError)
-      this._emitMessage({ message: errorMessage, variant: 'error', error })
+      errorMessage = errorText(error)
+      if (!this._isStopped(scan)) {
+        this._emitMessage({ message: errorMessage, variant: 'error', error })
+      }
     }
 
     this._transactionLog.log(transactionIdKey, errorMessage)
 
+    if (this._isStopped(scan)) return undefined
     if (!data) return { rows: [], error: errorMessage }
     data = data.filter((row) => (isBooleanRegister(type) ? row.bit : row.hex !== '0000'))
     this._sendData(data)
     return { rows: data }
   }
 
-  public stopScanningRegisters = (): void => {
-    // Set scanning registers to false so the scanning is stopped
-    // after the last asynchonous operation has completed.
-    this._clientState.scanningRegisters = false
-  }
+  public stopScanningRegisters = (): void => this._stopScan('scanningRegisters')
 
   /** The serial ports this machine has, for the two RTU COM fields. */
   public listSerialPorts = (): Promise<{ path: string; manufacturer?: string }[]> =>

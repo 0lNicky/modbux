@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Read groups.** You define what the client reads: a group is one request,
+  with a register type, a start address, a length and a name. Each type has its
+  own tab and its own list beside the grid, and Read and Poll ask for every
+  group of every type. Each group says how its last read went: the response
+  time, the Modbus exception and its code, or a timeout, with how often it
+  failed in a row and when it last succeeded. A group that failed shows no
+  values, and the others go on. Group from mapping makes the groups from the
+  registers you gave a data type, or the coils and discrete inputs you gave a
+  comment. A configuration from before read groups opens with the range its
+  toolbar held as one group.
+- **A byte order per read group.** Devices with different word orders behind
+  one gateway read right at the same time. The View menu sets the one a new
+  group starts with.
+- **See whether the TCP connection stands.** The toolbar says how long ago the
+  device last answered, an exception included, and turns orange once nothing
+  has answered for the seconds you set.
+- **Write from the group you are looking at, also during a poll.** Coils have
+  ON and OFF in every row and Write multiple on their group. The dialog for a
+  holding register shows the registers it sends before you send them. The
+  result stands on the header of the group, and the groups the write reached
+  are read again.
+- **Turn what a register scan found into read groups.** A scan keeps its
+  results in a group of its own above the others, which no poll reads, until
+  you turn it into read groups or clear it.
+- **Choose what the grid shows.** The View menu holds the address base, the
+  columns of each register type, the decoded columns, raw values and Mapped
+  points only.
+- **Read groups over MCP.** An agent lists, adds, changes and removes them with
+  `client_list_read_groups`, `client_add_read_group`,
+  `client_update_read_group` and `client_remove_read_group`, and
+  `client_read_points` answers per group.
 - **Undo and redo.** Cmd+Z or Ctrl+Z undoes the last change to the view you
   are on, and Cmd+Shift+Z, Ctrl+Shift+Z or Ctrl+Y redoes it. On the client that
   is the connection and register settings and the mapping, with a Load or a
@@ -40,8 +71,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chunks of 10 took 13 seconds against Modbux's own server and now takes about
   2. A slow device scans as fast as before, and the progress bar still moves.
 
+### Removed
+
+- **The address and length in the client toolbar.** A read group holds them.
+- **Read configuration.** Group from mapping makes groups that cover the mapped
+  registers, and Mapped points only leaves the other rows out of the grid.
+- **The byte order button of the client.** Each read group has its own.
+- **Load Dummy Data.** The grid shows the rows of a group before it is read, so
+  a register can be mapped without a device.
+
 ### Fixed
 
+- **Over RTU, a late answer no longer shows up as another group's values.** An
+  RTU frame does not say which request it answers, so an answer that came after
+  its timeout was taken by the next group, and every group after it could show
+  the values of the one before. A request that is not answered now holds the
+  line until twice its timeout after it went out: the client sends nothing to
+  any unit in that time and discards what arrives. The same goes for an answer
+  with a wrong checksum, and for a request cut off by a disconnect when you
+  connect to the same port or host again. A silent group, a silent chunk of a
+  register scan and a silent unit of a unit ID scan take up to twice the
+  timeout. Stopping, disconnecting and editing a group or the unit ID do not
+  wait for it, and the next request does. An answer slower than twice the
+  timeout can still land on another group, so set the timeout above your slowest
+  device. This holds for serial RTU and RTU over TCP. Modbus TCP is as fast as
+  before.
 - **Exception 11 no longer tells you to retry later.** A gateway or a server
   answering exception 11 read "retry request again later", while the Modbus
   specification says the target device is usually not there, and Modbux's own

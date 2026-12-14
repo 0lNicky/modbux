@@ -23,8 +23,6 @@ export const clientFieldReaders: {
   parity: (state) => state.connectionConfig.rtu.options.parity ?? 'none',
   dataBits: (state) => state.connectionConfig.rtu.options.dataBits,
   stopBits: (state) => state.connectionConfig.rtu.options.stopBits,
-  address: (state) => state.registerConfig.address,
-  length: (state) => state.registerConfig.length,
   type: (state) => state.registerConfig.type,
   pollRate: (state) => state.registerConfig.pollRate,
   timeout: (state) => state.registerConfig.timeout,
@@ -48,8 +46,6 @@ export const clientFieldSteps: {
   parity: (value) => ({ kind: 'field', field: 'parity', value }),
   dataBits: (value) => ({ kind: 'field', field: 'dataBits', value }),
   stopBits: (value) => ({ kind: 'field', field: 'stopBits', value }),
-  address: (value) => ({ kind: 'field', field: 'address', value }),
-  length: (value) => ({ kind: 'field', field: 'length', value }),
   type: (value) => ({ kind: 'field', field: 'type', value }),
   pollRate: (value) => ({ kind: 'field', field: 'pollRate', value }),
   timeout: (value) => ({ kind: 'field', field: 'timeout', value }),
@@ -72,8 +68,9 @@ export const emptyStack = <Step>(): UndoStack<Step> => ({
  * The run a client step merges into, or undefined for a step that never merges.
  *
  * A mapping step is keyed by its column, so typing into one scaling factor is
- * one step while the entry it carries is the whole register. Load and Clear
- * Config never merge: two loads in a row are two things to undo.
+ * one step while the entry it carries is the whole register. Load, Clear Config
+ * and an edit of the read groups never merge: two in a row are two things to
+ * undo.
  */
 export const clientStepKey = (step: ClientUndoStep): string | undefined => {
   switch (step.kind) {
@@ -81,6 +78,7 @@ export const clientStepKey = (step: ClientUndoStep): string | undefined => {
       return `field.${step.field}`
     case 'mapping':
       return `mapping.${step.type}.${step.register}.${step.column}`
+    case 'readGroups':
     case 'configuration':
       return undefined
   }
