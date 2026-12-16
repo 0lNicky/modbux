@@ -35,6 +35,7 @@ import {
 } from '@shared'
 import { Windows } from '../windows'
 import { discardReceived } from './modbusClient/portBuffer'
+import { socketOf } from './modbusClient/portSocket'
 import * as serialPorts from './modbusClient/serialPorts'
 import { LoggedTransaction, TransactionLog, TransactionQuery } from './modbusClient/transactionLog'
 import {
@@ -297,49 +298,74 @@ export class ModbusClient {
           error: error
         })
       })
-      .on('close', () => {
-        // If we were connected, go to 'connecting' and try to reconnect
-        if (this._shouldAutoReconnect) {
-          // Taken before `stopPolling`, which forgets it. A second drop can come
-          // before the poll of the first has resumed, and it is owed still.
-          const wasPolling = this._reconnectWasPolling || this._clientState.polling
-          // The connection this timer vouched for is gone. Left running, it
-          // would zero the count in the middle of the burst that follows, and
-          // the burst would run past its limit.
-          clearTimeout(this._reconnectResetTimeout)
+      .on('close', this._onConnectionLost)
+  }
 
-          // Only emit reconnecting message if not already in connecting state
-          if (!this._reconnectTimeout) {
-            this._emitMessage({
-              message: `Connection lost, reconnecting (${this._consecutiveReconnects + 1}/${this._maxConsecutiveReconnects})...`,
-              variant: 'warning',
-              error: null
-            })
-          }
-          this._clientState.connectState = 'connecting'
-          this._dropRequests()
-          // Sends the state. A round that came due before the reconnect would
-          // find no connection.
-          this.stopPolling()
-          this._reconnectWasPolling = wasPolling
-          this._scheduleReconnect()
-        } else {
-          // Every close that gets here is one the app did not ask for.
-          // modbus-serial takes its close relay off the port inside `close()`,
-          // so the close `disconnect` asks for reaches no handler. Measured on
-          // 8.0.25 over TCP, over a socat pty and on an Arduino's USB serial
-          // port. The other way out of `disconnect` is the timeout, and that
-          // one takes the handlers off itself, for the reason written there.
-          this._clientState.connectState = 'disconnected'
-          this._dropRequests()
-          this._sendClientState()
-          this._emitMessage({
-            message: 'Connection closed unexpectedly',
-            variant: 'error',
-            error: null
-          })
-        }
+  /**
+   * The port closed without the app asking: modbus-serial relayed its `close`,
+   * or the socket under it closed while the state still read connected.
+   */
+  private _onConnectionLost = (): void => {
+    // If we were connected, go to 'connecting' and try to reconnect
+    if (this._shouldAutoReconnect) {
+      // Taken before `stopPolling`, which forgets it. A second drop can come
+      // before the poll of the first has resumed, and it is owed still.
+      const wasPolling = this._reconnectWasPolling || this._clientState.polling
+      // The connection this timer vouched for is gone. Left running, it
+      // would zero the count in the middle of the burst that follows, and
+      // the burst would run past its limit.
+      clearTimeout(this._reconnectResetTimeout)
+
+      // Only emit reconnecting message if not already in connecting state
+      if (!this._reconnectTimeout) {
+        this._emitMessage({
+          message: `Connection lost, reconnecting (${this._consecutiveReconnects + 1}/${this._maxConsecutiveReconnects})...`,
+          variant: 'warning',
+          error: null
+        })
+      }
+      this._clientState.connectState = 'connecting'
+      this._dropRequests()
+      // Sends the state. A round that came due before the reconnect would
+      // find no connection.
+      this.stopPolling()
+      this._reconnectWasPolling = wasPolling
+      this._scheduleReconnect()
+    } else {
+      // Every close that gets here is one the app did not ask for.
+      // modbus-serial takes its close relay off the port inside `close()`,
+      // so the close `disconnect` asks for reaches no handler. Measured on
+      // 8.0.25 over TCP, over a socat pty and on an Arduino's USB serial
+      // port. The other way out of `disconnect` is the timeout, and that
+      // one takes the handlers off itself, for the reason written there.
+      this._clientState.connectState = 'disconnected'
+      this._dropRequests()
+      this._sendClientState()
+      this._emitMessage({
+        message: 'Connection closed unexpectedly',
+        variant: 'error',
+        error: null
       })
+    }
+  }
+
+  /**
+   * Hear the socket under a port close, where modbus-serial does not relay it.
+   *
+   * `tcpport.js` clears its open flag on the socket's `error` and relays
+   * `close` only while that flag is set, so a connection the device resets
+   * closes in silence and the state reads connected over a port that is shut.
+   * `telnetport.js` relays every `close`, and so does `tcpport.js` after a FIN.
+   * The relay runs first, because the port listens on the socket before this
+   * does, and it moves the state off connected, which is what tells this
+   * listener the close was heard. A close the app asked for finds the state on
+   * disconnecting.
+   */
+  private _hearSocketClose = (): void => {
+    socketOf(this._client)?.once('close', () => {
+      if (this._clientState.connectState !== 'connected') return
+      this._onConnectionLost()
+    })
   }
 
   // Events
@@ -843,6 +869,7 @@ export class ModbusClient {
       this._reconnectResetTimeout = setTimeout(() => this._setConsecutiveReconnects(0), 10000)
       // Silence is measured from the last answer on this connection.
       this._setLastResponseAt(undefined)
+      this._hearSocketClose()
       this._setConnected()
     } catch (error) {
       if (generation !== this._connectGeneration) {

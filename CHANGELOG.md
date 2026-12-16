@@ -94,6 +94,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   carries out after it then failed after 10 seconds, adding a read group
   included. The connect now answers that it was cancelled, and the next command
   runs.
+- **A Modbus TCP device that resets the connection is shown as lost.** When the
+  device reset the connection rather than closing it, the client went on
+  showing Connected and never reconnected. A poll running at the time stopped
+  and showed Disconnected. A reset now reconnects the way a close does, and a
+  poll that was running resumes.
 - **Over RTU, a late answer no longer shows up as another group's values.** An
   RTU frame does not say which request it answers, so an answer that came after
   its timeout was taken by the next group, and every group after it could show
