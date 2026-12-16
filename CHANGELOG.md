@@ -114,6 +114,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   four attempts and gave up without the fifth. It now makes all five, each
   number shown is the attempt that goes out, and it gives up about 15 seconds
   after the connection was lost.
+- **A point table that makes too many read groups leaves the client as it was.**
+  When an agent's `client_apply_point_table` named another unit id and its
+  table made more than 256 read groups of one type, the table was refused but
+  every group's status was gone, in the window and in `client_list_read_groups`,
+  and so were the values and scan results in the window. The table is now
+  refused before anything changes.
 - **A read group no longer shows another device's last success.** After you
   switched the host, the TCP port, the COM port or the protocol and kept the
   unit id, every group kept the time it last read OK and its failures in a row

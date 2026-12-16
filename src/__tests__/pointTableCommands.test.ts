@@ -13,6 +13,7 @@ import {
   defaultClientState,
   emptyReadGroups,
   emptyRegisterMapping,
+  getDummyRegisterData,
   MAIN_SERVER_UUID,
   MAX_READ_GROUPS_PER_TYPE,
   readWindowOf,
@@ -261,6 +262,95 @@ describe('client_apply_point_table', () => {
     })
     expect(client().readGroups.coils).toEqual([])
     expect(await undoClient()).toBe('empty')
+  })
+
+  // The unit id is the first write, and it forgets what the unit before it
+  // answered, in the window and in main. A refusal that comes after it cannot
+  // give that back.
+  it('leaves what the window shows, and sends main nothing, when the table makes too many groups', async () => {
+    const commands = await wireUp()
+    const { client } = await stores()
+    const { useDataZustand } = await import('@renderer/context/data.zustand')
+    const data = () => useDataZustand.getState()
+    const group = { id: 'a', name: 'a', address: 0, length: 1, byteOrder: 'ABCD' as const }
+    await client().setReadGroups({ ...emptyReadGroups(), holding_registers: [group] })
+    fireEvent('read_group_result', {
+      groupId: 'a',
+      type: 'holding_registers',
+      status: {
+        outcome: 'ok',
+        attemptedAt: 1,
+        durationMs: 1,
+        lastSuccessAt: 1,
+        consecutiveFailures: 0
+      },
+      rows: [getDummyRegisterData(0)]
+    })
+    data().startScanGroup({ type: 'input_registers', range: [0, 9] })
+    data().addScanRows('input_registers', [getDummyRegisterData(3)])
+    const shown = {
+      statuses: data().groupStatuses,
+      rows: data().groupRows,
+      scans: data().scanGroups
+    }
+    expect(Object.keys(shown.statuses)).toEqual(['a'])
+    const sent: string[] = []
+    const underneath = window.api as unknown as Record<string, unknown>
+    window.api = new Proxy(
+      {},
+      {
+        get: (_target, name: string): unknown => {
+          const method = underneath[name]
+          if (typeof method !== 'function') return method
+          return (...args: unknown[]): unknown => {
+            sent.push(name)
+            return (method as (...args: unknown[]) => unknown)(...args)
+          }
+        }
+      }
+    ) as never
+    const holding_registers = Object.fromEntries(
+      Array.from({ length: MAX_READ_GROUPS_PER_TYPE + 1 }, (_, index) => [
+        index * 200,
+        { dataType: 'int16' as const }
+      ])
+    )
+
+    const result = await commands.send('client_apply_point_table', {
+      registerMapping: { ...emptyRegisterMapping(), holding_registers },
+      registerType: 'holding_registers',
+      unitId: 3
+    })
+
+    expect(result.outcome).toBe('refused')
+    expect(client().connectionConfig.unitId).toBe(1)
+    expect({
+      statuses: data().groupStatuses,
+      rows: data().groupRows,
+      scans: data().scanGroups
+    }).toEqual(shown)
+    expect(sent).not.toContain('updateConnectionConfig')
+  })
+
+  it('applies a table that makes as many groups as one type holds', async () => {
+    const commands = await wireUp()
+    const { client } = await stores()
+    const holding_registers = Object.fromEntries(
+      Array.from({ length: MAX_READ_GROUPS_PER_TYPE }, (_, index) => [
+        index * 200,
+        { dataType: 'int16' as const }
+      ])
+    )
+
+    const result = await commands.send('client_apply_point_table', {
+      registerMapping: { ...emptyRegisterMapping(), holding_registers },
+      registerType: 'holding_registers',
+      unitId: 3
+    })
+
+    expect(result.outcome).toBe('done')
+    expect(client().readGroups.holding_registers).toHaveLength(MAX_READ_GROUPS_PER_TYPE)
+    expect(client().connectionConfig.unitId).toBe(3)
   })
 
   it('applies while connected, because the unit id is no connection field', async () => {
