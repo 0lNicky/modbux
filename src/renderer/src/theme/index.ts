@@ -50,6 +50,19 @@ const base = createTheme({
       styleOverrides: {
         paper: ({ theme }) => ({ background: theme.palette.background.default })
       }
+    },
+    // The grid outlines the focused cell, and a click focuses one. The outline
+    // is drawn only where :focus-visible matches, which an arrow key reaches
+    // and a click does not, and around a cell being edited.
+    MuiDataGrid: {
+      styleOverrides: {
+        root: ({ theme }) => ({
+          '& .MuiDataGrid-cell:focus, & .MuiDataGrid-cell:focus-within, & .MuiDataGrid-columnHeader:focus, & .MuiDataGrid-columnHeader:focus-within':
+            { outline: 'none' },
+          '& .MuiDataGrid-cell:focus-visible, & .MuiDataGrid-columnHeader:focus-visible, & .MuiDataGrid-cell--editing:focus-within':
+            { outline: `1px solid ${theme.palette.primary.main}`, outlineOffset: -1 }
+        })
+      }
     }
   }
 })
