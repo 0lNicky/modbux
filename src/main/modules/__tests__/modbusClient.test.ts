@@ -632,6 +632,45 @@ describe('ModbusClient', () => {
       }
     )
 
+    /**
+     * The protocol field can change while the client is disconnected, which a
+     * cancel leaves it in with the cancelled open still on its way. What a
+     * disconnect does with that open is the attempt's to say, not the field's.
+     */
+    it('lets a disconnect after a cancelled serial open return once the field says TCP', async () => {
+      appState.updateConnectionConfig({ protocol: 'ModbusRtu' })
+      mockModbusRTU.connectRTUBuffered.mockImplementation(() => new Promise<void>(() => {}))
+
+      void client.connect()
+      await client.disconnect()
+      appState.updateConnectionConfig({ protocol: 'ModbusTcp' })
+      let returned = false
+      void client.disconnect().then(() => {
+        returned = true
+      })
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(returned).toBe(true)
+      expect(getLastClientState().connectState).toBe('disconnected')
+    })
+
+    it('settles a cancelled TCP open once the field says RTU, and takes the next connect', async () => {
+      appState.updateConnectionConfig({ protocol: 'ModbusTcp' })
+      mockModbusRTU.connectTCP.mockImplementationOnce(() => new Promise<void>(() => {}))
+
+      let settled = false
+      void client.connect().then(() => {
+        settled = true
+      })
+      appState.updateConnectionConfig({ protocol: 'ModbusRtu' })
+      await client.disconnect()
+      await vi.advanceTimersByTimeAsync(0)
+      await client.connect()
+
+      expect(settled).toBe(true)
+      expect(mockModbusRTU.connectRTUBuffered).toHaveBeenCalledTimes(1)
+    })
+
     it('says a serial connect the cancel cut off was cancelled once its port is let go', async () => {
       await cancelDuringOpen()
 
@@ -796,6 +835,19 @@ describe('ModbusClient', () => {
       expect(
         messages.some((m) => m[1].message === 'Disconnect timeout, the connection was dropped')
       ).toBe(true)
+    })
+
+    it('names the port it dropped, not the protocol field, when the disconnect times out', async () => {
+      await connectClient()
+      mockModbusRTU.close.mockImplementation(() => {})
+      appState.updateConnectionConfig({ protocol: 'ModbusRtu' })
+
+      const disconnecting = client.disconnect()
+      await vi.advanceTimersByTimeAsync(5500)
+      await disconnecting
+
+      const messages = getWindowCalls('backend_message').map((m) => m[1].message)
+      expect(messages).toContain('Disconnect timeout, the connection was dropped')
     })
 
     it('says a serial port may stay open when the disconnect times out', async () => {

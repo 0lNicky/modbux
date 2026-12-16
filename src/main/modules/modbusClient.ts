@@ -17,6 +17,7 @@ import {
   isBooleanRegister,
   maxReadQuantity,
   PROTOCOL_LABELS,
+  Protocol,
   ReadGroup,
   ReadGroupResult,
   ReadGroups,
@@ -683,25 +684,27 @@ export class ModbusClient {
   private _connectInFlight = false
 
   /**
-   * Ends the wait of the connect whose socket `disconnect` destroyed.
+   * The socket open in flight, which `disconnect` can end, or `undefined`.
    *
    * `TcpPort.destroy` and `TelnetPort.destroy` assign the `undefined` that
    * `ModbusRTU.destroy` passes them over the callback the open waits on, so
    * that open never settles. The window runs the commands main sends it one at
    * a time, and a `client_connect` waits on `connect`, so a connect left
-   * waiting holds every command after it.
-   */
-  private _abandonOpen: () => void = () => {}
-
-  /**
-   * Settles once the connect in flight has run its `finally`.
+   * waiting holds every command after it. `abandon` ends that wait.
    *
-   * A cancelled connect resumes after `disconnect` has returned, and whatever
-   * it clears or closes then belongs to the slot, not to it. A connect started
-   * in between would lose its refusal and its port to it, so `disconnect`
-   * waits for this before it lets the window press Connect again.
+   * `settled` settles once that connect has run its `finally`. A cancelled
+   * connect resumes after `disconnect` has returned, and whatever it clears or
+   * closes then belongs to the slot, not to it, so `disconnect` waits for it
+   * before it lets the window press Connect again.
+   *
+   * The attempt sets this rather than the protocol field, which can change
+   * while a cancelled open is still on its way. A serial open sets none: it
+   * still settles, and the refusal holds until that port is let go.
    */
-  private _connectSettled: Promise<void> = Promise.resolve()
+  private _socketOpen: { abandon: () => void; settled: Promise<void> } | undefined
+
+  /** The protocol of the port in `_client`, which the protocol field need not be. */
+  private _portProtocol: Protocol | undefined
 
   /**
    * Why the last connect did not connect, as the message it sent the window.
@@ -756,13 +759,16 @@ export class ModbusClient {
     }[protocol]
 
     this._connectInFlight = true
+    this._portProtocol = protocol
     let settle = (): void => {}
-    this._connectSettled = new Promise<void>((resolve) => {
+    const settled = new Promise<void>((resolve) => {
       settle = resolve
     })
+    let abandon = (): void => {}
     const abandoned = new Promise<void>((resolve) => {
-      this._abandonOpen = resolve
+      abandon = resolve
     })
+    if (protocol !== 'ModbusRtu') this._socketOpen = { abandon, settled }
     try {
       if (protocol === 'ModbusTcp') {
         // A copy, because `connectTCP` writes the client's own timeout into the
@@ -870,6 +876,7 @@ export class ModbusClient {
       this._setDisconnected()
     } finally {
       this._connectInFlight = false
+      this._socketOpen = undefined
       settle()
     }
 
@@ -881,7 +888,6 @@ export class ModbusClient {
   // Disconnect
   private _disconnectTimeout: NodeJS.Timeout | undefined
   public disconnect = async (): Promise<void> => {
-    const { protocol } = this._appState.connectionConfig
     this._shouldAutoReconnect = false
     this._connectGeneration++
     this._setConsecutiveReconnects(0)
@@ -897,13 +903,11 @@ export class ModbusClient {
         this._emitMessage({ message: 'Already disconnected', variant: 'warning', error: null })
       }
       this._client.destroy(() => {})
-      // On a socket the cancelled open never settles (`_abandonOpen`), so
-      // this ends its wait, and its `finally` releases the refusal in
-      // `connect`. A serial port has no `destroy`, its open still settles,
-      // and the refusal holds until that port is let go.
-      if (protocol !== 'ModbusRtu') {
-        this._abandonOpen()
-        await this._connectSettled
+      // Its `finally` releases the refusal in `connect`.
+      const socketOpen = this._socketOpen
+      if (socketOpen) {
+        socketOpen.abandon()
+        await socketOpen.settled
       }
       this._setDisconnected()
       return
@@ -928,7 +932,7 @@ export class ModbusClient {
           abandoned.on('error', () => {})
           abandoned.destroy(() => {
             const message =
-              protocol === 'ModbusRtu'
+              this._portProtocol === 'ModbusRtu'
                 ? 'Disconnect timeout, the port may stay open until ModKit closes'
                 : 'Disconnect timeout, the connection was dropped'
             this._emitMessage({ message, variant: 'warning', error: null })
