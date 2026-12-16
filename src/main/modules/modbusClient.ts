@@ -855,6 +855,12 @@ export class ModbusClient {
         this._emitMessage({ message: 'Already disconnected', variant: 'warning', error: null })
       }
       this._client.destroy(() => {})
+      // On a socket the cancelled open never settles, so nothing else releases
+      // the refusal in `connect`. `TcpPort.destroy` and `TelnetPort.destroy`
+      // assign the `undefined` that `ModbusRTU.destroy` passes them over the
+      // callback that open waits on. A serial port has no `destroy`, its open
+      // still settles, and the refusal holds until that port is let go.
+      if (protocol !== 'ModbusRtu') this._connectInFlight = false
       this._setDisconnected()
       return
     }

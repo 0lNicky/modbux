@@ -574,6 +574,34 @@ describe('ModbusClient', () => {
       await retry
     })
 
+    /**
+     * Connect, Cancel, Connect over a socket, with the first open never settling.
+     *
+     * `ModbusRTU.destroy` calls `TcpPort.destroy()` and `TelnetPort.destroy()`
+     * with no argument, and each assigns that `undefined` over the callback the
+     * pending open waits on, so the open never resolves or rejects. Measured at
+     * modbus-serial 8.0.25 against 10.255.255.1: ten seconds after the destroy
+     * the promise had not settled. A refusal waiting on that open lasts until
+     * the app restarts.
+     */
+    it.each([
+      ['ModbusTcp', 'connectTCP'],
+      ['ModbusRtuOverTcp', 'connectTelnet']
+    ] as const)(
+      'lets %s connect again after a cancel the socket open never answers',
+      async (protocol, method) => {
+        appState.updateConnectionConfig({ protocol })
+        mockModbusRTU[method].mockImplementationOnce(() => new Promise<void>(() => {}))
+
+        void client.connect()
+        await client.disconnect()
+        await client.connect()
+
+        expect(mockModbusRTU[method]).toHaveBeenCalledTimes(2)
+        expect(getLastClientState().connectState).toBe('connected')
+      }
+    )
+
     it('emits "Already connected" warning if client is open', async () => {
       mockModbusRTU.isOpen = true
 
