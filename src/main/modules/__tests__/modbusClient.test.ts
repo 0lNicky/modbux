@@ -602,6 +602,43 @@ describe('ModbusClient', () => {
       }
     )
 
+    /**
+     * The window runs the commands main sends it one at a time, and a
+     * `client_connect` waits on this promise, so one that never settles holds
+     * every command after it.
+     */
+    it.each([
+      ['ModbusTcp', 'connectTCP'],
+      ['ModbusRtuOverTcp', 'connectTelnet']
+    ] as const)(
+      'settles a %s connect the cancel cut off, saying it was cancelled',
+      async (protocol, method) => {
+        appState.updateConnectionConfig({ protocol })
+        mockModbusRTU[method].mockImplementationOnce(() => new Promise<void>(() => {}))
+
+        let settled = false
+        void client.connect().then(() => {
+          settled = true
+        })
+        await client.disconnect()
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(settled).toBe(true)
+        expect(client.lastConnectError).toBe('The connect was cancelled')
+        expect(getLastClientState().connectState).toBe('disconnected')
+        expect(getWindowCalls('backend_message').map((m) => m[1].message)).not.toContain(
+          'The connect was cancelled'
+        )
+      }
+    )
+
+    it('says a serial connect the cancel cut off was cancelled once its port is let go', async () => {
+      await cancelDuringOpen()
+
+      expect(client.lastConnectError).toBe('The connect was cancelled')
+      expect(mockModbusRTU.close).toHaveBeenCalled()
+    })
+
     it('emits "Already connected" warning if client is open', async () => {
       mockModbusRTU.isOpen = true
 
@@ -1312,13 +1349,11 @@ describe('ModbusClient', () => {
         expect(client.state).toMatchObject({ connectState: 'disconnected', polling: false })
       })
 
+      /** The reconnect's open never settles, as a socket `destroy` ended does not. */
       it('a Disconnect while the reconnect is opening ends it', async () => {
         await pollWithAReadOut()
         drop()
-        mockModbusRTU.connectTCP.mockImplementation(async () => {
-          await new Promise((resolve) => setTimeout(resolve, 1000))
-          mockModbusRTU.isOpen = true
-        })
+        mockModbusRTU.connectTCP.mockImplementation(() => new Promise<void>(() => {}))
         await vi.advanceTimersByTimeAsync(3500)
         expect(reconnects()).toBe(1)
 
@@ -1326,7 +1361,8 @@ describe('ModbusClient', () => {
         await vi.advanceTimersByTimeAsync(20000)
 
         expect(reconnects()).toBe(1)
-        expect(mockModbusRTU.close).toHaveBeenCalledTimes(1)
+        expect(mockModbusRTU.destroy).toHaveBeenCalledTimes(1)
+        expect(client.lastConnectError).toBe('The connect was cancelled')
         expect(client.state).toMatchObject({ connectState: 'disconnected', polling: false })
       })
 

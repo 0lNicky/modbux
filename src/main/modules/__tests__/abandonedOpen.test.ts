@@ -225,6 +225,34 @@ describe.each(TCP_PROTOCOLS)('the endpoint a connect over %s abandoned', (protoc
   )
 })
 
+describe.each(TCP_PROTOCOLS)('a connect over %s cancelled while it opens', (protocol) => {
+  it('settles, saying it was cancelled, and the next connect goes ahead', async () => {
+    const a = new Device()
+    const b = new Device()
+    await a.start()
+    await b.start()
+    const lookups = heldLookups()
+    const { client, appState } = aClient(protocol)
+    aim(appState, 'a.invalid', a.port)
+    lookups.hold('a.invalid')
+
+    let settled = false
+    void client.connect().then(() => {
+      settled = true
+    })
+    await vi.waitFor(() => expect(lookups.asked('a.invalid')).toBe(true))
+    await client.disconnect()
+    // Well inside the 3000 ms the socket's own timeout would take.
+    await vi.waitFor(() => expect(settled).toBe(true), { timeout: 500, interval: 5 })
+
+    expect(client.lastConnectError).toBe('The connect was cancelled')
+    expect(client.state.connectState).toBe('disconnected')
+    aim(appState, '127.0.0.1', b.port)
+    await client.connect()
+    expect(client.state.connectState).toBe('connected')
+  })
+})
+
 describe('a reconnect whose open timed out', () => {
   it(
     'opens a connection of its own on the next attempt rather than taking the late one',

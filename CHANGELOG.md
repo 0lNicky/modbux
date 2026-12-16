@@ -88,6 +88,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   connected" and sent every read and write to the device that timed out. A
   connect that times out is now closed for good, and the next Connect opens a
   connection of its own.
+- **Cancelling a connect an agent started no longer blocks the agent.** When an
+  MCP `client_connect` was still opening over Modbus TCP or RTU over TCP and you
+  pressed Cancel, that connect never answered. Every MCP command the window
+  carries out after it then failed after 10 seconds, adding a read group
+  included. The connect now answers that it was cancelled, and the next command
+  runs.
 - **Over RTU, a late answer no longer shows up as another group's values.** An
   RTU frame does not say which request it answers, so an answer that came after
   its timeout was taken by the next group, and every group after it could show

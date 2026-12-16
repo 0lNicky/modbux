@@ -683,11 +683,23 @@ export class ModbusClient {
   private _connectInFlight = false
 
   /**
+   * Ends the wait of the connect whose socket `disconnect` destroyed.
+   *
+   * `TcpPort.destroy` and `TelnetPort.destroy` assign the `undefined` that
+   * `ModbusRTU.destroy` passes them over the callback the open waits on, so
+   * that open never settles. The window runs the commands main sends it one at
+   * a time, and a `client_connect` waits on `connect`, so a connect left
+   * waiting holds every command after it.
+   */
+  private _abandonOpen: () => void = () => {}
+
+  /**
    * Why the last connect did not connect, as the message it sent the window.
    *
    * Cleared when a connect starts. The window hears the reason as a
    * `backend_message`; this is the same text for a caller in main, which is the
-   * MCP `client_connect` tool.
+   * MCP `client_connect` tool. A cancel sends the window nothing, and leaves
+   * 'The connect was cancelled' here.
    */
   private _lastConnectError: string | undefined
 
@@ -734,18 +746,21 @@ export class ModbusClient {
     }[protocol]
 
     this._connectInFlight = true
+    const abandoned = new Promise<void>((resolve) => {
+      this._abandonOpen = resolve
+    })
     try {
       if (protocol === 'ModbusTcp') {
         // A copy, because `connectTCP` writes the client's own timeout into the
         // options object it is handed.
-        await this._client.connectTCP(host, { ...tcpOptions })
+        await Promise.race([this._client.connectTCP(host, { ...tcpOptions }), abandoned])
       } else if (protocol === 'ModbusRtuOverTcp') {
         // Encapsulated RTU: a full RTU frame (with CRC) sent raw over a TCP
         // socket, for serial-to-Ethernet gateways in transparent mode.
         // connectTelnet writes the RTU frame unchanged; connectTcpRTUBuffered
         // would instead rewrap it as MBAP (i.e. plain Modbus TCP), which is
         // not RTU over TCP.
-        await this._client.connectTelnet(host, { port: tcpOptions.port })
+        await Promise.race([this._client.connectTelnet(host, { port: tcpOptions.port }), abandoned])
       } else {
         await this._client.connectRTUBuffered(com, {
           baudRate: Number(rtuOptions.baudRate),
@@ -761,14 +776,18 @@ export class ModbusClient {
         // goes quiet as well as shut. Awaited, because the next connect opens
         // the same path and a serial port that is still closing refuses it:
         // `_connectInFlight` is cleared in the `finally` below, so what this
-        // waits for is what that flag promises.
-        await new Promise<void>((resolve) => {
-          const giveUp = setTimeout(resolve, 5000)
-          this._client.close(() => {
-            clearTimeout(giveUp)
-            resolve()
+        // waits for is what that flag promises. A socket the disconnect
+        // destroyed is not open, and its `close` would never call back.
+        if (this._client.isOpen) {
+          await new Promise<void>((resolve) => {
+            const giveUp = setTimeout(resolve, 5000)
+            this._client.close(() => {
+              clearTimeout(giveUp)
+              resolve()
+            })
           })
-        })
+        }
+        this._lastConnectError = 'The connect was cancelled'
         this._reconnectTriggered = false
         return
       }
@@ -807,6 +826,7 @@ export class ModbusClient {
       this._setConnected()
     } catch (error) {
       if (generation !== this._connectGeneration) {
+        this._lastConnectError = 'The connect was cancelled'
         this._reconnectTriggered = false
         return
       }
@@ -862,12 +882,14 @@ export class ModbusClient {
         this._emitMessage({ message: 'Already disconnected', variant: 'warning', error: null })
       }
       this._client.destroy(() => {})
-      // On a socket the cancelled open never settles, so nothing else releases
-      // the refusal in `connect`. `TcpPort.destroy` and `TelnetPort.destroy`
-      // assign the `undefined` that `ModbusRTU.destroy` passes them over the
-      // callback that open waits on. A serial port has no `destroy`, its open
-      // still settles, and the refusal holds until that port is let go.
-      if (protocol !== 'ModbusRtu') this._connectInFlight = false
+      // On a socket the cancelled open never settles (`_abandonOpen`), so
+      // this releases the refusal in `connect` and ends its wait. A serial
+      // port has no `destroy`, its open still settles, and the refusal holds
+      // until that port is let go.
+      if (protocol !== 'ModbusRtu') {
+        this._connectInFlight = false
+        this._abandonOpen()
+      }
       this._setDisconnected()
       return
     }
