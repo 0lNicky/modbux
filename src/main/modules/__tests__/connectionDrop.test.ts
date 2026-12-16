@@ -13,7 +13,7 @@
  */
 import net from 'net'
 import type { AddressInfo } from 'net'
-import { describe, expect, it, vi, type TestContext } from 'vitest'
+import { afterAll, describe, expect, it, vi, type TestContext } from 'vitest'
 import { emptyReadGroups, type Protocol } from '@shared'
 import type { Windows } from '../../windows'
 import { AppState } from '../../state'
@@ -24,6 +24,25 @@ const RECONNECT_DELAY = 3000
 const RESUME_DELAY = 1000
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * The port of every socket open modbus-serial started, refused ones included.
+ * `tcpport.js` hands `connect` an options object and `telnetport.js` the port
+ * number, and every test reads only the port of its own device.
+ */
+const socketOpens: number[] = []
+const originalConnect = net.Socket.prototype.connect
+const connect = vi.spyOn(net.Socket.prototype, 'connect').mockImplementation(function (
+  this: net.Socket,
+  ...args: unknown[]
+): net.Socket {
+  const [first] = args
+  socketOpens.push(typeof first === 'number' ? first : Number((first as { port?: unknown }).port))
+  return Reflect.apply(originalConnect, this, args)
+})
+afterAll(() => connect.mockRestore())
+
+const opensTo = (port: number): number => socketOpens.filter((opened) => opened === port).length
 
 const crc16 = (bytes: Buffer): Buffer => {
   let crc = 0xffff
@@ -50,6 +69,7 @@ class Device {
   public readsPerConnection: number[] = []
   public port = 0
   private _sockets: net.Socket[] = []
+  private _server: net.Server | undefined
 
   constructor(private _protocol: Protocol) {}
 
@@ -78,10 +98,16 @@ class Device {
     })
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     this.port = (server.address() as AddressInfo).port
-    onTestFinished(async () => {
-      for (const socket of this._sockets) socket.destroy()
-      await new Promise((resolve) => server.close(resolve))
-    })
+    this._server = server
+    onTestFinished(() => this.stop())
+  }
+
+  /** Ends every connection with a FIN and stops listening, so the next open is refused. */
+  public stop = async (): Promise<void> => {
+    const server = this._server
+    this._server = undefined
+    this.drop('fin')
+    if (server) await new Promise((resolve) => server.close(resolve))
   }
 
   /** Ends every connection it holds: `fin` with `end`, `rst` with `resetAndDestroy`. */
@@ -201,3 +227,37 @@ describe.concurrent.each(TCP_PROTOCOLS)('a connection over %s the device ends', 
     }
   )
 })
+
+describe.concurrent.each(TCP_PROTOCOLS)(
+  'a reconnect over %s cancelled between two attempts',
+  (protocol) => {
+    it(
+      'leaves the next connect the user presses failing once, with no retry after it',
+      { timeout: 3 * RECONNECT_DELAY + 5000 },
+      async ({ onTestFinished }) => {
+        const device = new Device(protocol)
+        await device.start(onTestFinished)
+        const { client, messages } = await connectedClient(protocol, device, onTestFinished)
+
+        await device.stop()
+        // The first reconnect goes out 3000 ms after the drop and is refused.
+        await vi.waitFor(() => expect(messages).toContain('Reconnecting (2/5)...'), {
+          timeout: RECONNECT_DELAY + 1000,
+          interval: 20
+        })
+        await client.disconnect()
+        expect(client.state.connectState).toBe('disconnected')
+        const opensBefore = opensTo(device.port)
+
+        await client.connect()
+        await sleep(2 * RECONNECT_DELAY + 500)
+
+        expect(opensTo(device.port)).toBe(opensBefore + 1)
+        expect(client.state.connectState).toBe('disconnected')
+        expect(messages.filter((text) => text.startsWith('Reconnecting ('))).toEqual([
+          'Reconnecting (2/5)...'
+        ])
+      }
+    )
+  }
+)

@@ -1181,6 +1181,23 @@ describe('ModbusClient', () => {
         expect(getLastClientState().connectState).toBe('disconnected')
         expect(messageTexts()).toContain(GONE)
       })
+
+      it('leaves a connect the user pressed failing once after a cancel between two attempts', async () => {
+        await dropWithDeviceGone()
+        expect(messageTexts()).toContain('Reconnecting (2/5)...')
+        await client.disconnect()
+        expect(getLastClientState().connectState).toBe('disconnected')
+        const attempts = mockModbusRTU.connectTCP.mock.calls.length
+        const retries = messageTexts().filter((text) => text.startsWith('Reconnecting ('))
+
+        await client.connect()
+        await vi.advanceTimersByTimeAsync(3000 * 2 + 500)
+
+        expect(mockModbusRTU.connectTCP.mock.calls.length).toBe(attempts + 1)
+        expect(getLastClientState().connectState).toBe('disconnected')
+        expect(messageTexts().filter((text) => text.startsWith('Reconnecting ('))).toEqual(retries)
+        expect(client.health.reconnectAttempt).toBe(0)
+      })
     })
 
     /**

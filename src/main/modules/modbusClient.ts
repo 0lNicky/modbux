@@ -917,6 +917,10 @@ export class ModbusClient {
   public disconnect = async (): Promise<void> => {
     this._shouldAutoReconnect = false
     this._connectGeneration++
+    // A failed reconnect returns with this still set. Left set after a cancel
+    // between two attempts, the next connect the user presses would retry as
+    // a reconnect.
+    this._reconnectTriggered = false
     this._setConsecutiveReconnects(0)
     if (this._reconnectResetTimeout) clearTimeout(this._reconnectResetTimeout)
     if (this._reconnectTimeout) clearTimeout(this._reconnectTimeout)

@@ -99,6 +99,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   showing Connected and never reconnected. A poll running at the time stopped
   and showed Disconnected. A reset now reconnects the way a close does, and a
   poll that was running resumes.
+- **Cancelling an automatic reconnect cancels it for good.** When you pressed
+  Cancel while the client waited between two reconnect attempts, the next
+  Connect you pressed that failed started reconnecting by itself. It now fails
+  once and shows Disconnected.
 - **Over RTU, a late answer no longer shows up as another group's values.** An
   RTU frame does not say which request it answers, so an answer that came after
   its timeout was taken by the next group, and every group after it could show
