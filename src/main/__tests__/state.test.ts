@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { AppState, withoutUndefined } from '../state'
 import {
+  type ConnectionConfig,
   ConnectionConfigSchema,
+  type DeepPartial,
   defaultConnectionConfig,
   defaultRegisterConfig,
   emptyReadGroups,
@@ -177,23 +179,32 @@ describe('AppState', () => {
     })
   })
 
-  describe('the unit id watcher', () => {
-    it('hears a unit id that becomes another one', () => {
-      const watcher = vi.fn()
-      state.watchUnitId(watcher)
+  /** Each field that names who a read reaches, set to another value. */
+  const ADDRESSEE_CHANGES = [
+    ['the unit id', { unitId: 3 }],
+    ['the protocol', { protocol: 'ModbusRtuOverTcp' }],
+    ['the host', { tcp: { host: '10.0.0.1' } }],
+    ['the TCP port', { tcp: { options: { port: 1502 } } }],
+    ['the COM port', { rtu: { com: '/dev/ttyUSB9' } }]
+  ] as const
 
-      state.updateConnectionConfig({ unitId: 3 })
+  describe('the addressee watcher', () => {
+    it.each(ADDRESSEE_CHANGES)('hears %s become another one', (_what, config) => {
+      const watcher = vi.fn()
+      state.watchAddressee(watcher)
+
+      state.updateConnectionConfig(config)
 
       expect(watcher).toHaveBeenCalledTimes(1)
     })
 
     // A window that reloads sends main the whole config it holds already.
-    it.each([
-      ['the unit id it has', { unitId: defaultConnectionConfig.unitId }],
-      ['another field', { tcp: { host: '10.0.0.1' } }]
+    it.each<[string, DeepPartial<ConnectionConfig>]>([
+      ['the config it has', structuredClone(defaultConnectionConfig)],
+      ['a serial option', { rtu: { options: { baudRate: '19200' } } }]
     ])('hears nothing for %s', (_what, config) => {
       const watcher = vi.fn()
-      state.watchUnitId(watcher)
+      state.watchAddressee(watcher)
 
       state.updateConnectionConfig(config)
 
@@ -202,16 +213,22 @@ describe('AppState', () => {
   })
 
   describe('the read generation', () => {
-    it.each<[string, (state: AppState) => void]>([
-      ['the unit id', (held): void => held.updateConnectionConfig({ unitId: 3 })]
-    ])('moves with %s', (_what, change) => {
+    it.each(ADDRESSEE_CHANGES)('moves with %s', (_what, config) => {
       const before = state.readGeneration
-      change(state)
+      state.updateConnectionConfig(config)
       expect(state.readGeneration).toBe(before + 1)
     })
 
     it.each<[string, (state: AppState) => void]>([
-      ['the host', (held): void => held.updateConnectionConfig({ tcp: { host: '10.0.0.1' } })],
+      [
+        'the host it has',
+        (held): void =>
+          held.updateConnectionConfig({ tcp: { host: held.connectionConfig.tcp.host } })
+      ],
+      [
+        'a serial option',
+        (held): void => held.updateConnectionConfig({ rtu: { options: { baudRate: '19200' } } })
+      ],
       ['the type on screen', (held): void => held.updateRegisterConfig({ type: 'coils' })],
       ['the mapping', (held): void => held.setRegisterMapping(emptyRegisterMapping())]
     ])('stays with %s', (_what, change) => {

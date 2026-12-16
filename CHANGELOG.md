@@ -108,6 +108,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   four attempts and gave up without the fifth. It now makes all five, each
   number shown is the attempt that goes out, and it gives up about 15 seconds
   after the connection was lost.
+- **A read group no longer shows another device's last success.** After you
+  switched the host, the TCP port, the COM port or the protocol and kept the
+  unit id, every group kept the time it last read OK and its failures in a row
+  from the device before, in the window and in MCP `client_list_read_groups`.
+  Changing any of them now clears every group's status, values and scan
+  results, the way changing the unit id does.
 - **Over RTU, a late answer no longer shows up as another group's values.** An
   RTU frame does not say which request it answers, so an answer that came after
   its timeout was taken by the next group, and every group after it could show

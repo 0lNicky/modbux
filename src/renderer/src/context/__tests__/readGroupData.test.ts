@@ -277,6 +277,104 @@ describe('what a change leaves of the rows', () => {
     expect(Object.keys(data().groupStatuses)).toEqual(['a', 'b'])
   })
 
+  type Store = ReturnType<typeof import('../client.zustand').useClientZustand.getState>
+
+  /** Each endpoint field set to another value, through the setter its field calls. */
+  const ENDPOINT_CHANGES: Array<[string, (client: Store) => Promise<boolean>]> = [
+    ['the protocol', (client): Promise<boolean> => client.setProtocol('ModbusRtuOverTcp')],
+    ['the host', (client): Promise<boolean> => client.setHost('10.0.0.9', true)],
+    ['the TCP port', (client): Promise<boolean> => client.setPort('1502')],
+    ['the COM port', (client): Promise<boolean> => client.setCom('/dev/ttyUSB9', true)]
+  ]
+
+  /** Each endpoint field set to the value it holds. */
+  const ENDPOINT_KEPT: Array<[string, (client: Store) => Promise<boolean>]> = [
+    [
+      'the protocol',
+      (client): Promise<boolean> => client.setProtocol(client.connectionConfig.protocol)
+    ],
+    [
+      'the host',
+      (client): Promise<boolean> => client.setHost(client.connectionConfig.tcp.host, true)
+    ],
+    [
+      'the TCP port',
+      (client): Promise<boolean> => client.setPort(String(client.connectionConfig.tcp.options.port))
+    ],
+    [
+      'the COM port',
+      (client): Promise<boolean> => client.setCom(client.connectionConfig.rtu.com, true)
+    ]
+  ]
+
+  it.each(ENDPOINT_CHANGES)(
+    'drops every row and status when %s changes',
+    async (_field, change) => {
+      const { client, data, addresses } = await loadRead()
+
+      expect(await change(client())).toBe(true)
+
+      expect(addresses()).toEqual([])
+      expect(data().groupRows).toEqual({})
+      expect(data().groupStatuses).toEqual({})
+    }
+  )
+
+  it.each(ENDPOINT_KEPT)('keeps both when %s is the one it holds', async (_field, keep) => {
+    const { client, data } = await loadRead()
+
+    expect(await keep(client())).toBe(true)
+
+    expect(Object.keys(data().groupRows)).toEqual(['a', 'b'])
+    expect(Object.keys(data().groupStatuses)).toEqual(['a', 'b'])
+  })
+
+  // The field holds the blank it was cleared to, and main the host it had.
+  it.each([
+    [
+      'host',
+      (client: Store, value: string, valid: boolean): Promise<boolean> =>
+        client.setHost(value, valid)
+    ],
+    [
+      'COM port',
+      (client: Store, value: string, valid: boolean): Promise<boolean> =>
+        client.setCom(value, valid)
+    ]
+  ] as const)(
+    'keeps both when the %s is cleared and the one main holds is typed again',
+    async (field, set) => {
+      const { client, data } = await loadRead()
+      const held =
+        field === 'host' ? client().connectionConfig.tcp.host : client().connectionConfig.rtu.com
+
+      await set(client(), '', false)
+      expect(await set(client(), held, true)).toBe(true)
+
+      expect(Object.keys(data().groupStatuses)).toEqual(['a', 'b'])
+    }
+  )
+
+  it.each([
+    [
+      'host',
+      (client: Store, value: string, valid: boolean): Promise<boolean> =>
+        client.setHost(value, valid)
+    ],
+    [
+      'COM port',
+      (client: Store, value: string, valid: boolean): Promise<boolean> =>
+        client.setCom(value, valid)
+    ]
+  ] as const)('drops both when the %s is cleared and another one is typed', async (_field, set) => {
+    const { client, data } = await loadRead()
+
+    await set(client(), '', false)
+    expect(await set(client(), 'another', true)).toBe(true)
+
+    expect(data().groupStatuses).toEqual({})
+  })
+
   // The byte order is what a new group starts with. Every group there is has
   // its own, so the rows on screen are still right.
   it('keeps them through a new default byte order, and asks for no read', async () => {

@@ -2423,6 +2423,118 @@ describe('ModbusClient', () => {
       })
     })
 
+    /**
+     * An endpoint that changes under the same unit id. A status describes the
+     * device it was read from, and unit 1 behind another host is another one.
+     */
+    describe('an endpoint that changes', () => {
+      /** Read the one group once, answered, and disconnect, which is when the fields may change. */
+      const readThenDisconnect = async () => {
+        await connectClient()
+        setupHoldingRegisterReadMock([100])
+        await client.read()
+        expect(client.groupStatuses.default).toMatchObject({
+          outcome: 'ok',
+          consecutiveFailures: 0
+        })
+        expect(client.groupStatuses.default?.lastSuccessAt).toBeDefined()
+        await client.disconnect()
+        mockModbusRTU.isOpen = false
+      }
+
+      /** Connect over whichever protocol the config holds, and fail the next read. */
+      const connectAndTimeOut = async () => {
+        const open = async () => {
+          mockModbusRTU.isOpen = true
+        }
+        mockModbusRTU.connectTCP.mockImplementation(open)
+        mockModbusRTU.connectTelnet.mockImplementation(open)
+        mockModbusRTU.connectRTUBuffered.mockImplementation(open)
+        await client.connect()
+        expect(client.state.connectState).toBe('connected')
+        mockModbusRTU.readHoldingRegisters.mockRejectedValue(timedOut())
+        await client.read()
+      }
+
+      const CHANGES = [
+        ['the protocol', { protocol: 'ModbusRtuOverTcp' }],
+        ['the host', { tcp: { host: '10.0.0.9' } }],
+        ['the TCP port', { tcp: { options: { port: 1502 } } }],
+        ['the COM port', { rtu: { com: '/dev/ttyUSB9' } }]
+      ] as const
+
+      it.each(CHANGES)('takes every status with it when %s changes', async (_field, change) => {
+        await readThenDisconnect()
+
+        appState.updateConnectionConfig(change)
+
+        expect(client.groupStatuses).toEqual({})
+      })
+
+      it.each(CHANGES)(
+        'counts the first failure after %s changed as the first, with no success',
+        async (_field, change) => {
+          await readThenDisconnect()
+          appState.updateConnectionConfig(change)
+
+          await connectAndTimeOut()
+
+          expect(client.groupStatuses.default).toMatchObject({
+            outcome: 'timeout',
+            consecutiveFailures: 1,
+            lastSuccessAt: undefined
+          })
+        }
+      )
+
+      it('keeps them when each field is sent the value it has', async () => {
+        await readThenDisconnect()
+        const { protocol, tcp, rtu } = appState.connectionConfig
+
+        appState.updateConnectionConfig({ protocol, tcp: { ...tcp }, rtu: { ...rtu } })
+
+        expect(Object.keys(client.groupStatuses)).toEqual(['default'])
+      })
+
+      it('keeps them through a reconnect to the same endpoint, and counts on from them', async () => {
+        await readThenDisconnect()
+        const lastSuccessAt = client.groupStatuses.default?.lastSuccessAt
+
+        await connectAndTimeOut()
+
+        expect(client.groupStatuses.default).toMatchObject({
+          outcome: 'timeout',
+          consecutiveFailures: 1,
+          lastSuccessAt
+        })
+      })
+
+      it('keeps them through a serial option, which reaches the same device', async () => {
+        await readThenDisconnect()
+
+        appState.updateConnectionConfig({ rtu: { options: { baudRate: '19200' } } })
+
+        expect(Object.keys(client.groupStatuses)).toEqual(['default'])
+      })
+
+      it.each(CHANGES)(
+        'drops an answer that was on its way when %s changed',
+        async (_field, change) => {
+          await connectClient()
+          const gate = gateTheReads()
+
+          const read = client.read()
+          await vi.advanceTimersByTimeAsync(0)
+          appState.updateConnectionConfig(change)
+          gate.resolveAll()
+
+          expect(await read).toEqual({ read: false, reason: 'superseded' })
+          expect(client.groupStatuses).toEqual({})
+          expect(getWindowCalls('read_group_result')).toEqual([])
+        }
+      )
+    })
+
     // Review focus 1
     it('drops the answer of a group that was edited while its request was out', async () => {
       await connectClient()

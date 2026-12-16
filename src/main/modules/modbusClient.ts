@@ -265,8 +265,8 @@ export class ModbusClient {
       this._forgetChangedGroups(before, after)
       this._recheckLine()
     })
-    appState.watchUnitId(() => {
-      // A status describes the unit it was read from.
+    appState.watchAddressee(() => {
+      // A status describes the device it was read from.
       this._groupStatuses.clear()
       this._recheckLine()
     })
