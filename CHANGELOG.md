@@ -112,8 +112,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The client makes every reconnect attempt it counts.** After a connection
   was lost, the window counted up to "Reconnecting (5/5)" while the client made
   four attempts and gave up without the fifth. It now makes all five, each
-  number shown is the attempt that goes out, and it gives up about 15 seconds
-  after the connection was lost.
+  number shown is the attempt that goes out. It waits 3 seconds after each
+  failed attempt, so it gives up about 15 seconds after the connection was lost
+  where every attempt is refused at once, and about 30 seconds where every
+  attempt times out after its 3 seconds.
 - **A point table that makes too many read groups leaves the client as it was.**
   When an agent's `client_apply_point_table` named another unit id and its
   table made more than 256 read groups of one type, the table was refused but
