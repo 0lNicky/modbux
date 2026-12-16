@@ -1,0 +1,27 @@
+[ [ 'ModKit', false, 0 ] ] SERVER
+CLIENT
+SAVE PROJECT
+OPEN PROJECT
+
+ModKit
+
+43.3.0
+1797434957183 DISCONNECT []
+1797434960291  [
+  'TCP disconnected · reconnecting, attempt 2',
+  'Connection lost, reconnecting (1/5)...',
+  'connect ECONNREFUSED 127.0.0.1:49539'
+]
+1797434963396  [
+  'TCP disconnected · reconnecting, attempt 3',
+  'Reconnecting (2/5)...',
+  'Reconnecting (3/5)...'
+]
+1797434966500  [
+  'TCP disconnected · reconnecting, attempt 4',
+  'connect ECONNREFUSED 127.0.0.1:49539',
+  'Reconnecting (4/5)...'
+]
+1797434969605 CONNECT [ 'Reconnecting (5/5)...' ]
+1797434972708 CONNECT [ 'Too many consecutive reconnect attempts, giving up' ]
+[ 1797434960191, 1797434963193, 1797434966194, 1797434969195 ]

@@ -1,0 +1,109 @@
+[ [ 'Modbux', false, 0 ] ] SERVER
+CLIENT
+SAVE PROJECT
+OPEN PROJECT
+
+Ploxc
+
+43.3.0
+start 1797434943501
+1797434946822 CONNECT it ID
+CONNECT
+POLL
+READ
+ABCD
+CDAB
+BADC
+DCBA
+RAW
+​
+CLEAR
+SHOW LOG
+Addr.
+Data Type
+Value
+Scale
+End
+HEX
+BIN
+Comment
+Connect and read to see registers
+Last transaction time: n/a
+
+Rows per page:
+
+100
+
+0–0 of 0
+
+TCP Connection Timed Out
+A connected 1797434947719
+1797434948229 CONNECT it ID
+CONNECT
+POLL
+READ
+ABCD
+CDAB
+BADC
+DCBA
+RAW
+​
+CLEAR
+SHOW LOG
+Addr.
+Data Type
+Value
+Scale
+End
+HEX
+BIN
+Comment
+Connect and read to see registers
+Last transaction time: n/a
+
+Rows per page:
+
+100
+
+0–0 of 0
+
+TCP Connection Timed Out
+
+Port
+Port
+TCP
+RTU
+Unit ID
+Unit ID
+DISCONNECT
+POLL
+READ
+ABCD
+CDAB
+BADC
+DCBA
+RAW
+​
+CLEAR
+SHOW LOG
+Addr.
+Data Type
+Value
+Scale
+End
+HEX
+BIN
+Comment
+Connect and read to see registers
+Last transaction time: n/a
+
+Rows per page:
+
+100
+
+0–0 of 0
+
+TCP Connection Timed Out
+Already connected
+[ 'read', 'setReadConfiguration' ]
+A received 00010000000601050007ff00

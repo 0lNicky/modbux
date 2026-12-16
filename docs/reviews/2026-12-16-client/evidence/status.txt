@@ -1,0 +1,93 @@
+[ [ 'ModKit', false, 0 ] ] SERVER
+CLIENT
+SAVE PROJECT
+OPEN PROJECT
+
+ModKit
+
+43.3.0
+running
+client_add_read_group undefined {
+  "registerType": "holding_registers",
+  "group": {
+    "id": "4940946b-5264-49ee-9025-b19f500e2e0d",
+    "name": "Holding Registers 0–1",
+    "address": 0,
+    "length": 2,
+    "byteOrder": "ABCD"
+  }
+}
+A connected 1797434929199
+wire 000100000006010300000002
+client_list_read_groups undefined {
+  "readGroups": {
+    "input_registers": [],
+    "holding_registers": [
+      {
+        "id": "4940946b-5264-49ee-9025-b19f500e2e0d",
+        "name": "Holding Registers 0–1",
+        "address": 0,
+        "length": 2,
+        "byteOrder": "ABCD",
+        "status": {
+          "outcome": "ok",
+          "attemptedAt": 1797434929517,
+          "durationMs": 15,
+          "lastSuccessAt": 1797434929532,
+          "consecutiveFailures": 0
+        }
+      }
+    ],
+    "coils": [],
+    "discrete_inputs": []
+  }
+}
+B connected
+client_list_read_groups undefined {
+  "readGroups": {
+    "input_registers": [],
+    "holding_registers": [
+      {
+        "id": "4940946b-5264-49ee-9025-b19f500e2e0d",
+        "name": "Holding Registers 0–1",
+        "address": 0,
+        "length": 2,
+        "byteOrder": "ABCD",
+        "status": {
+          "outcome": "ok",
+          "attemptedAt": 1797434929517,
+          "durationMs": 15,
+          "lastSuccessAt": 1797434929532,
+          "consecutiveFailures": 0
+        }
+      }
+    ],
+    "coils": [],
+    "discrete_inputs": []
+  }
+}
+B received 000100000006010300000002
+client_list_read_groups undefined {
+  "readGroups": {
+    "input_registers": [],
+    "holding_registers": [
+      {
+        "id": "4940946b-5264-49ee-9025-b19f500e2e0d",
+        "name": "Holding Registers 0–1",
+        "address": 0,
+        "length": 2,
+        "byteOrder": "ABCD",
+        "status": {
+          "outcome": "timeout",
+          "message": "Timed out",
+          "attemptedAt": 1797434930576,
+          "durationMs": 5001,
+          "lastSuccessAt": 1797434929532,
+          "consecutiveFailures": 1
+        }
+      }
+    ],
+    "coils": [],
+    "discrete_inputs": []
+  }
+}

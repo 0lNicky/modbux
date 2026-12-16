@@ -1,0 +1,7 @@
+[ [ 'ModKit', false, 1 ] ]
+running
+cancel
+after CONNECT
+client_connect true client_connect: the main window did not answer within 10000 ms. The window runs commands one at a time, so this one may still complete: check the state (client_get_config, server_list) before you
+client_add_read_group true client_add_read_group: the main window did not answer within 10000 ms. The window runs commands one at a time, so this one may still complete: check the state (client_get_config, server_list) bef
+client_add_read_group true client_add_read_group: the main window did not answer within 10000 ms. The window runs commands one at a time, so this one may still complete: check the state (client_get_config, server_list) bef

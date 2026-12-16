@@ -1,0 +1,94 @@
+[ [ 'ModKit', false, 0 ] ] SERVER
+CLIENT
+SAVE PROJECT
+OPEN PROJECT
+
+ModKit
+
+43.3.0
+start 1797434867481
+1797434870816 CONNECT  type.
+
+ADD GROUP
+GROUP FROM MAPPING
+POLL
+READ
+VIEW
+​
+CLEAR
+SHOW LOG
+Address (0-based)
+Data Type
+Value
+Scale
+HEX
+BIN
+Comment
+No read group to show
+Last transaction time: n/a
+
+Rows per page:
+
+100
+
+0–0 of 0
+
+TCP Connection Timed Out
+A connected 1797434871714
+1797434872221 CONNECT  type.
+
+ADD GROUP
+GROUP FROM MAPPING
+POLL
+READ
+VIEW
+​
+CLEAR
+SHOW LOG
+Address (0-based)
+Data Type
+Value
+Scale
+HEX
+BIN
+Comment
+No read group to show
+Last transaction time: n/a
+
+Rows per page:
+
+100
+
+0–0 of 0
+
+TCP Connection Timed Out
+m the addresses that have a data type.
+
+ADD GROUP
+GROUP FROM MAPPING
+POLL
+READ
+VIEW
+​
+CLEAR
+SHOW LOG
+Address (0-based)
+Data Type
+Value
+Scale
+HEX
+BIN
+Comment
+No read group to show
+Last transaction time: n/a
+
+Rows per page:
+
+100
+
+0–0 of 0
+
+TCP Connection Timed Out
+Already connected
+[ 'getReadGroupState', 'setReadGroups', 'read' ]
+A received 00010000000601050007ff00

@@ -1,0 +1,7 @@
+RUN  v4.1.11 <isolated-build>
+
+
+ Test Files  164 passed (164)
+      Tests  3792 passed (3792)
+   Start at  23:24:10
+   Duration  32.01s (transform 8.37s, setup 27.82s, import 99.51s, tests 73.62s, environment 57.20s)
