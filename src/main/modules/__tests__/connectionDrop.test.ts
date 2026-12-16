@@ -23,6 +23,13 @@ import { ModbusClient, type RawWriteRequest } from '../modbusClient'
 const RECONNECT_DELAY = 3000
 const RESUME_DELAY = 1000
 
+/**
+ * What a test allows one refused open. Windows retries the SYN to a closed
+ * port on 127.0.0.1 before it refuses, which takes about 2 s; macOS and Linux
+ * refuse at once (https://daniel.haxx.se/blog/2024/08/14/slow-tcp-connect-on-windows/).
+ */
+const REFUSED_OPEN = 2500
+
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
@@ -257,7 +264,7 @@ describe.concurrent.each(TCP_PROTOCOLS)(
   (protocol) => {
     it(
       'leaves the next connect the user presses failing once, with no retry after it',
-      { timeout: 3 * RECONNECT_DELAY + 5000 },
+      { timeout: 3 * RECONNECT_DELAY + 2 * REFUSED_OPEN + 5000 },
       async ({ onTestFinished }) => {
         const device = new Device(protocol)
         await device.start(onTestFinished)
@@ -266,7 +273,7 @@ describe.concurrent.each(TCP_PROTOCOLS)(
         await device.stop()
         // The first reconnect goes out 3000 ms after the drop and is refused.
         await vi.waitFor(() => expect(messages).toContain('Reconnecting (2/5)...'), {
-          timeout: RECONNECT_DELAY + 1000,
+          timeout: RECONNECT_DELAY + REFUSED_OPEN + 1000,
           interval: 20
         })
         await client.disconnect()
@@ -307,7 +314,7 @@ describe.concurrent.each(TCP_PROTOCOLS)('the reconnect attempts over %s', (proto
 
   it(
     'are five opens, one for each number shown, and nothing after giving up',
-    { timeout: 7 * RECONNECT_DELAY + 5000 },
+    { timeout: 7 * RECONNECT_DELAY + 5 * REFUSED_OPEN + 5000 },
     async ({ onTestFinished }) => {
       const device = new Device(protocol)
       await device.start(onTestFinished)
@@ -320,7 +327,7 @@ describe.concurrent.each(TCP_PROTOCOLS)('the reconnect attempts over %s', (proto
       await device.stop()
       await vi.waitFor(
         () => expect(messages).toContain('Too many consecutive reconnect attempts, giving up'),
-        { timeout: 6 * RECONNECT_DELAY + 1000, interval: 20 }
+        { timeout: 5 * (RECONNECT_DELAY + REFUSED_OPEN) + 1000, interval: 20 }
       )
       await sleep(RECONNECT_DELAY + 500)
 
@@ -332,7 +339,7 @@ describe.concurrent.each(TCP_PROTOCOLS)('the reconnect attempts over %s', (proto
 
   it(
     'connect on the fifth where the device is back for it',
-    { timeout: 7 * RECONNECT_DELAY + 5000 },
+    { timeout: 7 * RECONNECT_DELAY + 5 * REFUSED_OPEN + 5000 },
     async ({ onTestFinished }) => {
       const device = new Device(protocol)
       await device.start(onTestFinished)
@@ -344,7 +351,7 @@ describe.concurrent.each(TCP_PROTOCOLS)('the reconnect attempts over %s', (proto
 
       await device.stop()
       await vi.waitFor(() => expect(messages).toContain('Reconnecting (5/5)...'), {
-        timeout: 5 * RECONNECT_DELAY + 1000,
+        timeout: 4 * (RECONNECT_DELAY + REFUSED_OPEN) + 1000,
         interval: 20
       })
       await device.start(onTestFinished, device.port)
