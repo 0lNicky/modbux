@@ -80,14 +80,6 @@ const clientSetConnection = async (
 }
 
 /**
- * Replaces the mapping and the read groups of each register type the table has
- * points in, and sets the register type on screen, the byte order and the unit
- * id the table names, as one step to undo.
- *
- * The groups are made once the byte order is in, because they start with it.
- * Where one type's groups are refused, everything is put back.
- */
-/**
  * Whether the groups `registerMapping` makes fit, type by type, in the groups one
  * type holds, which `editReadGroups` refuses past.
  *
@@ -107,6 +99,15 @@ const groupsFit = (registerMapping: RegisterMapping): boolean => {
   )
 }
 
+/**
+ * Replaces the mapping and the read groups of each register type the table has
+ * points in, and sets the register type on screen, the byte order and the unit
+ * id the table names, as one step to undo.
+ *
+ * The groups are made once the byte order is in, because they start with it.
+ * A table whose groups do not fit is refused before anything is written, and
+ * where one type's groups are refused after that, everything is put back.
+ */
 const clientApplyPointTable = async ({
   registerMapping,
   registerType,
