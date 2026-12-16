@@ -158,9 +158,9 @@ RTU 序列埠沒有這個指示，請由讀取群組的結果判斷：全部逾�
 
 當已建立的連線意外中斷時：
 
-1. Client 自動進入 `connecting` 狀態，每 **3 秒**（`3000 ms`）重試連線一次，最多連續重試 **5 次**。
+1. Client 自動進入 `connecting` 狀態，斷線 **3 秒**（`3000 ms`）後開始重試，每 3 秒一次，最多連續重試 **5 次**。訊息中的 `(N/5)` 與狀態指示的 `attempt <N>`，都對應實際送出的第 N 次連線。
 2. 若重連成功且斷線前處於輪詢（Polling）狀態，Client 會在連線穩定 **1 秒**後自動恢復輪詢；連線維持 **10 秒**後重試計數歸零。
-3. 若連續 5 次重連失敗，Client 停止重試並切回 `disconnected`。
+3. 若 5 次重連都失敗，Client 在斷線約 **15 秒**後顯示 `Too many consecutive reconnect attempts, giving up`，停止重試並切回 `disconnected`，之後不再自動連線。
 
 ---
 

@@ -7,6 +7,7 @@ import {
   emptyReadGroups,
   groupsFromToolbarRange,
   isNumberRegister,
+  PROTOCOL_LABELS,
   type ByteOrder,
   type Protocol,
   type RawTransaction,
@@ -1079,8 +1080,8 @@ describe('ModbusClient', () => {
       // Let the initial 10s reconnect-reset timer expire so it doesn't interfere
       await vi.advanceTimersByTimeAsync(11000)
 
-      // Simulate 5 consecutive close events (max)
-      for (let i = 0; i < 5; i++) {
+      // Five drops arm the five attempts, and the sixth finds none left.
+      for (let i = 0; i < 6; i++) {
         fireClientEvent('close')
         await vi.advanceTimersByTimeAsync(3500)
       }
@@ -1197,6 +1198,86 @@ describe('ModbusClient', () => {
         expect(getLastClientState().connectState).toBe('disconnected')
         expect(messageTexts().filter((text) => text.startsWith('Reconnecting ('))).toEqual(retries)
         expect(client.health.reconnectAttempt).toBe(0)
+      })
+    })
+
+    /**
+     * The number a reconnect message shows, against the opens that go out.
+     *
+     * Each open records the number the window showed last when it went out, so
+     * a number shown with no open behind it, or an open nobody was shown, makes
+     * the two lists differ.
+     */
+    describe.each([
+      ['a TCP device that stays gone', 'ModbusTcp', 'connectTCP'],
+      ['a serial port that stays unplugged', 'ModbusRtu', 'connectRTUBuffered']
+    ] as const)('the attempts against %s', (_name, protocol, connectName) => {
+      const GONE = 'No such file or directory, cannot open /dev/tty.usbmodem144301'
+      const messageTexts = (): string[] =>
+        getWindowCalls('backend_message').map((m) => String(m[1].message))
+      const shownNumber = (): number | undefined => {
+        const shown = messageTexts()
+          .map((text) => /\((\d+)\/5\)\.\.\.$/.exec(text)?.[1])
+          .filter((number) => number !== undefined)
+        return shown.length === 0 ? undefined : Number(shown.at(-1))
+      }
+
+      /** Connect, let the 10 s stability timer run out, and fail every open from here. */
+      const connectThenFailEveryOpen = async (): Promise<Array<number | undefined>> => {
+        appState.updateConnectionConfig({ protocol })
+        mockModbusRTU[connectName].mockImplementation(async () => {
+          mockModbusRTU.isOpen = true
+        })
+        await client.connect()
+        expect(getLastClientState().connectState).toBe('connected')
+        await vi.advanceTimersByTimeAsync(11000)
+        mockModbusRTU.isOpen = false
+        const shownAtEachOpen: Array<number | undefined> = []
+        mockModbusRTU[connectName].mockImplementation(async () => {
+          shownAtEachOpen.push(shownNumber())
+          throw new Error(GONE)
+        })
+        return shownAtEachOpen
+      }
+
+      it('makes one open for every number shown, five in all, and then gives up', async () => {
+        const shownAtEachOpen = await connectThenFailEveryOpen()
+
+        fireClientEvent('close')
+        await vi.advanceTimersByTimeAsync(3000 * 5 + 500)
+
+        expect(shownAtEachOpen).toEqual([1, 2, 3, 4, 5])
+        expect(messageTexts().filter((text) => /\(\d+\/5\)/.test(text))).toEqual([
+          'Connection lost, reconnecting (1/5)...',
+          'Reconnecting (2/5)...',
+          'Reconnecting (3/5)...',
+          'Reconnecting (4/5)...',
+          'Reconnecting (5/5)...'
+        ])
+        expect(messageTexts().at(-1)).toBe('Too many consecutive reconnect attempts, giving up')
+        expect(getLastClientState().connectState).toBe('disconnected')
+        expect(client.health.reconnectAttempt).toBe(0)
+
+        await vi.advanceTimersByTimeAsync(3000 * 3)
+        expect(shownAtEachOpen).toHaveLength(5)
+        expect(vi.getTimerCount()).toBe(0)
+      })
+
+      it('connects on the fifth attempt where that one opens', async () => {
+        const shownAtEachOpen = await connectThenFailEveryOpen()
+        mockModbusRTU[connectName].mockImplementation(async () => {
+          shownAtEachOpen.push(shownNumber())
+          if (shownAtEachOpen.length < 5) throw new Error(GONE)
+          mockModbusRTU.isOpen = true
+        })
+
+        fireClientEvent('close')
+        await vi.advanceTimersByTimeAsync(3000 * 5 + 500)
+
+        expect(shownAtEachOpen).toEqual([1, 2, 3, 4, 5])
+        expect(getLastClientState().connectState).toBe('connected')
+        expect(messageTexts()).toContain(`Reconnected over ${PROTOCOL_LABELS[protocol]}`)
+        expect(messageTexts()).not.toContain('Too many consecutive reconnect attempts, giving up')
       })
     })
 
@@ -1448,7 +1529,7 @@ describe('ModbusClient', () => {
 
       it('giving up leaves no reconnect armed', async () => {
         await connectClient()
-        for (let i = 0; i < 5; i++) drop()
+        for (let i = 0; i < 6; i++) drop()
         expect(messages()).toContain('Too many consecutive reconnect attempts, giving up')
         await vi.advanceTimersByTimeAsync(20000)
 
@@ -1506,9 +1587,9 @@ describe('ModbusClient', () => {
     // ! Coverage-only: exercises close handler when auto-reconnect is exhausted
     it('emits "Connection closed unexpectedly" when auto-reconnect is disabled', async () => {
       await connectClient()
-      // Disable auto-reconnect by exhausting reconnects
+      // Disable auto-reconnect by exhausting reconnects: five attempts, and a sixth drop
       await vi.advanceTimersByTimeAsync(11000)
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 6; i++) {
         fireClientEvent('close')
         await vi.advanceTimersByTimeAsync(3500)
       }

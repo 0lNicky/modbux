@@ -103,6 +103,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Cancel while the client waited between two reconnect attempts, the next
   Connect you pressed that failed started reconnecting by itself. It now fails
   once and shows Disconnected.
+- **The client makes every reconnect attempt it counts.** After a connection
+  was lost, the window counted up to "Reconnecting (5/5)" while the client made
+  four attempts and gave up without the fifth. It now makes all five, each
+  number shown is the attempt that goes out, and it gives up about 15 seconds
+  after the connection was lost.
 - **Over RTU, a late answer no longer shows up as another group's values.** An
   RTU frame does not say which request it answers, so an answer that came after
   its timeout was taken by the next group, and every group after it could show

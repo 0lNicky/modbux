@@ -77,7 +77,8 @@ class Device {
     return this.readsPerConnection.length
   }
 
-  public start = async (onTestFinished: TestContext['onTestFinished']): Promise<void> => {
+  /** Listens on `port`, or on a port of its own where it is left out. */
+  public start = async (onTestFinished: TestContext['onTestFinished'], port = 0): Promise<void> => {
     const server = net.createServer((socket) => {
       const connection = this.readsPerConnection.push(0) - 1
       this._sockets.push(socket)
@@ -96,7 +97,7 @@ class Device {
         }
       })
     })
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve))
     this.port = (server.address() as AddressInfo).port
     this._server = server
     onTestFinished(() => this.stop())
@@ -123,7 +124,12 @@ const connectedClient = async (
   protocol: Protocol,
   device: Device,
   onTestFinished: TestContext['onTestFinished']
-): Promise<{ client: ModbusClient; messages: string[] }> => {
+): Promise<{
+  client: ModbusClient
+  messages: string[]
+  /** How many opens had gone to the device when each message was sent. */
+  opensAtMessage: number[]
+}> => {
   const appState = new AppState()
   appState.updateRegisterConfig({ timeout: 1000, pollRate: 100 })
   appState.setReadGroups({
@@ -131,9 +137,12 @@ const connectedClient = async (
     holding_registers: [{ id: 'a', name: 'a', address: 0, length: 2, byteOrder: 'ABCD' }]
   })
   const messages: string[] = []
+  const opensAtMessage: number[] = []
   const windows = {
     send: (event: string, payload: unknown) => {
-      if (event === 'backend_message') messages.push((payload as { message: string }).message)
+      if (event !== 'backend_message') return
+      messages.push((payload as { message: string }).message)
+      opensAtMessage.push(opensTo(device.port))
     }
   } as unknown as Windows
   const client = new ModbusClient({ appState, windows })
@@ -148,7 +157,7 @@ const connectedClient = async (
   // The client's open can finish before the server's connection handler runs,
   // and a drop before it would end nothing.
   await vi.waitFor(() => expect(device.accepted).toBe(1))
-  return { client, messages }
+  return { client, messages, opensAtMessage }
 }
 
 const TCP_PROTOCOLS: Protocol[] = ['ModbusTcp', 'ModbusRtuOverTcp']
@@ -261,3 +270,77 @@ describe.concurrent.each(TCP_PROTOCOLS)(
     )
   }
 )
+
+/**
+ * Every reconnect message shows the number of the open it announces, so at
+ * each one the burst has made one open fewer than the number it shows.
+ */
+describe.concurrent.each(TCP_PROTOCOLS)('the reconnect attempts over %s', (protocol) => {
+  /** Each message with a number, and the reconnect opens made when it was sent. */
+  const numbered = (
+    messages: string[],
+    opensAtMessage: number[]
+  ): Array<{ shown: number; opensBefore: number }> =>
+    messages.flatMap((text, i) => {
+      const shown = /\((\d+)\/5\)\.\.\.$/.exec(text)?.[1]
+      return shown === undefined
+        ? []
+        : [{ shown: Number(shown), opensBefore: (opensAtMessage[i] ?? 0) - 1 }]
+    })
+
+  const FIVE_ANNOUNCED = [1, 2, 3, 4, 5].map((shown) => ({ shown, opensBefore: shown - 1 }))
+
+  it(
+    'are five opens, one for each number shown, and nothing after giving up',
+    { timeout: 7 * RECONNECT_DELAY + 5000 },
+    async ({ onTestFinished }) => {
+      const device = new Device(protocol)
+      await device.start(onTestFinished)
+      const { client, messages, opensAtMessage } = await connectedClient(
+        protocol,
+        device,
+        onTestFinished
+      )
+
+      await device.stop()
+      await vi.waitFor(
+        () => expect(messages).toContain('Too many consecutive reconnect attempts, giving up'),
+        { timeout: 6 * RECONNECT_DELAY + 1000, interval: 20 }
+      )
+      await sleep(RECONNECT_DELAY + 500)
+
+      expect(numbered(messages, opensAtMessage)).toEqual(FIVE_ANNOUNCED)
+      expect(opensTo(device.port)).toBe(1 + 5)
+      expect(client.state.connectState).toBe('disconnected')
+    }
+  )
+
+  it(
+    'connect on the fifth where the device is back for it',
+    { timeout: 7 * RECONNECT_DELAY + 5000 },
+    async ({ onTestFinished }) => {
+      const device = new Device(protocol)
+      await device.start(onTestFinished)
+      const { client, messages, opensAtMessage } = await connectedClient(
+        protocol,
+        device,
+        onTestFinished
+      )
+
+      await device.stop()
+      await vi.waitFor(() => expect(messages).toContain('Reconnecting (5/5)...'), {
+        timeout: 5 * RECONNECT_DELAY + 1000,
+        interval: 20
+      })
+      await device.start(onTestFinished, device.port)
+      await vi.waitFor(() => expect(client.state.connectState).toBe('connected'), {
+        timeout: RECONNECT_DELAY + 1000,
+        interval: 20
+      })
+
+      expect(numbered(messages, opensAtMessage)).toEqual(FIVE_ANNOUNCED)
+      expect(opensTo(device.port)).toBe(1 + 5)
+      expect(messages.at(-1)).toMatch(/^Reconnected over /)
+    }
+  )
+})

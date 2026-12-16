@@ -315,22 +315,16 @@ export class ModbusClient {
       // would zero the count in the middle of the burst that follows, and
       // the burst would run past its limit.
       clearTimeout(this._reconnectResetTimeout)
+      // A reconnect already armed has been announced.
+      const announce = this._reconnectTimeout ? undefined : 'Connection lost, reconnecting'
 
-      // Only emit reconnecting message if not already in connecting state
-      if (!this._reconnectTimeout) {
-        this._emitMessage({
-          message: `Connection lost, reconnecting (${this._consecutiveReconnects + 1}/${this._maxConsecutiveReconnects})...`,
-          variant: 'warning',
-          error: null
-        })
-      }
       this._clientState.connectState = 'connecting'
       this._dropRequests()
       // Sends the state. A round that came due before the reconnect would
       // find no connection.
       this.stopPolling()
       this._reconnectWasPolling = wasPolling
-      this._scheduleReconnect()
+      this._scheduleReconnect(announce)
     } else {
       // Every close that gets here is one the app did not ask for.
       // modbus-serial takes its close relay off the port inside `close()`,
@@ -664,9 +658,16 @@ export class ModbusClient {
   // Connect
   // --- Auto-reconnect logic ---
   private _reconnectTriggered = false
-  private _scheduleReconnect = (): void => {
-    this._setConsecutiveReconnects(this._consecutiveReconnects + 1)
 
+  /**
+   * Arm the next attempt of a burst and say `announce` with its number, or give
+   * up where the burst has made every attempt it has.
+   *
+   * The count is of attempts armed, and the limit is read before counting, so
+   * every number the window is shown is an open that goes out, the last one
+   * included.
+   */
+  private _scheduleReconnect = (announce: string | undefined): void => {
     if (this._consecutiveReconnects >= this._maxConsecutiveReconnects) {
       this._shouldAutoReconnect = false
       this._emitMessage({
@@ -680,6 +681,14 @@ export class ModbusClient {
       return
     }
 
+    this._setConsecutiveReconnects(this._consecutiveReconnects + 1)
+    if (announce !== undefined) {
+      this._emitMessage({
+        message: `${announce} (${this._consecutiveReconnects}/${this._maxConsecutiveReconnects})...`,
+        variant: 'warning',
+        error: null
+      })
+    }
     if (this._reconnectTimeout) clearTimeout(this._reconnectTimeout)
     this._reconnectTimeout = setTimeout(() => {
       this._reconnectTriggered = true
@@ -892,12 +901,7 @@ export class ModbusClient {
       // `close` follows a failed open to schedule the next one.
       this._emitMessage({ message: reason, variant: 'error', error })
       if (this._reconnectTriggered) {
-        this._emitMessage({
-          message: `Reconnecting (${this._consecutiveReconnects + 1}/${this._maxConsecutiveReconnects})...`,
-          variant: 'warning',
-          error: null
-        })
-        this._scheduleReconnect()
+        this._scheduleReconnect('Reconnecting')
         return
       }
       this._setDisconnected()
