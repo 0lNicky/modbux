@@ -82,6 +82,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A connect that timed out no longer sends your writes to that device.** Over
+  Modbus TCP and RTU over TCP, a connect that timed out could still open
+  afterwards. The next Connect, to any host or port, then said "Already
+  connected" and sent every read and write to the device that timed out. A
+  connect that times out is now closed for good, and the next Connect opens a
+  connection of its own.
 - **Over RTU, a late answer no longer shows up as another group's values.** An
   RTU frame does not say which request it answers, so an answer that came after
   its timeout was taken by the next group, and every group after it could show

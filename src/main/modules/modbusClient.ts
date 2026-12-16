@@ -810,6 +810,13 @@ export class ModbusClient {
         this._reconnectTriggered = false
         return
       }
+      // modbus-serial's connect timeout is the socket's idle timeout, and it
+      // rejects the open without ending it. Left alone, the socket connects
+      // later and `isOpen` turns true on it, so the next connect, aimed
+      // anywhere, answers "Already connected" and writes reach this endpoint.
+      // `destroy` ends the socket. `RTUBufferedPort` has no `destroy`, so on a
+      // serial port this only calls back.
+      this._client.destroy(() => {})
       const port = protocol === 'ModbusRtu' ? com : undefined
       const reason = humanizeSerialError(error as Error, port)
       this._lastConnectError = reason
