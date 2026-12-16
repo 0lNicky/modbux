@@ -253,6 +253,50 @@ describe.each(TCP_PROTOCOLS)('a connect over %s cancelled while it opens', (prot
   })
 })
 
+describe.each(TCP_PROTOCOLS)(
+  'a connect over %s started as soon as a cancel returns',
+  (protocol) => {
+    /**
+     * A, cancelled. B, started on the cancel's return and held in its lookup.
+     * C, asked for while B opens. Whatever the cancelled connect releases or
+     * closes after B has started is B's.
+     */
+    it('keeps the next connect its own, and refuses a third while it opens', async () => {
+      const a = new Device()
+      const b = new Device()
+      const c = new Device()
+      await a.start()
+      await b.start()
+      await c.start()
+      const lookups = heldLookups()
+      const { client, appState } = aClient(protocol)
+      aim(appState, 'a.invalid', a.port)
+      lookups.hold('a.invalid')
+      lookups.hold('b.invalid')
+
+      void client.connect()
+      await vi.waitFor(() => expect(lookups.asked('a.invalid')).toBe(true))
+      await client.disconnect()
+      aim(appState, 'b.invalid', b.port)
+      const connectingB = client.connect()
+      await vi.waitFor(() => expect(lookups.asked('b.invalid')).toBe(true))
+
+      aim(appState, '127.0.0.1', c.port)
+      await client.connect()
+      aim(appState, 'b.invalid', b.port)
+      lookups.release('b.invalid')
+      await connectingB
+      const outcome = await client.writeRaw(WRITE_COIL_7)
+
+      expect({ a: coilWrites(a), b: coilWrites(b), c: coilWrites(c) }).toEqual({ a: 0, b: 1, c: 0 })
+      expect(outcome).toEqual({ written: true, error: undefined })
+      expect(c.accepted).toBe(0)
+      expect(client.state.connectState).toBe('connected')
+      expect(client.lastConnectError).toBe('Still finishing the connect you cancelled')
+    })
+  }
+)
+
 describe('a reconnect whose open timed out', () => {
   it(
     'opens a connection of its own on the next attempt rather than taking the late one',

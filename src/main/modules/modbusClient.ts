@@ -694,6 +694,16 @@ export class ModbusClient {
   private _abandonOpen: () => void = () => {}
 
   /**
+   * Settles once the connect in flight has run its `finally`.
+   *
+   * A cancelled connect resumes after `disconnect` has returned, and whatever
+   * it clears or closes then belongs to the slot, not to it. A connect started
+   * in between would lose its refusal and its port to it, so `disconnect`
+   * waits for this before it lets the window press Connect again.
+   */
+  private _connectSettled: Promise<void> = Promise.resolve()
+
+  /**
    * Why the last connect did not connect, as the message it sent the window.
    *
    * Cleared when a connect starts. The window hears the reason as a
@@ -746,6 +756,10 @@ export class ModbusClient {
     }[protocol]
 
     this._connectInFlight = true
+    let settle = (): void => {}
+    this._connectSettled = new Promise<void>((resolve) => {
+      settle = resolve
+    })
     const abandoned = new Promise<void>((resolve) => {
       this._abandonOpen = resolve
     })
@@ -856,6 +870,7 @@ export class ModbusClient {
       this._setDisconnected()
     } finally {
       this._connectInFlight = false
+      settle()
     }
 
     this._reconnectTriggered = false
@@ -883,12 +898,12 @@ export class ModbusClient {
       }
       this._client.destroy(() => {})
       // On a socket the cancelled open never settles (`_abandonOpen`), so
-      // this releases the refusal in `connect` and ends its wait. A serial
-      // port has no `destroy`, its open still settles, and the refusal holds
-      // until that port is let go.
+      // this ends its wait, and its `finally` releases the refusal in
+      // `connect`. A serial port has no `destroy`, its open still settles,
+      // and the refusal holds until that port is let go.
       if (protocol !== 'ModbusRtu') {
-        this._connectInFlight = false
         this._abandonOpen()
+        await this._connectSettled
       }
       this._setDisconnected()
       return
