@@ -94,6 +94,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   carries out after it then failed after 10 seconds, adding a read group
   included. The connect now answers that it was cancelled, and the next command
   runs.
+- **A disconnect the device does not finish no longer holds on to it.** Over
+  Modbus TCP and RTU over TCP, a device that kept its end of the connection
+  open after you pressed Disconnect left the client holding that connection.
+  The next Connect, to any host or port, said "Already connected" and went on
+  talking to that device. The client now drops such a connection after the
+  disconnect times out, and the next Connect opens a connection of its own.
 - **A Modbus TCP device that resets the connection is shown as lost.** When the
   device reset the connection rather than closing it, the client went on
   showing Connected and never reconnected. A poll running at the time stopped

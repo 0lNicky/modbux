@@ -102,7 +102,11 @@ const createMockModbusRTU = () => ({
   connectTelnet: vi.fn(async (host: string, options: Record<string, unknown>) => {
     recordConnect('connectTelnet', host, options, { timeout: 3000 })
   }),
-  close: vi.fn((cb: () => void) => cb()),
+  // A port that closes reads shut by the time it calls back, on every transport.
+  close: vi.fn(function (this: { isOpen: boolean }, cb: () => void) {
+    this.isOpen = false
+    cb()
+  }),
   destroy: vi.fn((cb: () => void) => cb()),
   readCoils: vi.fn().mockResolvedValue(undefined),
   readDiscreteInputs: vi.fn().mockResolvedValue(undefined),
@@ -818,6 +822,39 @@ describe('ModbusClient', () => {
 
       await client.disconnect()
       expect(client.state.polling).toBe(false)
+    })
+
+    it('leaves a later disconnect alone when the port it dropped calls back late', async () => {
+      appState.updateConnectionConfig({ protocol: 'ModbusRtu' })
+      const openOnConnect = async () => {
+        mockModbusRTU.isOpen = true
+      }
+      mockModbusRTU.connectRTUBuffered.mockImplementation(openOnConnect)
+      await client.connect()
+      let lateClose = (): void => {}
+      mockModbusRTU.close.mockImplementation((callback: () => void) => {
+        lateClose = callback
+      })
+      const first = client.disconnect()
+      await vi.advanceTimersByTimeAsync(5500)
+      await first
+
+      // The client the timeout put in place, connected and then disconnected
+      // with a close that hangs as well.
+      mockModbusRTU.connectRTUBuffered.mockImplementation(openOnConnect)
+      await client.connect()
+      expect(getLastClientState().connectState).toBe('connected')
+      mockModbusRTU.close.mockImplementation(() => {})
+      let secondReturned = false
+      void client.disconnect().then(() => {
+        secondReturned = true
+      })
+      await vi.advanceTimersByTimeAsync(1000)
+      lateClose()
+      await vi.advanceTimersByTimeAsync(4500)
+
+      expect(secondReturned).toBe(true)
+      expect(getLastClientState().connectState).toBe('disconnected')
     })
 
     it('destroys client on timeout when close hangs', async () => {

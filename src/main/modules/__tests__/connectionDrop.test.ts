@@ -17,7 +17,7 @@ import { afterAll, describe, expect, it, vi, type TestContext } from 'vitest'
 import { emptyReadGroups, type Protocol } from '@shared'
 import type { Windows } from '../../windows'
 import { AppState } from '../../state'
-import { ModbusClient } from '../modbusClient'
+import { ModbusClient, type RawWriteRequest } from '../modbusClient'
 
 /** `_reconnectDelay`, and the second the poll waits after the reconnect. */
 const RECONNECT_DELAY = 3000
@@ -60,18 +60,28 @@ const fc3Answer = (unitId: number, quantity: number): Buffer =>
   Buffer.concat([Buffer.from([unitId, 3, quantity * 2]), Buffer.alloc(quantity * 2)])
 
 /**
- * A device that answers FC3 in the framing of `protocol`, counts the
- * connections it accepted and the reads each one was sent, and ends them when
- * the test says so.
+ * A device that answers FC3 in the framing of `protocol` and echoes FC5,
+ * counts the connections it accepted and the requests each one was sent, and
+ * ends them when the test says so.
+ *
+ * `holdFin` answers the client's FIN with none of its own, so the client's
+ * `close` waits on a socket that stays open.
  */
 class Device {
-  /** How many reads each accepted connection was sent, in the order accepted. */
+  /** How many requests each accepted connection was sent, in the order accepted. */
   public readsPerConnection: number[] = []
+  /** Every byte received, on every connection, in order. */
+  public received: Buffer[] = []
+  /** How many connections the client half closed. */
+  public finsReceived = 0
   public port = 0
   private _sockets: net.Socket[] = []
   private _server: net.Server | undefined
 
-  constructor(private _protocol: Protocol) {}
+  constructor(
+    private _protocol: Protocol,
+    private _holdFin = false
+  ) {}
 
   get accepted(): number {
     return this.readsPerConnection.length
@@ -79,14 +89,18 @@ class Device {
 
   /** Listens on `port`, or on a port of its own where it is left out. */
   public start = async (onTestFinished: TestContext['onTestFinished'], port = 0): Promise<void> => {
-    const server = net.createServer((socket) => {
+    const server = net.createServer({ allowHalfOpen: this._holdFin }, (socket) => {
       const connection = this.readsPerConnection.push(0) - 1
       this._sockets.push(socket)
       socket.on('error', () => {})
+      socket.on('end', () => this.finsReceived++)
       socket.on('data', (data) => {
         // One request per chunk: the client sends the next one after the answer.
         this.readsPerConnection[connection] = (this.readsPerConnection[connection] ?? 0) + 1
-        if (this._protocol === 'ModbusTcp') {
+        this.received.push(data)
+        const code = data.readUInt8(this._protocol === 'ModbusTcp' ? 7 : 1)
+        if (code === 5) socket.write(data)
+        else if (this._protocol === 'ModbusTcp') {
           const answer = fc3Answer(data.readUInt8(6), data.readUInt16BE(10))
           const header = Buffer.from(data.subarray(0, 6))
           header.writeUInt16BE(answer.length, 4)
@@ -126,6 +140,7 @@ const connectedClient = async (
   onTestFinished: TestContext['onTestFinished']
 ): Promise<{
   client: ModbusClient
+  appState: AppState
   messages: string[]
   /** How many opens had gone to the device when each message was sent. */
   opensAtMessage: number[]
@@ -157,7 +172,7 @@ const connectedClient = async (
   // The client's open can finish before the server's connection handler runs,
   // and a drop before it would end nothing.
   await vi.waitFor(() => expect(device.accepted).toBe(1))
-  return { client, messages, opensAtMessage }
+  return { client, appState, messages, opensAtMessage }
 }
 
 const TCP_PROTOCOLS: Protocol[] = ['ModbusTcp', 'ModbusRtuOverTcp']
@@ -344,3 +359,65 @@ describe.concurrent.each(TCP_PROTOCOLS)('the reconnect attempts over %s', (proto
     }
   )
 })
+
+/** FC5, coil 7, on: `01 05 00 07 ff 00` in either framing. */
+const WRITE_COIL_7: RawWriteRequest = { type: 'coils', address: 7, values: [true], single: true }
+
+const coilWrites = (device: Device): number => {
+  const bytes = Buffer.concat(device.received)
+  const request = Buffer.from([0x01, 0x05, 0x00, 0x07, 0xff, 0x00])
+  let count = 0
+  for (let at = bytes.indexOf(request); at !== -1; at = bytes.indexOf(request, at + 1)) count++
+  return count
+}
+
+/**
+ * A disconnect from a device that takes the client's FIN and holds back its
+ * own. modbus-serial's `close` then calls back with its socket timeout, and the
+ * socket stays open.
+ */
+describe.concurrent.each(TCP_PROTOCOLS)(
+  'a disconnect over %s that the device does not finish',
+  (protocol) => {
+    it(
+      'lets the next connect reach B, and nothing A does later reaches the client',
+      { timeout: 2 * RECONNECT_DELAY + 10000 },
+      async ({ onTestFinished }) => {
+        const a = new Device(protocol, true)
+        const b = new Device(protocol)
+        await a.start(onTestFinished)
+        await b.start(onTestFinished)
+        const { client, appState, messages } = await connectedClient(protocol, a, onTestFinished)
+
+        await client.disconnect()
+        expect(a.finsReceived).toBe(1)
+        expect(client.state.connectState).toBe('disconnected')
+        expect(messages.slice(-2)).toEqual([
+          'Disconnect timeout, the connection was dropped',
+          'Disconnected from server'
+        ])
+        const receivedByA = Buffer.concat(a.received).length
+
+        appState.updateConnectionConfig({ tcp: { options: { port: b.port } } })
+        await client.connect()
+        await vi.waitFor(() => expect(b.accepted).toBe(1))
+        expect(client.state.connectState).toBe('connected')
+        expect(messages).not.toContain('Already connected')
+        const outcome = await client.writeRaw(WRITE_COIL_7)
+        expect(outcome).toEqual({ written: true, error: undefined })
+
+        // A finishes its close only now, with the client on B.
+        a.drop('fin')
+        await sleep(RECONNECT_DELAY + 500)
+
+        expect({ a: coilWrites(a), b: coilWrites(b) }).toEqual({ a: 0, b: 1 })
+        expect(Buffer.concat(a.received).length).toBe(receivedByA)
+        expect(client.state.connectState).toBe('connected')
+        expect(client.health.reconnectAttempt).toBe(0)
+        expect(messages.filter((text) => text.startsWith('Connection'))).toEqual([])
+        expect(b.accepted).toBe(1)
+        expect(a.accepted).toBe(1)
+      }
+    )
+  }
+)

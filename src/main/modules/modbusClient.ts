@@ -353,13 +353,47 @@ export class ModbusClient {
    * The relay runs first, because the port listens on the socket before this
    * does, and it moves the state off connected, which is what tells this
    * listener the close was heard. A close the app asked for finds the state on
-   * disconnecting.
+   * disconnecting, and `disconnect` takes the listener off, so a socket that
+   * closes after it, whenever that is, is heard by no connection.
    */
   private _hearSocketClose = (): void => {
-    socketOf(this._client)?.once('close', () => {
+    const socket = socketOf(this._client)
+    const heard = (): void => {
       if (this._clientState.connectState !== 'connected') return
       this._onConnectionLost()
-    })
+    }
+    socket?.once('close', heard)
+    this._stopHearingSocket = (): void => {
+      socket?.off('close', heard)
+    }
+  }
+
+  /** Takes the listener `_hearSocketClose` put on the current connection's socket off it. */
+  private _stopHearingSocket = (): void => {}
+
+  /**
+   * Let go of a client whose port did not close, and put a new one in its place,
+   * so the next connect opens a port of its own rather than finding this one
+   * open.
+   *
+   * What `destroy` leaves behind decides what this has to do itself. It
+   * destroys a socket, and returns a serial port untouched: `RTUBufferedPort`
+   * declares no `destroy`, so `ModbusRTU.destroy` takes the branch that only
+   * calls back, keeping the port open and its close relay on it. Taking the
+   * listeners off is what stops that port speaking to the client that replaces
+   * it, which it would do as a connection lost on a connection that is fine.
+   * modbus-serial's `_onError` emits on the client, and `destroy` leaves that
+   * relay on a serial port too, so a client with no `error` listener left would
+   * take the main process down with an unhandled `error` event the next time
+   * that port faults.
+   */
+  private _replaceClient = (): void => {
+    const abandoned = this._client as ModbusRTUEmitter
+    abandoned.removeAllListeners()
+    abandoned.on('error', () => {})
+    abandoned.destroy(() => {})
+    this._client = new ModbusRTU()
+    this._attachClientHandlers()
   }
 
   // Events
@@ -921,6 +955,7 @@ export class ModbusClient {
   public disconnect = async (): Promise<void> => {
     this._shouldAutoReconnect = false
     this._connectGeneration++
+    this._stopHearingSocket()
     // A failed reconnect returns with this still set. Left set after a cancel
     // between two attempts, the next connect the user presses would retry as
     // a reconnect.
@@ -949,37 +984,27 @@ export class ModbusClient {
     }
 
     try {
+      const closing = this._client
       await new Promise<void>((resolve) => {
-        this._disconnectTimeout = setTimeout(() => {
-          const abandoned = this._client as ModbusRTUEmitter
-          // What `destroy` leaves behind decides what this has to do itself.
-          // It destroys a socket, and returns a serial port untouched:
-          // `RTUBufferedPort` declares no `destroy`, so `ModbusRTU.destroy`
-          // takes the branch that only calls back, keeping the port open and
-          // its close relay on it. Taking the listeners off is what stops that
-          // port speaking to the client that replaces it, which it would do as
-          // a connection lost on a connection that is fine.
-          abandoned.removeAllListeners()
-          // modbus-serial's `_onError` emits on the client, and `destroy`
-          // leaves that relay on a serial port too, so a client with no
-          // `error` listener left would take the main process down with an
-          // unhandled `error` event the next time that port faults.
-          abandoned.on('error', () => {})
-          abandoned.destroy(() => {
-            const message =
-              this._portProtocol === 'ModbusRtu'
-                ? 'Disconnect timeout, the port may stay open until ModKit closes'
-                : 'Disconnect timeout, the connection was dropped'
-            this._emitMessage({ message, variant: 'warning', error: null })
-            resolve()
-            this._client = new ModbusRTU()
-            this._attachClientHandlers()
-          })
-        }, 5000)
-
-        this._client.close(() => {
-          clearTimeout(this._disconnectTimeout)
+        const dropPort = (): void => {
+          this._replaceClient()
+          const message =
+            this._portProtocol === 'ModbusRtu'
+              ? 'Disconnect timeout, the port may stay open until ModKit closes'
+              : 'Disconnect timeout, the connection was dropped'
+          this._emitMessage({ message, variant: 'warning', error: null })
           resolve()
+        }
+        this._disconnectTimeout = setTimeout(dropPort, 5000)
+
+        closing.close(() => {
+          // A port a timeout already dropped, calling back late.
+          if (this._client !== closing) return
+          clearTimeout(this._disconnectTimeout)
+          // modbus-serial's socket timeout calls back with an error and leaves
+          // the socket open, when the device takes the FIN and sends none.
+          if (closing.isOpen) dropPort()
+          else resolve()
         })
       })
       this._emitMessage({
