@@ -1080,35 +1080,54 @@ describe('ModbusClient', () => {
         client.stopPolling()
       })
 
-      it('says nothing and stays owed while a read holds the client', async () => {
+      it('does not start an idle client after reconnect', async () => {
         await connectClient()
-        setupHoldingRegisterReadMock([100])
-        client.startPolling()
-        await vi.advanceTimersByTimeAsync(100)
-
-        // The reconnect lands at 3000 ms and schedules the resume 1000 after
-        // it, so this stops 900 ms short of the resume with the poll already
-        // ended by the drop.
-        mockModbusRTU.isOpen = false
-        fireClientEvent('close')
-        await vi.advanceTimersByTimeAsync(3100)
+        await dropAndReconnect()
+        await vi.advanceTimersByTimeAsync(3000)
         expect(client.state.polling).toBe(false)
-
-        const gated = gateTheReads()
-        void client.read()
-        await vi.advanceTimersByTimeAsync(0)
-        expect(client.state.reading).toBe(true)
-
-        await vi.advanceTimersByTimeAsync(1000)
-
-        expect(client.state.polling).toBe(false)
-        expect(getWindowCalls('backend_message').map((m) => m[1].message)).not.toContain(
-          'Cannot poll during another read'
-        )
-
-        gated.resolveAll()
-        await vi.advanceTimersByTimeAsync(0)
       })
+
+      it.each(['resume', 'stop', 'disconnect'])(
+        'waits for the read before resuming unless cancelled: %s',
+        async (action) => {
+          await connectClient()
+          setupHoldingRegisterReadMock([100])
+          client.startPolling()
+          await vi.advanceTimersByTimeAsync(100)
+
+          // The reconnect lands at 3000 ms and schedules the resume 1000 after
+          // it, so this stops 900 ms short of the resume with the poll already
+          // ended by the drop.
+          mockModbusRTU.isOpen = false
+          fireClientEvent('close')
+          await vi.advanceTimersByTimeAsync(3100)
+          expect(client.state.polling).toBe(false)
+
+          const gated = gateTheReads()
+          void client.read()
+          await vi.advanceTimersByTimeAsync(0)
+          expect(client.state.reading).toBe(true)
+
+          await vi.advanceTimersByTimeAsync(1000)
+
+          expect(client.state.polling).toBe(false)
+          expect(getWindowCalls('backend_message').map((m) => m[1].message)).not.toContain(
+            'Cannot poll during another read'
+          )
+
+          if (action === 'stop') client.stopPolling()
+          if (action === 'disconnect') await client.disconnect()
+          setupHoldingRegisterReadMock()
+          mockModbusRTU.readHoldingRegisters.mockClear()
+          gated.resolveAll()
+          await vi.advanceTimersByTimeAsync(2000)
+          expect(client.state.polling).toBe(action === 'resume')
+          expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalledTimes(
+            action === 'resume' ? 2 : 0
+          )
+          client.stopPolling()
+        }
+      )
     })
 
     it('gives up after max consecutive reconnects', async () => {

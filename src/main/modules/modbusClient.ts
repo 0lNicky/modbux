@@ -887,19 +887,19 @@ export class ModbusClient {
           variant: 'success',
           error: null
         })
-        // Resume polling, and stay quiet about a second nobody was watching.
-        // The user can press Read in the second between the reconnect and
-        // this, and `startPolling` would then warn about a poll they did not
-        // ask for and drop the resume on the floor. `clientOwner` is the same
-        // question `_requireClient` asks, and leaving the memory set is what
-        // gives the next reconnect something to resume.
-        clearTimeout(this._reconnectResumePollingTimeout)
-        this._reconnectResumePollingTimeout = setTimeout(() => {
+        // A manual read can outlast the grace period. Keep one cancellable
+        // timer until the client is free or polling has already started.
+        const resume = (): void => {
           if (!this._reconnectWasPolling) return
-          if (clientOwner(this._clientState)) return
+          if (!this._clientState.polling && clientOwner(this._clientState)) {
+            this._reconnectResumePollingTimeout = setTimeout(resume, 100)
+            return
+          }
           this._reconnectWasPolling = false
           this.startPolling()
-        }, 1000)
+        }
+        clearTimeout(this._reconnectResumePollingTimeout)
+        this._reconnectResumePollingTimeout = setTimeout(resume, 1000)
       } else {
         this._emitMessage({
           message: `Connected over ${PROTOCOL_LABELS[protocol]}`,
