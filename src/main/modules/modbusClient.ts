@@ -23,7 +23,6 @@ import {
   ReadGroups,
   ReadGroupStatus,
   RegisterData,
-  registersFrom,
   RegisterType,
   registerWidth,
   ScanRegistersParameters,
@@ -1758,8 +1757,8 @@ export class ModbusClient {
     if (scan === 'stopped') return { scanned: true, stopped: true, found: [], errors: [] }
     if (typeof scan !== 'number') return { scanned: false, reason: scan }
 
-    // The chunk is the stride, the divisor of the progress and the quantity of
-    // every request, so it is one number here. `ScanRegistersParametersSchema`
+    // The capped chunk sets the stride and progress divisor. Only the last
+    // request can be shorter. `ScanRegistersParametersSchema`
     // takes any positive chunk size, and `ChunkSizeField`'s mask reads the
     // register type selected, so a chunk of 2000 typed under coils reaches this
     // with holding registers selected.
@@ -1776,12 +1775,13 @@ export class ModbusClient {
     const errors: string[] = []
     let stopped = false
     for (let address = addressRange[0]; address <= addressRange[1]; address += length) {
+      const quantity = Math.min(length, addressRange[1] - address + 1)
       const chunk = await this._holdingTheWire(() =>
         this._askWhenReady(
           { unitId, timeout },
           // Asked with the wire held, because the scan can end while it waits for it.
           () => !this._mayScan(scan),
-          () => this._scanRegister(scan, address, length, type)
+          () => this._scanRegister(scan, address, quantity, type)
         )
       )
       if (!chunk) {
@@ -1804,11 +1804,6 @@ export class ModbusClient {
     length: number,
     type: RegisterType
   ): Promise<{ rows: RegisterData[]; error?: string } | undefined> => {
-    // The last chunk alone, so the stride its caller walks is untouched. What
-    // one response carries is clamped there, where the same number is the
-    // stride and the progress divisor.
-    length = Math.min(length, registersFrom(address))
-
     let data: RegisterData[] | undefined
     let errorMessage: string | undefined
 
