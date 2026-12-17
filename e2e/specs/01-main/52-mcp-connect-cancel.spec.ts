@@ -11,6 +11,8 @@ import { test, expect, resetApp } from '../../fixtures/electron-app'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { once } from 'node:events'
+import { createServer } from 'node:net'
 import { resolve } from 'path'
 import {
   cleanServerState,
@@ -41,17 +43,21 @@ const call = async (
   return { isError: result.isError === true, text }
 }
 
-/** Makes main's lookup of `HELD_HOST` wait forever, and leaves every other name alone. */
+/** Makes main's lookup of `HELD_HOST` wait until released, and leaves every other name alone. */
 const holdLookup = (app: ElectronApplication): Promise<void> =>
   app.evaluate((_electron, host) => {
     const dns = process.getBuiltinModule('dns')
     const lookup = dns.lookup
+    const pending: Array<() => void> = []
     const held = Object.assign(
       (hostname: string, ...rest: unknown[]): void => {
-        if (hostname === host) return
+        if (hostname === host) {
+          pending.push(() => (lookup as (...args: unknown[]) => void)('127.0.0.1', ...rest))
+          return
+        }
         ;(lookup as (...args: unknown[]) => void)(hostname, ...rest)
       },
-      { original: lookup }
+      { original: lookup, pending }
     )
     dns.lookup = held as unknown as typeof dns.lookup
   }, HELD_HOST)
@@ -59,8 +65,12 @@ const holdLookup = (app: ElectronApplication): Promise<void> =>
 const releaseLookup = (app: ElectronApplication): Promise<void> =>
   app.evaluate(() => {
     const dns = process.getBuiltinModule('dns')
-    const { original } = dns.lookup as unknown as { original?: typeof dns.lookup }
+    const { original, pending } = dns.lookup as unknown as {
+      original?: typeof dns.lookup
+      pending?: Array<() => void>
+    }
     if (original) dns.lookup = original
+    pending?.forEach((resume) => resume())
   })
 
 const fillConnection = async (p: Page, host: string, port: string): Promise<void> => {
@@ -115,6 +125,45 @@ test.describe.serial('MCP connect cancelled in the window', () => {
     // The window gives a command 10000 ms before main stops waiting for it.
     expect(Date.now() - pressed).toBeLessThan(5000)
     await expect(mainPage.getByTestId('connect-btn')).toContainText('Connect')
+  })
+
+  test('MCP disconnect cancels before DNS resolves', async ({ electronApp, mainPage }) => {
+    await releaseLookup(electronApp)
+    const connections: number[] = []
+    const device = createServer((socket) => {
+      connections.push(Date.now())
+      socket.destroy()
+    })
+    device.listen(0, '127.0.0.1')
+    await once(device, 'listening')
+    try {
+      const address = device.address()
+      if (!address || typeof address === 'string') throw new Error('TCP port unavailable')
+      await fillConnection(mainPage, HELD_HOST, String(address.port))
+      await holdLookup(electronApp)
+      const started = Date.now()
+      const connecting = call('client_connect')
+      await expect(mainPage.getByTestId('connect-btn').getByTitle('Cancel')).toBeVisible()
+      const held = await electronApp.evaluate(() => {
+        const lookup = process.getBuiltinModule('dns').lookup
+        return (lookup as unknown as { pending: unknown[] }).pending.length
+      })
+      expect(held).toBe(1)
+      const [answer, cancelled] = await Promise.all([connecting, call('client_disconnect')])
+      expect(answer).toEqual({
+        isError: true,
+        text: 'Not connected (disconnected): The connect was cancelled'
+      })
+      expect(cancelled.isError).toBe(false)
+      expect(JSON.parse(cancelled.text)).toEqual({ connectState: 'disconnected' })
+      expect(Date.now() - started).toBeLessThan(3000)
+      await releaseLookup(electronApp)
+      await mainPage.waitForTimeout(300)
+      expect(connections).toHaveLength(0)
+    } finally {
+      await releaseLookup(electronApp)
+      device.close()
+    }
   })
 
   test('the next command runs, once', async ({ mainPage }) => {
