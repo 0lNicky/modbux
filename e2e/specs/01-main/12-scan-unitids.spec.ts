@@ -263,6 +263,7 @@ test.describe.serial('Scan Unit IDs', () => {
     const gateway = modal.locator('.scan-gateway')
     await expect(gateway.first()).toBeVisible()
     await expect(gateway.first()).toContainText('GATEWAY')
+    await expect(modal.locator('.scan-refused')).toHaveCount(0)
     await expect(modal.locator('.scan-silent')).toHaveCount(0)
   })
 
@@ -290,13 +291,31 @@ test.describe.serial('Scan Unit IDs', () => {
     const timeout = mainPage.getByTestId('scan-unitid-timeout-input').locator('input')
     await timeout.fill('500')
 
-    // The last row before the button, as in the first scan.
-    await mainPage.getByTestId('scan-unitid-start-stop-btn').click()
-    await expect(modal.locator('.MuiDataGrid-row[data-id="3"]')).toBeVisible({ timeout: 60000 })
-    await expect(mainPage.getByTestId('scan-unitid-start-stop-btn')).toContainText(
-      'Start Scanning',
-      { timeout: 60000 }
-    )
+    // Unconfigured inputs normally read false. Force a real FC02 exception
+    // alongside the gateway replies for units this server does not host.
+    const server = '21794bae-26a7-488c-954c-2105cb303c59'
+    const written = await mainPage.evaluate(async (uuid) => {
+      const { version } = await window.api.getServerFaultStatus(uuid)
+      return window.api.setServerFaults({
+        uuid,
+        version,
+        rules: [
+          { unitId: 1, registerType: 'discrete_inputs', action: { kind: 'exception', code: 2 } }
+        ]
+      })
+    }, server)
+    expect(written?.taken).toBe(true)
+    try {
+      // The last row before the button, as in the first scan.
+      await mainPage.getByTestId('scan-unitid-start-stop-btn').click()
+      await expect(modal.locator('.MuiDataGrid-row[data-id="3"]')).toBeVisible({ timeout: 60000 })
+      await expect(mainPage.getByTestId('scan-unitid-start-stop-btn')).toContainText(
+        'Start Scanning',
+        { timeout: 60000 }
+      )
+    } finally {
+      await mainPage.evaluate((uuid) => window.api.clearServerFaults(uuid), server)
+    }
   })
 
   test('multi-type scan results show columns for each type', async ({ mainPage }) => {
@@ -331,6 +350,13 @@ test.describe.serial('Scan Unit IDs', () => {
     const answered = row1.locator('.scan-answered')
     const count = await answered.count()
     expect(count).toBeGreaterThanOrEqual(3)
+    // Unit 1 has no discrete inputs. Unit 2 is not hosted.
+    const refused = row1.locator('[data-field="discrete_inputs"].scan-refused')
+    await expect(refused).toHaveText('EXCEPTION')
+    await expect(row1.locator('[data-field="errorMessage"]')).toContainText('exception 2:')
+    const row2 = modal.locator('.MuiDataGrid-row[data-id="2"]')
+    await expect(row2.locator('.scan-gateway').first()).toHaveText('GATEWAY')
+    await expect(row2.locator('.scan-refused')).toHaveCount(0)
   })
 
   // ─── A range wider than the unit ids there are ────────────────────
