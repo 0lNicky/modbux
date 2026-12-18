@@ -117,7 +117,12 @@ type ScanUnitIdFn = ({
  */
 type WriteAttempt =
   | { sent: false }
-  | { sent: true; transactionIdKey: string; errorMessage: string | undefined }
+  | {
+      sent: true
+      transactionIdKey: string
+      errorMessage: string | undefined
+      exceptionCode?: number
+    }
 
 /**
  * A write whose words are already encoded, or a run of coils.
@@ -1506,7 +1511,11 @@ export class ModbusClient {
     const answered: WriteOutcome =
       attempt.errorMessage === undefined
         ? { written: true }
-        : { written: true, error: attempt.errorMessage }
+        : {
+            written: true,
+            error: attempt.errorMessage,
+            ...(attempt.exceptionCode !== undefined && { exceptionCode: attempt.exceptionCode })
+          }
     // The write lost the connection, so there is nothing to read back from.
     if (this._clientState.connectState !== 'connected') return answered
 
@@ -1579,7 +1588,12 @@ export class ModbusClient {
       )
     } catch (error) {
       this._emitMessage({ message: errorText(error), variant: 'error', error })
-      return { sent: true, transactionIdKey, errorMessage: errorText(error) }
+      return {
+        sent: true,
+        transactionIdKey,
+        errorMessage: errorText(error),
+        exceptionCode: exceptionCodeOf(error)
+      }
     }
 
     return { sent: true, transactionIdKey, errorMessage: undefined }
@@ -1651,7 +1665,12 @@ export class ModbusClient {
       )
     } catch (error) {
       this._emitMessage({ message: errorText(error), variant: 'error', error: error })
-      return { sent: true, transactionIdKey, errorMessage: errorText(error) }
+      return {
+        sent: true,
+        transactionIdKey,
+        errorMessage: errorText(error),
+        exceptionCode: exceptionCodeOf(error)
+      }
     }
     return { sent: true, transactionIdKey, errorMessage: undefined }
   }

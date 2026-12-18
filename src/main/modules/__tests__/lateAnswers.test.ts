@@ -1209,3 +1209,56 @@ it('cancels serial recovery after a failed close without reviving the poll', asy
   expect(shown(await client.read())).toEqual([right(A)])
   expect(client.state.polling).toBe(false)
 })
+
+it.each([
+  ['ModbusTcp', 'timeout', 'Timed out'],
+  ['ModbusRtu', 'crc', 'CRC error'],
+  ['ModbusRtuOverTcp', 'echo', 'echo'],
+  ['ModbusTcp', 'refusal', 'exception 2'],
+  ['ModbusTcp', 'gateway', 'exception 11']
+] as const)(
+  'reports MCP write certainty on an open %s connection after %s',
+  async (protocol, fault, message) => {
+    const { client, device, appState } = await connectTo(protocol, [])
+    const mcp = await connectInMemory({
+      ...fakeContext(),
+      client,
+      appState,
+      allowWrites: () => true
+    })
+    const receive = device.receive
+    device.receive = (adu, send, garbled): void => {
+      receive(adu, (answers) => {
+        const answer = answers[0]
+        if (!answer) throw Error('missing reply')
+        if (fault === 'crc') return garbled?.(answer)
+        if (fault === 'echo') answer.writeUInt16BE(99, 2)
+        send(answers)
+      })
+    }
+    device.plan = (): Plan => ({
+      silent: fault === 'timeout',
+      exception: fault === 'refusal' ? 2 : fault === 'gateway' ? 11 : undefined
+    })
+    const result = await mcp.callTool(writeCall)
+    await mcp.close()
+    expect(result.isError).toBe(true)
+    expect(client.state.connectState).toBe('connected')
+    expect(device.asked).toHaveLength(1)
+    const data = jsonOf(result)
+    expect(data.error).toContain(message)
+    expect(data.failedTransactions).toMatchObject([
+      {
+        errorMessage: expect.stringContaining(message),
+        request: expect.stringContaining('01 10'),
+        responses: fault === 'timeout' ? [] : [expect.any(String)]
+      }
+    ])
+    if (fault === 'refusal') expect(data).not.toHaveProperty('guidance')
+    else {
+      expect(data.guidance).toMatch(/verify/i)
+      expect(data.guidance).toMatch(/do not automatically/i)
+      expect(data.guidance).not.toContain('client_connect')
+    }
+  }
+)

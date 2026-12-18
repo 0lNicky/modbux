@@ -610,15 +610,21 @@ const clientWrite = defineTool({
       ...request.encoded
     }
     if (outcome.error !== undefined) {
+      // Only the write's own exception can establish refusal. Readback
+      // transactions may also be in the log. An ACK or a gateway timeout
+      // leaves execution uncertain even if the connection is still open.
+      const refused =
+        outcome.exceptionCode !== undefined && [1, 2, 3, 6, 10].includes(outcome.exceptionCode)
+      const advice = connectState(context) === 'connected' ? '' : connectionAdvice(context) + ' '
       return {
         ...toolResult({
           ...answer,
           error: outcome.error,
           ...failedSince(context, mark),
-          ...(connectState(context) !== 'connected' && {
+          ...(!refused && {
             guidance:
-              connectionAdvice(context) +
-              ' The write may have reached the device. Verify its state before considering another write.'
+              advice +
+              'The write may have reached the device. Do not automatically resend it. Verify device state before considering another write.'
           })
         }),
         isError: true
