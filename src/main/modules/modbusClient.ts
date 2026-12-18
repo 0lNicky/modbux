@@ -34,6 +34,7 @@ import {
 } from '@shared'
 import { Windows } from '../windows'
 import { discardReceived } from './modbusClient/portBuffer'
+import { TcpTransactions } from './modbusClient/tcpTransactions'
 import { socketOf } from './modbusClient/portSocket'
 import * as serialPorts from './modbusClient/serialPorts'
 import { LoggedTransaction, TransactionLog, TransactionQuery } from './modbusClient/transactionLog'
@@ -553,6 +554,7 @@ export class ModbusClient {
   private _answered = <T>(request: Promise<T>): Promise<T> =>
     new Promise<T>((resolve, reject) => {
       const line = this._line
+      const tcp = this._tcpTransactions
       if (line !== undefined) this._answerDueUntil.set(line, performance.now() + 2 * this._timeout)
       const noteAnswer = (): void => {
         if (line !== undefined) this._answerDueUntil.delete(line)
@@ -568,6 +570,7 @@ export class ModbusClient {
         (error) => {
           if (!this._requestsOut.delete(reject)) return
           if (isModbusException(error)) noteAnswer()
+          else tcp?.retire()
           reject(error)
         }
       )
@@ -674,6 +677,10 @@ export class ModbusClient {
     }
     if (isOver()) return undefined
     if (this._line !== undefined) discardReceived(this._client)
+    if (this._tcpTransactions && !this._tcpTransactions.prepare(this._client)) {
+      socketOf(this._client)?.destroy()
+      return undefined
+    }
     this._timeout = timeout
     this._client.setID(unitId)
     this._client.setTimeout(timeout)
@@ -770,6 +777,8 @@ export class ModbusClient {
    * still settles, and the refusal holds until that port is let go.
    */
   private _socketOpen: { abandon: () => void; settled: Promise<void> } | undefined
+
+  private _tcpTransactions?: TcpTransactions
 
   /** The protocol of the port in `_client`, which the protocol field need not be. */
   private _portProtocol: Protocol | undefined
@@ -879,6 +888,9 @@ export class ModbusClient {
         this._reconnectTriggered = false
         return
       }
+
+      this._tcpTransactions =
+        protocol === 'ModbusTcp' && socketOf(this._client) ? new TcpTransactions() : undefined
 
       if (this._reconnectTriggered) {
         this._emitMessage({

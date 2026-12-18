@@ -1,0 +1,91 @@
+// Run from repo root with this file in src/main/modules/__tests__.
+// Uses only loopback. Each request is 12 bytes (FC03 or FC06).
+import net from 'node:net'
+import { expect, it } from 'vitest'
+import { TcpTransactions } from '../modbusClient/tcpTransactions'
+import type ModbusRTU from 'modbus-serial'
+import type { Windows } from '../../windows'
+import { AppState } from '../../state'
+import { ModbusClient } from '../modbusClient'
+
+async function exercise(
+  answer: (request: Buffer) => Buffer | undefined,
+  run: (client: ModbusClient, state: AppState) => Promise<void>
+): Promise<void> {
+  const server = net.createServer((socket) => {
+    let pending = Buffer.alloc(0)
+    socket.on('data', (chunk) => {
+      pending = Buffer.concat([pending, chunk])
+      while (pending.length >= 12) {
+        const request = pending.subarray(0, 12)
+        pending = pending.subarray(12)
+        const response = answer(request)
+        if (response) socket.write(response)
+      }
+    })
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const endpoint = server.address()
+  if (!endpoint || typeof endpoint === 'string') throw Error('Missing test port')
+  const appState = new AppState()
+  appState.updateConnectionConfig({
+    protocol: 'ModbusTcp',
+    unitId: 1,
+    tcp: { host: '127.0.0.1', options: { port: endpoint.port } }
+  })
+  const client = new ModbusClient({ appState, windows: { send() {} } as unknown as Windows })
+  try {
+    await client.connect()
+    expect(client.state.connectState).toBe('connected')
+    await run(client, appState)
+  } finally {
+    await client.disconnect()
+    server.close()
+  }
+}
+
+it('never assigns a delayed address 0 answer to address 256', async () => {
+  let late: Buffer | undefined
+  await exercise(
+    (b) => {
+      const a = b.readUInt16BE(8)
+      const r = Buffer.concat([b.subarray(0, 4), Buffer.from([0, 5, 1, 3, 2, 0, 0])])
+      if (a === 0) {
+        r.writeUInt16BE(0x1234, 9)
+        late = r
+        return
+      }
+      if (a === 256) return late
+      return r
+    },
+    async (c) => {
+      const scan = await c.scanRegisters({
+        addressRange: [0, 256],
+        length: 1,
+        timeout: 500,
+        registerType: 'holding_registers'
+      })
+      if (!scan.scanned) throw Error(scan.reason)
+      expect(scan.errors).toHaveLength(2)
+      expect(scan.found.map((row) => [row.id, row.hex])).toEqual([])
+    }
+  )
+})
+
+it('skips an unanswered id across a full MBAP wrap and fails closed on exhaustion', () => {
+  const pool = new TcpTransactions()
+  const port = { _transactionIdWrite: 1 }
+  const client = { _port: port } as unknown as ModbusRTU
+  pool.prepare(client)
+  pool.retire()
+  for (let i = 0; i < 65536; i++) pool.prepare(client)
+  expect(port._transactionIdWrite).toBe(2)
+  for (let i = 0; i < 65535; i++) {
+    pool.retire()
+    pool.prepare(client)
+  }
+  expect(pool.prepare(client)).toBe(false)
+})
