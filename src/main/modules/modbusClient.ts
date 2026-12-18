@@ -90,6 +90,12 @@ interface WrittenRange {
 /** The flag in `ClientState` that says a scan holds the client. */
 type ScanFlag = 'scanningRegisters' | 'scanningUnitIds'
 
+type ScanStop = 'user' | 'disconnect' | 'deadline'
+interface ScanRun {
+  params: ScanRegistersParameters | ScanUnitIDParameters
+  stoppedBy?: ScanStop
+}
+
 type ScanUnitIdFn = ({
   scan,
   id,
@@ -97,7 +103,7 @@ type ScanUnitIdFn = ({
   length,
   registerTypes,
   timeout
-}: Omit<ScanUnitIDParameters, 'range'> & { id: number; scan: number }) => Promise<
+}: Omit<ScanUnitIDParameters, 'range'> & { id: number; scan: ScanRun }) => Promise<
   ScanUnitIDResult | undefined
 >
 
@@ -151,6 +157,7 @@ export type ScanRegistersOutcome =
   | {
       scanned: true
       stopped: boolean
+      stoppedBy?: ScanStop
       /** The rows the scan sent as `register_data`: non-zero words, or set bits. */
       found: RegisterData[]
       /** One message per chunk the device did not answer. */
@@ -162,6 +169,7 @@ export type ScanUnitIdsOutcome =
   | {
       scanned: true
       stopped: boolean
+      stoppedBy?: ScanStop
       /** Every unit id that was asked, answered or not. */
       results: ScanUnitIDResult[]
     }
@@ -306,6 +314,7 @@ export class ModbusClient {
   private _onConnectionLost = (): void => this._loseConnection('Connection lost')
 
   private _loseConnection = (reason: string): void => {
+    if (this._activeScan) this._activeScan.stoppedBy ??= 'disconnect'
     // If we were connected, go to 'connecting' and try to reconnect
     if (this._shouldAutoReconnect) {
       // Taken before `stopPolling`, which forgets it. A second drop can come
@@ -982,6 +991,7 @@ export class ModbusClient {
 
     const wasConnecting = this._clientState.connectState === 'connecting'
 
+    if (this._activeScan) this._activeScan.stoppedBy ??= 'disconnect'
     this._clientState.connectState = 'disconnecting'
     this._sendClientState()
     if (!this._client.isOpen) {
@@ -1637,25 +1647,33 @@ export class ModbusClient {
    * flag says that a scan runs and this says which one. The two kinds share it,
    * because `_requireClient` refuses either while the other runs.
    */
-  private _scanGeneration = 0
+  private _activeScan?: ScanRun
 
-  private _isStopped = (scan: number): boolean => scan !== this._scanGeneration
+  private _isStopped = (scan: ScanRun): boolean => scan !== this._activeScan
 
   /** Whether `scan` may send another request. */
-  private _mayScan = (scan: number): boolean =>
+  private _mayScan = (scan: ScanRun): boolean =>
     !this._isStopped(scan) && this._clientState.connectState === 'connected'
 
   /** A stop of a kind that is not running leaves the other kind alone. */
-  private _stopScan = (flag: ScanFlag): void => {
-    if (!this._clientState[flag]) return
+  private _stopScan = (flag: ScanFlag, deadlineFor?: ScanRun['params']): void => {
+    const scan = this._activeScan
+    if (!scan || !this._clientState[flag]) return
+    // MCP parses a fresh parameters object per call. A late deadline belongs
+    // only to that scan, even if a new scan has taken the same flag.
+    if (deadlineFor && deadlineFor !== scan.params) return
+    scan.stoppedBy ??= deadlineFor ? 'deadline' : 'user'
     this._clientState[flag] = false
-    this._scanGeneration++
+    this._activeScan = undefined
     this._recheckLine()
   }
 
   /** The end of a scan's loop, which frees the client only where the scan still holds it. */
-  private _endScan = (flag: ScanFlag, scan: number): void => {
-    if (!this._isStopped(scan)) this._clientState[flag] = false
+  private _endScan = (flag: ScanFlag, scan: ScanRun): void => {
+    if (!this._isStopped(scan)) {
+      this._clientState[flag] = false
+      this._activeScan = undefined
+    }
     this._sendClientState()
   }
 
@@ -1667,11 +1685,13 @@ export class ModbusClient {
    * takes, and a write asked for in that time goes out beside the scan.
    */
   private _claimForScan = async (
-    flag: ScanFlag
-  ): Promise<number | 'busy' | 'not_connected' | 'stopped'> => {
+    flag: ScanFlag,
+    params: ScanRun['params']
+  ): Promise<ScanRun | 'busy' | 'not_connected'> => {
     if (!this._requireConnected('scan')) return 'not_connected'
     if (!this._requireClient('scan', true)) return 'busy'
-    const scan = ++this._scanGeneration
+    const scan: ScanRun = { params }
+    this._activeScan = scan
     this._clientState[flag] = true
     this.stopPolling()
     await this._pollReadsSettled()
@@ -1679,14 +1699,15 @@ export class ModbusClient {
     const connected = this._requireConnected('scan', this._isStopped(scan))
     if (connected && !this._isStopped(scan)) return scan
     this._endScan(flag, scan)
-    return connected ? 'stopped' : 'not_connected'
+    return connected ? scan : 'not_connected'
   }
 
   // Scan Unit ID
   public scanUnitIds = async (params: ScanUnitIDParameters): Promise<ScanUnitIdsOutcome> => {
-    const scan = await this._claimForScan('scanningUnitIds')
-    if (scan === 'stopped') return { scanned: true, stopped: true, results: [] }
-    if (typeof scan !== 'number') return { scanned: false, reason: scan }
+    const scan = await this._claimForScan('scanningUnitIds', params)
+    if (typeof scan === 'string') return { scanned: false, reason: scan }
+    if (this._isStopped(scan))
+      return { scanned: true, stopped: true, stoppedBy: scan.stoppedBy, results: [] }
 
     const { range } = params
 
@@ -1706,10 +1727,11 @@ export class ModbusClient {
     }
 
     this._endScan('scanningUnitIds', scan)
-    return { scanned: true, stopped, results }
+    return { scanned: true, stopped, ...(stopped && { stoppedBy: scan.stoppedBy }), results }
   }
 
-  public stopScanningUnitIds = (): void => this._stopScan('scanningUnitIds')
+  public stopScanningUnitIds = (deadlineFor?: ScanUnitIDParameters): void =>
+    this._stopScan('scanningUnitIds', deadlineFor)
 
   /** One unit, or undefined where the scan ended before it was done with it. */
   private _scanUnitIds: ScanUnitIdFn = async ({
@@ -1782,9 +1804,10 @@ export class ModbusClient {
     const { unitId } = this._appState.connectionConfig
     const type = params.registerType ?? this._appState.registerConfig.type
 
-    const scan = await this._claimForScan('scanningRegisters')
-    if (scan === 'stopped') return { scanned: true, stopped: true, found: [], errors: [] }
-    if (typeof scan !== 'number') return { scanned: false, reason: scan }
+    const scan = await this._claimForScan('scanningRegisters', params)
+    if (typeof scan === 'string') return { scanned: false, reason: scan }
+    if (this._isStopped(scan))
+      return { scanned: true, stopped: true, stoppedBy: scan.stoppedBy, found: [], errors: [] }
 
     // The capped chunk sets the stride and progress divisor. Only the last
     // request can be shorter. `ScanRegistersParametersSchema`
@@ -1823,12 +1846,12 @@ export class ModbusClient {
     }
 
     this._endScan('scanningRegisters', scan)
-    return { scanned: true, stopped, found, errors }
+    return { scanned: true, stopped, ...(stopped && { stoppedBy: scan.stoppedBy }), found, errors }
   }
 
   /** One chunk, or undefined where the scan was stopped before the answer. */
   private _scanRegister = async (
-    scan: number,
+    scan: ScanRun,
     address: number,
     length: number,
     type: RegisterType
@@ -1855,7 +1878,8 @@ export class ModbusClient {
     return { rows: data }
   }
 
-  public stopScanningRegisters = (): void => this._stopScan('scanningRegisters')
+  public stopScanningRegisters = (deadlineFor?: ScanRegistersParameters): void =>
+    this._stopScan('scanningRegisters', deadlineFor)
 
   /** The serial ports this machine has, for the two RTU COM fields. */
   public listSerialPorts = (): Promise<{ path: string; manufacturer?: string }[]> =>

@@ -67,21 +67,28 @@ const refusal = (
  * The stop makes the scan answer with `stopped: true`, so the caller still
  * gets what was found up to then.
  */
-const withDeadline = async <T>(
-  scan: () => Promise<T>,
-  stop: () => void
-): Promise<{ outcome: T; deadlineHit: boolean }> => {
-  let deadlineHit = false
-  const timer = setTimeout(() => {
-    deadlineHit = true
-    stop()
-  }, SCAN_DEADLINE_MS)
+const withDeadline = async <T>(scan: () => Promise<T>, stop: () => void): Promise<T> => {
+  const timer = setTimeout(stop, SCAN_DEADLINE_MS)
   try {
-    return { outcome: await scan(), deadlineHit }
+    return await scan()
   } finally {
     clearTimeout(timer)
   }
 }
+
+const stopDetails = ({
+  stopped,
+  stoppedBy
+}: {
+  stopped: boolean
+  stoppedBy?: string
+}): { stoppedBy?: string } =>
+  stopped && stoppedBy
+    ? {
+        stoppedBy:
+          stoppedBy === 'deadline' ? `the ${SCAN_DEADLINE_MS / 1000} second deadline` : stoppedBy
+      }
+    : {}
 
 const SCAN_REFUSALS = {
   busy: 'The client is busy with another request. Try again once it has finished.',
@@ -110,7 +117,7 @@ const foundRow = (row: RegisterData, type: RegisterType): FoundRow => {
 const clientScanRegisters = defineTool({
   name: 'client_scan_registers',
   title: 'Scan the device for registers',
-  description: `Scan a range of addresses on the connected device with the client's current unit id, and answer the addresses that hold a non-zero word (or a set bit) with their values. Use it to find where a device keeps data when there is no point table. A range of up to ${MAX_SCAN_ADDRESSES} addresses; the scan stops after ${SCAN_DEADLINE_MS / 1000} seconds and answers what it has found, with stopped: true. Addresses are PDU addresses (starting at 0). The ModKit window shows the scan as it runs. Refused while a poll, read, write or another scan is running.`,
+  description: `Scan a range of addresses on the connected device with the client's current unit id, and answer the addresses that hold a non-zero word (or a set bit) with their values. Use it to find where a device keeps data when there is no point table. A range of up to ${MAX_SCAN_ADDRESSES} addresses; the scan stops after ${SCAN_DEADLINE_MS / 1000} seconds and answers what it has found, with stopped set to true. When known, stoppedBy identifies a user stop, disconnect or deadline. Addresses are PDU addresses (starting at 0). The ModKit window shows the scan as it runs. Refused while a poll, read, write or another scan is running.`,
   inputSchema: {
     registerType: RegisterTypeSchema.optional().describe(
       'The register type to scan. Without it, the register type the client shows.'
@@ -158,9 +165,9 @@ const clientScanRegisters = defineTool({
     if (!parameters.success) return toolError(`Invalid arguments: ${parameters.error.message}`)
 
     const type = registerType ?? context.appState.registerConfig.type
-    const { outcome, deadlineHit } = await withDeadline(
+    const outcome = await withDeadline(
       () => context.client.scanRegisters(parameters.data),
-      () => context.client.stopScanningRegisters()
+      () => context.client.stopScanningRegisters(parameters.data)
     )
     if (!outcome.scanned) return toolError(SCAN_REFUSALS[outcome.reason])
 
@@ -178,7 +185,7 @@ const clientScanRegisters = defineTool({
       found: found.slice(0, MAX_FOUND_ROWS),
       truncated: found.length > MAX_FOUND_ROWS,
       stopped: outcome.stopped,
-      ...(deadlineHit && { stoppedBy: `the ${SCAN_DEADLINE_MS / 1000} second deadline` }),
+      ...stopDetails(outcome),
       failedChunks: outcome.errors.length,
       errors: outcome.errors.slice(0, ERRORS_SHOWN)
     })
@@ -192,7 +199,7 @@ const clientScanRegisters = defineTool({
 const clientScanUnitIds = defineTool({
   name: 'client_scan_unit_ids',
   title: 'Scan for unit ids',
-  description: `Ask each unit id in a range for a few registers, and answer the units that replied. replied includes data and non-gateway exceptions. Gateway exceptions 10 and 11 appear separately in gatewayErrors. Neither those errors nor silence establish whether the target exists. At most ${MAX_SCAN_UNIT_REQUESTS} requests per call (unit ids times register types), and the scan stops after ${SCAN_DEADLINE_MS / 1000} seconds and answers what it has, with stopped: true. The ModKit window shows the scan as it runs. Refused while a poll, read, write or another scan is running. The client's unit id setting is not changed.`,
+  description: `Ask each unit id in a range for a few registers, and answer the units that replied. replied includes data and non-gateway exceptions. Gateway exceptions 10 and 11 appear separately in gatewayErrors. Neither those errors nor silence establish whether the target exists. At most ${MAX_SCAN_UNIT_REQUESTS} requests per call (unit ids times register types), and the scan stops after ${SCAN_DEADLINE_MS / 1000} seconds and answers what it has, with stopped set to true. When known, stoppedBy identifies a user stop, disconnect or deadline. The ModKit window shows the scan as it runs. Refused while a poll, read, write or another scan is running. The client's unit id setting is not changed.`,
   inputSchema: {
     startUnitId: z.number().int().min(0).max(MAX_UNIT_ID).describe('The first unit id to ask.'),
     endUnitId: z.number().int().min(0).max(MAX_UNIT_ID).describe('The last unit id to ask.'),
@@ -244,9 +251,9 @@ const clientScanUnitIds = defineTool({
       )
     }
 
-    const { outcome, deadlineHit } = await withDeadline(
+    const outcome = await withDeadline(
       () => context.client.scanUnitIds(parameters.data),
-      () => context.client.stopScanningUnitIds()
+      () => context.client.stopScanningUnitIds(parameters.data)
     )
     if (!outcome.scanned) return toolError(SCAN_REFUSALS[outcome.reason])
 
@@ -273,7 +280,7 @@ const clientScanUnitIds = defineTool({
         }))
       ),
       stopped: outcome.stopped,
-      ...(deadlineHit && { stoppedBy: `the ${SCAN_DEADLINE_MS / 1000} second deadline` }),
+      ...stopDetails(outcome),
       configuredUnitId: ready.unitId
     })
   }

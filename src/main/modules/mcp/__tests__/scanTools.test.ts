@@ -232,7 +232,13 @@ describe('client_scan_registers', () => {
         () =>
           new Promise((resolve) => {
             context.stopScanningRegisters.mockImplementation(() =>
-              resolve({ scanned: true, stopped: true, found: [row(1, 9)], errors: [] })
+              resolve({
+                scanned: true,
+                stopped: true,
+                stoppedBy: 'deadline',
+                found: [row(1, 9)],
+                errors: []
+              })
             )
           })
       )
@@ -402,3 +408,31 @@ it('reports gateway errors separately while keeping mixed replies', async () => 
     }))
   )
 })
+
+it.each(['disconnect', 'user', 'deadline', undefined] as const)(
+  'preserves scan stop evidence %s for both tools',
+  async (stoppedBy) => {
+    const context = connected()
+    context.scanRegisters.mockResolvedValue({
+      scanned: true,
+      stopped: true,
+      stoppedBy,
+      found: [row(0, 3)],
+      errors: []
+    })
+    context.scanUnitIds.mockResolvedValue({ scanned: true, stopped: true, stoppedBy, results: [] })
+    const registers = jsonOf(
+      await tool('client_scan_registers').call({ startAddress: 0, count: 2 }, context)
+    )
+    const units = jsonOf(
+      await tool('client_scan_unit_ids').call({ startUnitId: 1, endUnitId: 2 }, context)
+    )
+    expect(registers.foundCount).toBe(1)
+    for (const result of [registers, units]) {
+      expect(result.stopped).toBe(true)
+      expect(result.stoppedBy).toBe(
+        stoppedBy === 'deadline' ? 'the 120 second deadline' : stoppedBy
+      )
+    }
+  }
+)

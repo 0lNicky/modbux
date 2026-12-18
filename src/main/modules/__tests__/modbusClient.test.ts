@@ -4412,7 +4412,13 @@ describe('ModbusClient', () => {
           start: () => client.scanRegisters({ addressRange: [50, 51], length: 1, timeout: 1000 }),
           stop: () => client.stopScanningRegisters(),
           stopOther: () => client.stopScanningUnitIds(),
-          stoppedOutcome: { scanned: true, stopped: true, found: [], errors: [] },
+          stoppedOutcome: {
+            scanned: true,
+            stopped: true,
+            stoppedBy: 'user',
+            found: [],
+            errors: []
+          },
           firstRequest: 'read 50',
           startNext: () =>
             client.scanRegisters({ addressRange: [70, 71], length: 1, timeout: 1000 }),
@@ -4437,7 +4443,7 @@ describe('ModbusClient', () => {
             }),
           stop: () => client.stopScanningUnitIds(),
           stopOther: () => client.stopScanningRegisters(),
-          stoppedOutcome: { scanned: true, stopped: true, results: [] },
+          stoppedOutcome: { scanned: true, stopped: true, stoppedBy: 'user', results: [] },
           firstRequest: 'read 60',
           startNext: () =>
             client.scanUnitIds({

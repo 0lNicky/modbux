@@ -882,7 +882,9 @@ describe.each<Protocol>(['ModbusTcp', ...RTU_FRAMED])(
       await until(() => device.asked.length === 1)
       device.drop()
       expect(await scan).toMatchObject(
-        kind === 'units' ? { stopped: true, results: [] } : { stopped: true, found: [] }
+        kind === 'units'
+          ? { stopped: true, stoppedBy: 'disconnect', results: [] }
+          : { stopped: true, stoppedBy: 'disconnect', found: [] }
       )
       expect(client.health.reconnectAttempt).toBe(1)
     })
@@ -943,4 +945,22 @@ it('keeps gateway exceptions separate from target replies and mixed successes', 
       }
     ]
   })
+})
+
+it('keeps a user stop when an old deadline fires during a replacement scan', async () => {
+  const { client, device } = await connectTo('ModbusTcp', [])
+  device.plan = onlyTheFirst(device, { after: 100 })
+  const params = {
+    addressRange: [1, 1] as [number, number],
+    timeout: TIMEOUT,
+    length: 1,
+    registerType: 'holding_registers' as const
+  }
+  const first = client.scanRegisters(params)
+  await until(() => device.asked.length === 1)
+  client.stopScanningRegisters()
+  const second = client.scanRegisters({ ...params })
+  client.stopScanningRegisters(params)
+  expect(await first).toMatchObject({ stopped: true, stoppedBy: 'user' })
+  expect(await second).toMatchObject({ stopped: false, found: [{ id: 1 }] })
 })
