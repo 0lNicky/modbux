@@ -34,6 +34,7 @@ import {
 } from '@shared'
 import { Windows } from '../windows'
 import { discardReceived } from './modbusClient/portBuffer'
+import { validateResponses } from './modbusClient/responseValidation'
 import { TcpTransactions } from './modbusClient/tcpTransactions'
 import { socketOf } from './modbusClient/portSocket'
 import * as serialPorts from './modbusClient/serialPorts'
@@ -254,6 +255,7 @@ export class ModbusClient {
 
   constructor({ appState, windows }: ClientParams) {
     this._client = new ModbusRTU()
+    validateResponses(this._client)
     this._appState = appState
     this._windows = windows
     this._transactionLog = new TransactionLog({
@@ -393,6 +395,7 @@ export class ModbusClient {
     abandoned.on('error', () => {})
     abandoned.destroy(() => {})
     this._client = new ModbusRTU()
+    validateResponses(this._client)
     this._attachClientHandlers()
   }
 

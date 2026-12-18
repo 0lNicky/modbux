@@ -1,0 +1,56 @@
+import type { RawTransaction } from '@shared'
+import type ModbusRTU from 'modbus-serial'
+
+interface ReceivingClient extends ModbusRTU {
+  _port: { _transactionIdRead: number }
+  _transactions: Record<
+    number,
+    | (RawTransaction & {
+        _timeoutHandle?: NodeJS.Timeout
+        next: (error: Error) => void
+      })
+    | undefined
+  >
+  _onReceive: (frame: Buffer) => void
+}
+
+function mismatch(request: Uint8Array, frame: Buffer): string | undefined {
+  const code = frame[1]
+  if (frame[0] !== request[0] || code !== request[1]) return
+  // The four echo bytes are address + raw value (FC05/06) or quantity
+  // (FC15/16). FC05's decoder turns every non-FF00 word into false.
+  if (code === 5 || code === 6 || code === 15 || code === 16) {
+    if (!frame.subarray(2, 6).equals(request.subarray(2, 6))) {
+      return `FC${code} write echo does not match requested address and value or quantity`
+    }
+  }
+  return undefined
+}
+
+/**
+ * Install once before open, so close/destroy remove the same listener.
+ * modbus-serial supplies RTU-shaped frames even on TCP. Its debug request
+ * is a Uint8Array. Leave exceptions and frame length errors to the library.
+ */
+export function validateResponses(client: ModbusRTU): void {
+  const receiver = client as ReceivingClient
+  const receive = receiver._onReceive
+  receiver._onReceive = (frame): void => {
+    const transaction = receiver._transactions[receiver._port._transactionIdRead]
+    if (
+      transaction?.request &&
+      !transaction._timeoutFired &&
+      frame.length === transaction.nextLength
+    ) {
+      const error = mismatch(transaction.request, frame)
+      if (error) {
+        clearTimeout(transaction._timeoutHandle)
+        transaction._timeoutHandle = undefined
+        transaction.responses?.push(Buffer.from(frame))
+        transaction.next(new Error(error))
+        return
+      }
+    }
+    receive(frame)
+  }
+}

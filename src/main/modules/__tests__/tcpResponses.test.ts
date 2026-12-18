@@ -1,7 +1,5 @@
-// Run from repo root with this file in src/main/modules/__tests__.
-// Uses only loopback. Each request is 12 bytes (FC03 or FC06).
 import net from 'node:net'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { TcpTransactions } from '../modbusClient/tcpTransactions'
 import type ModbusRTU from 'modbus-serial'
 import type { Windows } from '../../windows'
@@ -10,15 +8,17 @@ import { ModbusClient } from '../modbusClient'
 
 async function exercise(
   answer: (request: Buffer) => Buffer | undefined,
-  run: (client: ModbusClient, state: AppState) => Promise<void>
+  run: (client: ModbusClient, state: AppState, send: ReturnType<typeof vi.fn>) => Promise<void>
 ): Promise<void> {
   const server = net.createServer((socket) => {
     let pending = Buffer.alloc(0)
     socket.on('data', (chunk) => {
       pending = Buffer.concat([pending, chunk])
-      while (pending.length >= 12) {
-        const request = pending.subarray(0, 12)
-        pending = pending.subarray(12)
+      while (pending.length >= 6) {
+        const size = 6 + pending.readUInt16BE(4)
+        if (pending.length < size) break
+        const request = pending.subarray(0, size)
+        pending = pending.subarray(size)
         const response = answer(request)
         if (response) socket.write(response)
       }
@@ -36,11 +36,12 @@ async function exercise(
     unitId: 1,
     tcp: { host: '127.0.0.1', options: { port: endpoint.port } }
   })
-  const client = new ModbusClient({ appState, windows: { send() {} } as unknown as Windows })
+  const send = vi.fn()
+  const client = new ModbusClient({ appState, windows: { send } as unknown as Windows })
   try {
     await client.connect()
     expect(client.state.connectState).toBe('connected')
-    await run(client, appState)
+    await run(client, appState, send)
   } finally {
     await client.disconnect()
     server.close()
@@ -89,3 +90,43 @@ it('skips an unanswered id across a full MBAP wrap and fails closed on exhaustio
   }
   expect(pool.prepare(client)).toBe(false)
 })
+
+for (const fc of [5, 6, 15, 16]) {
+  it.each(['valid', 'address', 'value', 'both'])('checks FC' + fc + ' echo: %s', async (fault) => {
+    await exercise(
+      (request) => {
+        const reply = Buffer.from(request.subarray(0, 12))
+        reply.writeUInt16BE(6, 4)
+        if (fault === 'address' || fault === 'both') reply.writeUInt16BE(99, 8)
+        if (fault === 'value' || fault === 'both') reply.writeUInt16BE(42, 10)
+        return reply
+      },
+      async (client, _state, send) => {
+        const result = await client.writeRaw(
+          fc === 5 || fc === 15
+            ? {
+                type: 'coils',
+                address: 10,
+                values: fc === 5 ? [false] : [true, false],
+                single: fc === 5
+              }
+            : {
+                type: 'holding_registers',
+                address: 10,
+                words: fc === 6 ? [7] : [7, 8],
+                single: fc === 6
+              }
+        )
+        if (fault === 'valid') expect(result).toEqual({ written: true })
+        else {
+          expect(result).toEqual({ written: true, error: expect.stringContaining('echo') })
+          expect(send).toHaveBeenCalledWith(
+            'backend_message',
+            expect.objectContaining({ variant: 'error', message: expect.stringContaining('echo') }),
+            'main'
+          )
+        }
+      }
+    )
+  })
+}
