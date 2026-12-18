@@ -959,6 +959,9 @@ export class ModbusClient {
             this._reconnectResumePollingTimeout = setTimeout(resume, 100)
             return
           }
+          // This timer may be the first observer of another closed port.
+          // Let recovery inherit the pending poll before consuming it.
+          if (!this._connectionReady()) return
           this._reconnectWasPolling = false
           this.startPolling()
         }

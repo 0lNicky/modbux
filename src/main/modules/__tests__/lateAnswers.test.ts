@@ -1456,3 +1456,39 @@ describe('manual disconnect before a serial loss is detected', () => {
     }
   )
 })
+
+it.each(['close first', 'resume first', 'stop during recovery'])(
+  'handles a second serial loss before polling resumes: %s',
+  async (order) => {
+    const { client, device } = await connectTo('ModbusRtu', [B])
+    client['_reconnectDelay'] = 100
+    const first = serialStream(client)
+    client.startPolling()
+    await until(() => client.groupStatuses.B?.outcome === 'ok')
+    device.drop()
+    await until(() => client.state.connectState === 'connected' && serialStream(client) !== first)
+    expect(client.state.polling).toBe(false)
+    const second = serialStream(client)
+    const release = device.holdClose()
+    const closed = new Promise<void>((resolve) => second.once('close', resolve))
+    second.close()
+    if (order === 'close first') release()
+    await until(() => client.health.reconnectAttempt === 2)
+    if (order === 'stop during recovery') client.stopPolling()
+    release()
+    await closed
+    await until(() => client.state.connectState === 'connected' && serialStream(client) !== second)
+    const before = device.asked.length
+    if (order === 'stop during recovery') {
+      await sleep(1150)
+      expect(client.state.polling).toBe(false)
+      expect(device.asked).toHaveLength(before)
+    } else {
+      await until(() => client.state.polling && device.asked.length > before)
+      await client.stopPollingAndWait()
+      expect(client.groupStatuses.B?.outcome).toBe('ok')
+    }
+    expect(client.health.reconnectAttempt).toBe(2)
+  },
+  8000
+)
