@@ -172,10 +172,7 @@ export class TransactionLog {
       .filter(
         (transaction) =>
           (sinceTimestamp === undefined || transaction.timestamp >= sinceTimestamp) &&
-          (!failedOnly ||
-            transaction.errorMessage !== undefined ||
-            transaction.timeout ||
-            transaction.exceptionCode !== undefined)
+          (!failedOnly || isFailedTransaction(transaction))
       )
     return limit === undefined ? matching : matching.slice(Math.max(0, matching.length - limit))
   }
@@ -194,7 +191,10 @@ export class TransactionLog {
    * `write` and `read` are both refused while `_clientOwner` answers, and a
    * poll awaits each request before it sends the next.
    */
-  public log = (transactionIdKey: string, errorMessage: string | undefined): void => {
+  public log = (
+    transactionIdKey: string,
+    errorMessage: string | undefined
+  ): LoggedTransaction | undefined => {
     const rawTransactions = this._internals()._transactions
     const rawTransaction = rawTransactions[transactionIdKey]
     if (!rawTransaction) return
@@ -224,10 +224,17 @@ export class TransactionLog {
     }
 
     const exceptionCode = exceptionCodeOf(transaction.responses, transaction)
-    this._recent.push(exceptionCode === undefined ? transaction : { ...transaction, exceptionCode })
+    const logged = exceptionCode === undefined ? transaction : { ...transaction, exceptionCode }
+    this._recent.push(logged)
     this._logged += 1
     if (this._recent.length > MAX_TRANSACTIONS) this._recent.shift()
 
     this._windows.send('transaction', transaction, 'main')
+    return logged
   }
 }
+
+export const isFailedTransaction = (transaction: LoggedTransaction): boolean =>
+  transaction.errorMessage !== undefined ||
+  transaction.timeout ||
+  transaction.exceptionCode !== undefined

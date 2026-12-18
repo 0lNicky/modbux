@@ -1,4 +1,5 @@
 import z from 'zod'
+import { isFailedTransaction } from '../../modbusClient/transactionLog'
 import { connectionAdvice } from './connectionAdvice'
 import {
   acceptedPoints,
@@ -277,15 +278,6 @@ const clientGetTransactions = defineTool({
   }
 })
 
-/**
- * The failed transactions logged since `mark`, for a result that says a call
- * failed. Only the call that owns the client files transactions, so these are
- * its own.
- */
-const failedSince = (context: McpToolContext, mark: number): { failedTransactions: object[] } => ({
-  failedTransactions: context.client.transactions({ afterMark: mark, failedOnly: true })
-})
-
 /** One read group as `client_read_points` answers it. */
 interface GroupAnswer {
   id: string
@@ -319,8 +311,11 @@ const clientReadPoints = defineTool({
     const groups = context.appState.readGroups[type]
     const { unitId } = context.appState.connectionConfig
 
-    const mark = context.client.transactionMark()
-    const outcome = await context.client.read()
+    // A stopped poll can still log its reply while this read waits for the wire.
+    const failedTransactions: object[] = []
+    const outcome = await context.client.read(undefined, (transaction) => {
+      if (isFailedTransaction(transaction)) failedTransactions.push(transaction)
+    })
     if (!outcome.read) {
       if (outcome.reason === 'not_connected') {
         return toolError('The read was interrupted. ' + connectionAdvice(context))
@@ -357,7 +352,7 @@ const clientReadPoints = defineTool({
       answered.some(({ status }) => status === null) ||
       (answered.length > 0 && !answered.some(({ status }) => status?.outcome === 'ok'))
     ) {
-      return { ...toolResult({ ...answer, ...failedSince(context, mark) }), isError: true }
+      return { ...toolResult({ ...answer, failedTransactions }), isError: true }
     }
     return toolResult(answer)
   }

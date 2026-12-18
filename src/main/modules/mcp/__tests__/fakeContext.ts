@@ -18,7 +18,7 @@ import {
   ReadGroupStatus,
   RegisterMapping
 } from '@shared'
-import type { ReadOutcome, ScanRegistersOutcome, ScanUnitIdsOutcome } from '../../modbusClient'
+import type { ScanRegistersOutcome, ScanUnitIdsOutcome } from '../../modbusClient'
 import { ServerFaults } from '../../modbusServer/faults'
 import { ServerRequestLog } from '../../modbusServer/requestLog'
 import type { DropConnectionsOutcome } from '../../modbusServer'
@@ -63,7 +63,7 @@ export interface FakeContext extends McpToolContext {
   /** The uuids `server.hasServer` knows. The main server's is among them. */
   knownServers: Set<string>
   dropConnections: ReturnType<typeof vi.fn<(uuid: string) => DropConnectionsOutcome>>
-  read: ReturnType<typeof vi.fn<() => Promise<ReadOutcome>>>
+  read: ReturnType<typeof vi.fn<McpToolContext['client']['read']>>
   scanRegisters: ReturnType<typeof vi.fn<McpToolContext['client']['scanRegisters']>>
   scanUnitIds: ReturnType<typeof vi.fn<McpToolContext['client']['scanUnitIds']>>
   stopScanningRegisters: ReturnType<typeof vi.fn<McpToolContext['client']['stopScanningRegisters']>>
@@ -111,7 +111,7 @@ export const fakeContext = (answers: CommandAnswers = {}): FakeContext => {
   const registerConfig = { ...defaultRegisterConfig }
   const connectionConfig = { ...defaultConnectionConfig, unitId: 7 }
 
-  const read = vi.fn<() => Promise<ReadOutcome>>(async () => ({
+  const read = vi.fn<McpToolContext['client']['read']>(async () => ({
     read: true,
     results: []
   }))
@@ -174,7 +174,6 @@ export const fakeContext = (answers: CommandAnswers = {}): FakeContext => {
       stopPollingAndWait,
       writeRaw,
       transactions,
-      transactionMark: () => logged.length,
       get groupStatuses() {
         return groupStatuses
       },

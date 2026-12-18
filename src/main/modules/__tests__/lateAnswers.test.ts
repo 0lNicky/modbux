@@ -1492,3 +1492,31 @@ it.each(['close first', 'resume first', 'stop during recovery'])(
   },
   8000
 )
+
+it('excludes a stopped window poll from MCP read diagnostics', async () => {
+  const { client, device, appState } = await connectTo('ModbusTcp', [A])
+  const mcp = await connectInMemory({ ...fakeContext(), client, appState })
+  const receive = device.receive
+  let release: (() => void) | undefined
+  device.receive = (adu, send): void => {
+    device.receive = receive
+    receive(adu, (answers) => {
+      release = (): void => send(answers)
+    })
+  }
+  device.plan = (): Plan => ({
+    exception: device.asked.length === 1 ? 4 : 2
+  })
+  client.startPolling()
+  await until(() => !!release)
+  client.stopPolling()
+  const pending = mcp.callTool({ name: 'client_read_points', arguments: {} })
+  await until(() => client.state.reading)
+  release?.()
+  const result = await pending
+  await mcp.close()
+  expect(result.isError).toBe(true)
+  const own = [{ code: 3, exceptionCode: 2 }]
+  expect(client.transactions()).toMatchObject([{ code: 3, exceptionCode: 4 }, ...own])
+  expect(jsonOf(result).failedTransactions).toMatchObject(own)
+})

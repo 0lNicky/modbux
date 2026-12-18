@@ -109,8 +109,10 @@ describe('the failure of client_read_points', () => {
   }
 
   const failingRead = (context: ReturnType<typeof connected>) => {
-    context.read.mockImplementation(async () => {
-      context.logTransaction(transaction({ timestamp: 5000, ...exception }))
+    context.read.mockImplementation(async (_scope, onTransaction) => {
+      const failure = transaction({ timestamp: 5000, ...exception })
+      context.logTransaction(failure)
+      onTransaction?.(failure)
       return { read: true, results: [] }
     })
   }
@@ -132,9 +134,13 @@ describe('the failure of client_read_points', () => {
 
   it('leaves out a transaction that succeeded during the call', async () => {
     const context = connectedWithAGroup()
-    context.read.mockImplementation(async () => {
-      context.logTransaction(transaction({ timestamp: 5000 }))
-      context.logTransaction(transaction({ timestamp: 5001, ...exception }))
+    context.read.mockImplementation(async (_scope, onTransaction) => {
+      const success = transaction({ timestamp: 5000 })
+      context.logTransaction(success)
+      onTransaction?.(success)
+      const failure = transaction({ timestamp: 5001, ...exception })
+      context.logTransaction(failure)
+      onTransaction?.(failure)
       return { read: true, results: [] }
     })
     const client = await connectInMemory(context)

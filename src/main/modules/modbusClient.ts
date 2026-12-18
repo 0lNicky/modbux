@@ -70,6 +70,7 @@ const READ_ORDER: readonly RegisterType[] = [
 
 /** Which groups a round reads, and what it runs inside. */
 interface ReadRound {
+  onTransaction?: (transaction: LoggedTransaction) => void
   /** Every group where it is left out. */
   groupIds?: readonly string[]
   /** The poll chain the round belongs to. Stopping the chain ends the round. */
@@ -1139,10 +1140,13 @@ export class ModbusClient {
    * refused the way a caller during a poll is. The loops do not go through here,
    * so a poll blocks a read without a read ever blocking a poll.
    */
-  public read = async (scope?: { groupIds: readonly string[] }): Promise<ReadOutcome> => {
+  public read = async (
+    scope?: { groupIds: readonly string[] },
+    onTransaction?: ReadRound['onTransaction']
+  ): Promise<ReadOutcome> => {
     if (!this._requireClient('read')) return { read: false, reason: 'busy' }
 
-    return this._readOwningTheClient({ groupIds: scope?.groupIds })
+    return this._readOwningTheClient({ groupIds: scope?.groupIds, onTransaction })
   }
 
   /**
@@ -1165,6 +1169,7 @@ export class ModbusClient {
   }
 
   private _read = async ({
+    onTransaction,
     groupIds,
     pollGeneration,
     holdsWire = false,
@@ -1194,7 +1199,7 @@ export class ModbusClient {
           { unitId, timeout: this._appState.registerConfig.timeout },
           // Asked again here, because a write can have held the wire in between.
           () => isOver() || isSuperseded(),
-          () => this._readGroup(target)
+          () => this._readGroup(target, onTransaction)
         )
       const result = await (holdsWire ? ask() : this._holdingTheWire(ask))
 
@@ -1214,10 +1219,10 @@ export class ModbusClient {
   }
 
   /** One group's request, or undefined where the connection went before the answer. */
-  private _readGroup = async ({
-    type,
-    group
-  }: ReadTarget): Promise<ReadGroupResult | undefined> => {
+  private _readGroup = async (
+    { type, group }: ReadTarget,
+    onTransaction?: ReadRound['onTransaction']
+  ): Promise<ReadGroupResult | undefined> => {
     const previous = this._groupStatuses.get(group.id)
     const order = group.byteOrder ? byteOrderFlags(group.byteOrder) : this._appState.registerConfig
     const transactionIdKey = this._transactionLog.nextTransactionIdKey()
@@ -1258,7 +1263,8 @@ export class ModbusClient {
         }
       }
     } finally {
-      this._transactionLog.log(transactionIdKey, errorMessage)
+      const logged = this._transactionLog.log(transactionIdKey, errorMessage)
+      if (logged) onTransaction?.(logged)
     }
   }
 
