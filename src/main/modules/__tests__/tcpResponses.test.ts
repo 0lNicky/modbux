@@ -185,3 +185,38 @@ for (const registerType of [
     )
   })
 }
+
+it('discards a retired reply bundled with the current reply after a full ID cycle', async () => {
+  let late: Buffer | undefined
+  const ids: number[] = []
+  await exercise(
+    (request) => {
+      ids.push(request.readUInt16BE(0))
+      const answer = Buffer.concat([
+        request.subarray(0, 4),
+        Buffer.from([0, 5, 1, 3, 2, 0, ids.length])
+      ])
+      if (!late) {
+        late = answer
+        return
+      }
+      return Buffer.concat([late, answer])
+    },
+    async (client) => {
+      const scan = (): ReturnType<ModbusClient['scanRegisters']> =>
+        client.scanRegisters({
+          registerType: 'holding_registers',
+          addressRange: [0, 0],
+          length: 1,
+          timeout: 300
+        })
+      expect(await scan()).toMatchObject({ errors: ['Timed out'], found: [] })
+      const pool = client['_tcpTransactions']
+      if (!pool) throw Error('Missing transaction pool')
+      // Exercise the real allocator through ID zero without sending 65535 filler requests.
+      for (let i = 0; i < 65535; i++) pool.prepare(client['_client'])
+      expect(await scan()).toMatchObject({ errors: [], found: [{ id: 0, hex: '0002' }] })
+      expect(ids).toEqual([1, 2])
+    }
+  )
+})
