@@ -207,7 +207,12 @@ const serialDevices = (devices: Record<string, Device>): void => {
       if (!device) throw new Error(`no device on ${options.path}`)
       lines.set(options.path, port)
       device.failNextClose = (): void => {
-        vi.spyOn(port, 'close').mockRejectedValueOnce(new Error('binding close failed'))
+        // bindings-cpp clears fd before awaiting the native close, even on failure.
+        const close = port.close.bind(port)
+        vi.spyOn(port, 'close').mockImplementationOnce(async () => {
+          await close()
+          throw new Error('binding close failed')
+        })
       }
       const send = (frames: Buffer): void => {
         const line = lines.get(options.path)
@@ -1082,8 +1087,9 @@ it('ends an RTU scan on a binding error even when close fails', async () => {
   await until(() => device.asked.length === 1)
   device.failNextClose()
   device.drop()
-  await until(() => client.state.connectState === 'disconnected')
-  expect(JSON.stringify(sent)).toContain('binding close failed')
+  await until(() => JSON.stringify(sent).includes('binding close failed'))
+  expect(client.state.connectState).toBe('connecting')
+  expect(client.health.reconnectAttempt).toBe(1)
   expect(await scan).toMatchObject({ stopped: true, stoppedBy: 'disconnect', found: [] })
   expect(client.transactions().at(-1)?.timeout).toBe(false)
 })
@@ -1139,4 +1145,67 @@ it('answers both concurrent HTTP MCP poll starts after a stopped read drains', a
   await client.stopPollingAndWait()
   expect(answers.map((answer) => answer.result.isError)).toEqual([undefined, undefined])
   expect(device.asked).toHaveLength(2)
+})
+
+const serialStream = (client: ModbusClient): SerialPortMock =>
+  (client['_client'] as unknown as { _port: { _client: SerialPortMock } })._port._client
+
+it.each(['error only', 'close then error', 'error then close', 'normal close'])(
+  'restores serial polling once after %s',
+  async (order) => {
+    const { client, device } = await connectTo('ModbusRtu', [B])
+    client['_reconnectDelay'] = 80
+    const stream = serialStream(client)
+    device.plan = onlyTheFirst(device, { silent: true })
+    client.startPolling()
+    await until(() => device.asked.length === 1)
+    if (order === 'error only' || order === 'error then close') device.failNextClose()
+    device.drop()
+    await until(() => !stream.isOpen && client.state.connectState !== 'connected')
+    if (order === 'close then error') stream.emit('error', new Error('write EIO'))
+    if (order === 'error then close') stream.emit('close')
+    expect(client.state.connectState).toBe('connecting')
+    expect(client.health.reconnectAttempt).toBe(1)
+    await until(() => client.state.connectState === 'connected')
+    if (order !== 'normal close') {
+      stream.emit('error', new Error('late old error'))
+      stream.emit('close')
+    }
+    expect(client.state.connectState).toBe('connected')
+    await until(() => client.groupStatuses.B?.outcome === 'ok')
+    expect(client.state.polling).toBe(true)
+    expect(client.health.reconnectAttempt).toBe(1)
+    await client.stopPollingAndWait()
+    expect(shown(await client.read())).toEqual([right(B)])
+  }
+)
+
+it('keeps an open serial port usable after a recoverable error', async () => {
+  const { client, sent } = await connectTo('ModbusRtu', [B])
+  serialStream(client).emit('error', new Error('recoverable serial warning'))
+  expect(JSON.stringify(sent)).toContain('recoverable serial warning')
+  expect(client.state.connectState).toBe('connected')
+  expect(shown(await client.read())).toEqual([right(B)])
+  expect(client.health.reconnectAttempt).toBe(0)
+})
+
+it('cancels serial recovery after a failed close without reviving the poll', async () => {
+  const { client, device } = await connectTo('ModbusRtu', [A])
+  client['_reconnectDelay'] = 60
+  const stream = serialStream(client)
+  client.startPolling()
+  await until(() => device.asked.length === 1)
+  device.failNextClose()
+  device.drop()
+  await until(() => client.state.connectState !== 'connected')
+  expect(client.state.connectState).toBe('connecting')
+  await client.disconnect()
+  stream.emit('error', new Error('old error'))
+  stream.emit('close')
+  await sleep(120)
+  expect(client.state).toMatchObject({ connectState: 'disconnected', polling: false })
+  expect(client.health.reconnectAttempt).toBe(0)
+  await client.connect()
+  expect(shown(await client.read())).toEqual([right(A)])
+  expect(client.state.polling).toBe(false)
 })

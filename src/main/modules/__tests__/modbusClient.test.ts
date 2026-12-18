@@ -1288,6 +1288,17 @@ describe('ModbusClient', () => {
         expect(getLastClientState().connectState).toBe('connected')
         await vi.advanceTimersByTimeAsync(11000)
         mockModbusRTU.isOpen = false
+        // The replacement client opens the same unplugged device. Share its
+        // open behavior while keeping the abandoned instance's events separate.
+        if (protocol === 'ModbusRtu') {
+          const open = mockModbusRTU.connectRTUBuffered
+          vi.mocked(ModbusRTU).mockImplementationOnce(function () {
+            mockModbusRTU = createMockModbusRTU()
+            mockModbusRTU.connectRTUBuffered = open
+            modbusInstances.push(mockModbusRTU)
+            return mockModbusRTU as unknown as ModbusRTU
+          })
+        }
         const shownAtEachOpen: Array<number | undefined> = []
         mockModbusRTU[connectName].mockImplementation(async () => {
           shownAtEachOpen.push(shownNumber())

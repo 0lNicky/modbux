@@ -296,13 +296,19 @@ export class ModbusClient {
   private _attachClientHandlers = (): void => {
     this._client
       .on('error', (error) => {
-        // A failed serial binding close emits only error. Do not wait for
-        // another close event or turn the in-flight request into a timeout.
-        if (this._activeScan) this._activeScan.stoppedBy ??= 'disconnect'
-        this._clientState.connectState = 'disconnected'
-        this._dropRequests()
-        this._recheckLine()
-        this._sendClientState()
+        if (this._portProtocol === 'ModbusRtu') {
+          // A binding that fails to close can emit only error. An error on
+          // a still-open port is diagnostic, and an old close may already
+          // have scheduled recovery or been cancelled by the user.
+          if (this._clientState.connectState !== 'connected') return
+          if (!this._client.isOpen) this._onConnectionLost()
+        } else {
+          if (this._activeScan) this._activeScan.stoppedBy ??= 'disconnect'
+          this._clientState.connectState = 'disconnected'
+          this._dropRequests()
+          this._recheckLine()
+          this._sendClientState()
+        }
         this._emitMessage({
           message: errorText(error) || 'Connection error',
           variant: 'error',
@@ -316,7 +322,13 @@ export class ModbusClient {
    * The port closed without the app asking: modbus-serial relayed its `close`,
    * or the socket under it closed while the state still read connected.
    */
-  private _onConnectionLost = (): void => this._loseConnection('Connection lost')
+  private _onConnectionLost = (): void => {
+    if (this._portProtocol === 'ModbusRtu') {
+      if (this._clientState.connectState !== 'connected') return
+      this._serialLost = true
+    }
+    this._loseConnection('Connection lost')
+  }
 
   private _loseConnection = (reason: string): void => {
     if (this._activeScan) this._activeScan.stoppedBy ??= 'disconnect'
@@ -802,6 +814,10 @@ export class ModbusClient {
   /** The protocol of the port in `_client`, which the protocol field need not be. */
   private _portProtocol: Protocol | undefined
 
+  // Preserve the old transaction table until interrupted requests log their
+  // results. Before opening again, isolate all relays from the lost port.
+  private _serialLost = false
+
   /**
    * Why the last connect did not connect, as the message it sent the window.
    *
@@ -843,6 +859,10 @@ export class ModbusClient {
       return
     }
 
+    if (this._serialLost) {
+      this._replaceClient()
+      this._serialLost = false
+    }
     this._client.setTimeout(3000)
     this._client.setID(unitId)
 
