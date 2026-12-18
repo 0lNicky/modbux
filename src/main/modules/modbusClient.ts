@@ -190,9 +190,8 @@ const errorText = (error: unknown): string =>
  *
  * modbus-serial hangs `modbusCode` on the error it builds from an exception
  * frame, and nothing else it throws carries one: a timeout is a
- * TransactionTimedOutError, a closed port is a PortNotOpenError. So the code
- * is the whole test, and it separates a unit that refused a request from a
- * unit that was never there.
+ * TransactionTimedOutError, a closed port is a PortNotOpenError. Gateway exceptions identify a path failure
+ * without establishing whether the target replied.
  */
 const exceptionCodeOf = (error: unknown): number | undefined => {
   const code = (error as { modbusCode?: unknown })?.modbusCode
@@ -1745,9 +1744,16 @@ export class ModbusClient {
           await this._readers[registerType](address, length, this._appState.registerConfig, true)
           result.registerTypes.push(registerType)
         } catch (error) {
-          errorMessage = errorText(error)
+          // Keep the original diagnostic, without adding a guess about target presence.
+          errorMessage = (error as Error).message ?? ''
           result.errorMessage[registerType] = errorMessage
-          if (isModbusException(error)) result.refusedRegisterTypes.push(registerType)
+          const exceptionCode = exceptionCodeOf(error)
+          if (exceptionCode === 10 || exceptionCode === 11) {
+            result.gatewayErrors ??= []
+            result.gatewayErrors.push({ registerType, exceptionCode })
+          } else if (exceptionCode !== undefined) {
+            result.refusedRegisterTypes.push(registerType)
+          }
         }
         this._transactionLog.log(transactionIdKey, errorMessage)
         return true

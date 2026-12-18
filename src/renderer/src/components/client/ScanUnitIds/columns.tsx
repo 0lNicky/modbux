@@ -4,27 +4,19 @@ import { useMemo } from 'react'
 import { useScanUnitIdZustand } from './scanUnitIds.zustand'
 import Box from '@mui/material/Box'
 
-/**
- * What a unit ID did with one request.
- *
- * A refusal is not a silence. An exception reply means the unit is there and
- * talking, and it answered this particular question with no; nothing coming
- * back at all means there is no unit at that address.
- */
-type ScanOutcome = 'answered' | 'refused' | 'silent' | 'unasked'
+type ScanOutcome = 'answered' | 'refused' | 'gateway' | 'silent' | 'unasked'
 
-const outcomeOf = (row: ScanUnitIDResult, type: RegisterType): ScanOutcome =>
-  row.registerTypes.includes(type)
-    ? 'answered'
-    : row.refusedRegisterTypes.includes(type)
-      ? 'refused'
-      : row.requestedRegisterTypes.includes(type)
-        ? 'silent'
-        : 'unasked'
+const outcomeOf = (row: ScanUnitIDResult, type: RegisterType): ScanOutcome => {
+  if (row.registerTypes.includes(type)) return 'answered'
+  if (row.refusedRegisterTypes.includes(type)) return 'refused'
+  if (row.gatewayErrors?.some((error) => error.registerType === type)) return 'gateway'
+  return row.requestedRegisterTypes.includes(type) ? 'silent' : 'unasked'
+}
 
 const OUTCOME_LABEL: Record<ScanOutcome, string> = {
   answered: 'OK',
   refused: 'EXCEPTION',
+  gateway: 'GATEWAY',
   silent: 'NO REPLY',
   unasked: ''
 }
@@ -46,14 +38,11 @@ const typeColumn = (registerType: RegisterType, name: string): GridColDef<ScanUn
   headerName: name,
   disableColumnMenu: false,
   width: 100,
-  // The whole cell carries the answer, so the value is the word in it. A
-  // single select rather than free text: there are three answers a unit can
-  // give, and the filter should offer those three rather than ask you to type
-  // one. Nothing here is editable; the column type is for the filter.
   type: 'singleSelect',
   valueOptions: [
     { value: 'answered', label: OUTCOME_LABEL.answered },
     { value: 'refused', label: OUTCOME_LABEL.refused },
+    { value: 'gateway', label: OUTCOME_LABEL.gateway },
     { value: 'silent', label: OUTCOME_LABEL.silent }
   ],
   valueGetter: (_, row): ScanOutcome | null => {
@@ -83,8 +72,6 @@ const errorColumn: GridColDef<ScanUnitIDResult> = {
           String(message).length === 0 ? null : (
             <Box
               key={type}
-              // The same three states as the cells to the left, so a line here
-              // and the cell it belongs to never disagree.
               sx={(theme) => ({
                 display: 'flex',
                 alignItems: 'center',

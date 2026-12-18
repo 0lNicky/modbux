@@ -914,3 +914,33 @@ it.each([{ exceptionUnit: 2 }, { extraByte: true }])(
     expect(client.health.lastResponseAt).toBeUndefined()
   }
 )
+
+it('keeps gateway exceptions separate from target replies and mixed successes', async () => {
+  const { client, device } = await connectTo('ModbusTcp', [])
+  device.plan = ({ unitId, code }): Plan =>
+    unitId === 3 && code === 3 ? {} : { exception: unitId === 1 ? 10 : unitId === 2 ? 2 : 11 }
+  const scan = await client.scanUnitIds({
+    range: [1, 3],
+    address: 0,
+    length: 1,
+    registerTypes: ['holding_registers', 'input_registers'],
+    timeout: TIMEOUT
+  })
+  expect(scan).toMatchObject({
+    results: [
+      {
+        registerTypes: [],
+        refusedRegisterTypes: [],
+        gatewayErrors: [{ exceptionCode: 10 }, { exceptionCode: 10 }],
+        errorMessage: { holding_registers: expect.stringContaining('exception 10') }
+      },
+      { registerTypes: [], refusedRegisterTypes: ['holding_registers', 'input_registers'] },
+      {
+        registerTypes: ['holding_registers'],
+        refusedRegisterTypes: [],
+        gatewayErrors: [{ registerType: 'input_registers', exceptionCode: 11 }],
+        errorMessage: { input_registers: expect.stringContaining('exception 11') }
+      }
+    ]
+  })
+})

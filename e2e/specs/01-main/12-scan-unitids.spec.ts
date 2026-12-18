@@ -258,17 +258,11 @@ test.describe.serial('Scan Unit IDs', () => {
     await expect(row0.locator('.scan-answered').first()).toContainText('OK')
   })
 
-  test('a unit that refused is amber, not the red of one that said nothing', async ({
-    mainPage
-  }) => {
+  test('unhosted units show a gateway error', async ({ mainPage }) => {
     const modal = mainPage.locator('.MuiModal-root')
-
-    // ModKit answers for every unit ID it is asked about, and refuses the ones
-    // it holds no data for, so the rows past the configured units carry a
-    // refusal rather than silence.
-    const refused = modal.locator('.scan-refused')
-    await expect(refused.first()).toBeVisible()
-    await expect(refused.first()).toContainText('EXCEPTION')
+    const gateway = modal.locator('.scan-gateway')
+    await expect(gateway.first()).toBeVisible()
+    await expect(gateway.first()).toContainText('GATEWAY')
     await expect(modal.locator('.scan-silent')).toHaveCount(0)
   })
 

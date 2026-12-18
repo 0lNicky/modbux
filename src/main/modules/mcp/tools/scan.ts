@@ -192,7 +192,7 @@ const clientScanRegisters = defineTool({
 const clientScanUnitIds = defineTool({
   name: 'client_scan_unit_ids',
   title: 'Scan for unit ids',
-  description: `Ask each unit id in a range for a few registers, and answer the units that replied. A unit that replied with data or with a Modbus exception is on the bus; silence means it is not. At most ${MAX_SCAN_UNIT_REQUESTS} requests per call (unit ids times register types), and the scan stops after ${SCAN_DEADLINE_MS / 1000} seconds and answers what it has, with stopped: true. The ModKit window shows the scan as it runs. Refused while a poll, read, write or another scan is running. The client's unit id setting is not changed.`,
+  description: `Ask each unit id in a range for a few registers, and answer the units that replied. replied includes data and non-gateway exceptions. Gateway exceptions 10 and 11 appear separately in gatewayErrors. Neither those errors nor silence establish whether the target exists. At most ${MAX_SCAN_UNIT_REQUESTS} requests per call (unit ids times register types), and the scan stops after ${SCAN_DEADLINE_MS / 1000} seconds and answers what it has, with stopped: true. The ModKit window shows the scan as it runs. Refused while a poll, read, write or another scan is running. The client's unit id setting is not changed.`,
   inputSchema: {
     startUnitId: z.number().int().min(0).max(MAX_UNIT_ID).describe('The first unit id to ask.'),
     endUnitId: z.number().int().min(0).max(MAX_UNIT_ID).describe('The last unit id to ask.'),
@@ -264,6 +264,14 @@ const clientScanUnitIds = defineTool({
       length,
       unitsAsked: outcome.results.length,
       replied,
+      gatewayErrors: outcome.results.flatMap((result) =>
+        (result.gatewayErrors ?? []).map(({ registerType, exceptionCode }) => ({
+          unitId: result.id,
+          registerType,
+          exceptionCode,
+          message: result.errorMessage[registerType]
+        }))
+      ),
       stopped: outcome.stopped,
       ...(deadlineHit && { stoppedBy: `the ${SCAN_DEADLINE_MS / 1000} second deadline` }),
       configuredUnitId: ready.unitId

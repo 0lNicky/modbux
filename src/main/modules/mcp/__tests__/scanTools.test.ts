@@ -364,3 +364,41 @@ describe('client_scan_unit_ids', () => {
     expect(disconnected.scanUnitIds).not.toHaveBeenCalled()
   })
 })
+
+it('reports gateway errors separately while keeping mixed replies', async () => {
+  const context = connected()
+  context.scanUnitIds.mockResolvedValue({
+    scanned: true,
+    stopped: false,
+    results: [1, 2].map((id) => ({
+      id,
+      registerTypes: id === 1 ? [] : ['holding_registers'],
+      requestedRegisterTypes: ['input_registers', 'holding_registers'],
+      refusedRegisterTypes: [],
+      gatewayErrors: [{ registerType: 'input_registers', exceptionCode: 11 }],
+      errorMessage: {
+        coils: '',
+        discrete_inputs: '',
+        holding_registers: '',
+        input_registers: 'Modbus exception 11'
+      }
+    }))
+  })
+  const result = jsonOf(
+    await tool('client_scan_unit_ids').call(
+      { startUnitId: 1, endUnitId: 2, registerTypes: ['input_registers', 'holding_registers'] },
+      context
+    )
+  )
+  expect(result.replied).toEqual([
+    { unitId: 2, answeredWithData: ['holding_registers'], answeredWithException: [] }
+  ])
+  expect(result.gatewayErrors).toEqual(
+    [1, 2].map((unitId) => ({
+      unitId,
+      registerType: 'input_registers',
+      exceptionCode: 11,
+      message: 'Modbus exception 11'
+    }))
+  )
+})

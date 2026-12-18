@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-//
-// A refusal is not a silence, and the cell says which by the colour it carries.
-// The e2e spec reaches two of the four answers: it asserts `.scan-silent` has
-// no cell, because every unit in it replies.
 import { describe, it, expect, vi } from 'vitest'
 
 // The column set is built from the store the dialog holds, and that store's
@@ -57,7 +53,7 @@ const columnOf = (columns: GridColDef<ScanUnitIDResult>[], field: RegisterType):
 }
 
 /** The word the filter reads, and the class the grid paints the cell with. */
-const cell = (field: RegisterType): { value: unknown; className: unknown } => {
+const cell = (field: RegisterType, target = row): { value: unknown; className: unknown } => {
   useScanUnitIdZustand.setState({ registerTypes: EVERY_TYPE })
   const { result } = renderHook(() => useScanUnitIdColumns())
   const column = columnOf(result.current, field)
@@ -66,8 +62,8 @@ const cell = (field: RegisterType): { value: unknown; className: unknown } => {
   if (typeof cellClassName !== 'function') throw new Error(`the ${field} column has no class`)
 
   return {
-    value: valueGetter(undefined as never, row, column, undefined as never),
-    className: cellClassName({ row } as never)
+    value: valueGetter(undefined as never, target, column, undefined as never),
+    className: cellClassName({ row: target } as never)
   }
 }
 
@@ -85,8 +81,21 @@ describe('what a unit id did with one request', () => {
   })
 
   // A type the scan never asked for is not an outcome. `null` keeps the row out
-  // of every one of the three filters rather than into one of them.
+  // of every filter rather than into one of them.
   it('was never asked', () => {
     expect(cell('input_registers')).toEqual({ value: null, className: '' })
+  })
+})
+
+it('offers a separate filter for gateway failures', () => {
+  expect(
+    cell('holding_registers', {
+      ...row,
+      gatewayErrors: [{ registerType: 'holding_registers', exceptionCode: 10 }]
+    })
+  ).toEqual({ value: 'gateway', className: 'scan-gateway' })
+  const { result } = renderHook(() => useScanUnitIdColumns())
+  expect(columnOf(result.current, 'holding_registers')).toMatchObject({
+    valueOptions: expect.arrayContaining([{ value: 'gateway', label: 'GATEWAY' }])
   })
 })
