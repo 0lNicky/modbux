@@ -478,6 +478,22 @@ describe('client_read_points', () => {
     ])
   })
 
+  it('waits for reconnection when a read loses its connection', async () => {
+    const context = connected()
+    context.read.mockImplementation(async () => {
+      context.setClientState({ connectState: 'connecting' })
+      return { read: false, reason: 'not_connected' }
+    })
+    const client = await connectInMemory(context)
+    for (let i = 0; i < 2; i++) {
+      const result = await client.callTool({ name: 'client_read_points', arguments: {} })
+      expect(result.isError).toBe(true)
+      expect(textOf(result)).toContain('connecting')
+      expect(textOf(result)).not.toContain('client_connect')
+    }
+    expect(context.read).toHaveBeenCalledTimes(1)
+  })
+
   it('reads nothing while disconnected', async () => {
     const context = fakeContext()
     const client = await connectInMemory(context)
@@ -502,7 +518,7 @@ describe('client_read_points', () => {
 
   it.each([
     ['busy', 'The client is busy with another request.'],
-    ['not_connected', 'The client is not connected.'],
+    ['not_connected', 'The read was interrupted.'],
     ['no_groups', 'The client has no read groups'],
     ['superseded', 'The client configuration changed while the read was on the wire']
   ] as const)('answers a read refused as %s with an error', async (reason, message) => {

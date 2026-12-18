@@ -129,13 +129,10 @@ export type RawWriteRequest =
  * `read_group_result` carries each group to the main window as it is read; this
  * is the same list, whole.
  *
- * A refused read put nothing on the wire: `busy` is another owner holding the
- * client, `not_connected` a port that is shut, `no_groups` nothing to ask for.
- * `superseded` is a read that did go out, for a unit id or groups that changed
- * before it was done (`AppState.readGeneration`).
- *
- * `results` is short of a group where the round ended before reaching it,
- * because the connection dropped or the poll was stopped.
+ * A busy client or empty configuration prevents a read. A change to the
+ * unit or groups supersedes it. A connection loss returns not_connected
+ * even after some groups reached the window. Only a stopped internal poll
+ * can return a shortened list.
  */
 export type ReadOutcome =
   | { read: false; reason: 'busy' | 'not_connected' | 'superseded' | 'no_groups' }

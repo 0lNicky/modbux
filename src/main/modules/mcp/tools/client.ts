@@ -290,7 +290,7 @@ interface GroupAnswer {
   address: number
   length: number
   byteOrder?: string
-  /** Null where the connection dropped before the group was asked for. */
+  /** Defensive fallback for a missing group in an otherwise completed round. */
   status: ReadGroupStatus | null
   /** Empty for every status but `ok`. */
   rows: PointRow[]
@@ -300,11 +300,13 @@ const clientReadPoints = defineTool({
   name: 'client_read_points',
   title: 'Read the client points',
   description:
-    'Read once from the connected device and answer the read groups of one register type (`registerType`, default the one the client shows), each with its id, name, start address, length, byte order, status (`ok`, `exception` with `exceptionCode`, `timeout` or `error`) and rows. A row has the raw 16-bit word (or the bit), and for an address the mapping gives a data type: its comment, scaling factor and the engineering value as the ModKit grid shows it. An unscaled int64 or uint64 value is a decimal string, so it keeps every digit. A row has no `value` where its group ends before the last register of the data type: make the group longer. A group that failed has no rows. Every read group of every register type is read. `unread` names the mapped addresses of the register type that got no row. The result is an error where the register type has read groups and none of them is `ok`. Compare the words with the expected value to check the byte order and scaling.',
+    'Read once from the connected device and answer the read groups of one register type (`registerType`, default the one the client shows), each with its id, name, start address, length, byte order, status (`ok`, `exception` with `exceptionCode`, `timeout` or `error`) and rows. A row has the raw 16-bit word (or the bit), and for an address the mapping gives a data type: its comment, scaling factor and the engineering value as the ModKit grid shows it. An unscaled int64 or uint64 value is a decimal string, so it keeps every digit. A row has no `value` where its group ends before the last register of the data type: make the group longer. A group that failed has no rows. A connection loss interrupts the read and returns an error without partial results. Every read group of every register type is read. `unread` names the mapped addresses of the register type that got no row. The result is an error where the register type has read groups and none of them is `ok`. Compare the words with the expected value to check the byte order and scaling.',
   inputSchema: { registerType: RegisterTypeSchema.optional() },
   annotations: { readOnlyHint: true, openWorldHint: true },
   run: async (input, context) => {
     const state = context.client.state
+    if (state.connectState === 'connecting')
+      return toolError('The client is connecting. Wait for it to connect and retry the read.')
     if (state.connectState !== 'connected') return toolError(READ_REFUSALS.not_connected)
     const owner = clientOwner(state)
     if (owner) return toolError(`Cannot read during ${owner}. Try again once it has finished.`)
@@ -318,7 +320,20 @@ const clientReadPoints = defineTool({
 
     const mark = context.client.transactionMark()
     const outcome = await context.client.read()
-    if (!outcome.read) return toolError(READ_REFUSALS[outcome.reason])
+    if (!outcome.read) {
+      if (outcome.reason === 'not_connected') {
+        const current = connectState(context)
+        if (current === 'connecting')
+          return toolError(
+            'The read was interrupted. The client is reconnecting. Wait for it to connect and retry the read.'
+          )
+        if (current !== 'disconnected')
+          return toolError(
+            'The read was interrupted. Check client_get_config and retry once connected.'
+          )
+      }
+      return toolError(READ_REFUSALS[outcome.reason])
+    }
 
     const base = Number(addressBase)
     const results = new Map(outcome.results.map((result) => [result.groupId, result]))
