@@ -307,7 +307,9 @@ export class ModbusClient {
    * The port closed without the app asking: modbus-serial relayed its `close`,
    * or the socket under it closed while the state still read connected.
    */
-  private _onConnectionLost = (): void => {
+  private _onConnectionLost = (): void => this._loseConnection('Connection lost')
+
+  private _loseConnection = (reason: string): void => {
     // If we were connected, go to 'connecting' and try to reconnect
     if (this._shouldAutoReconnect) {
       // Taken before `stopPolling`, which forgets it. A second drop can come
@@ -318,7 +320,7 @@ export class ModbusClient {
       // the burst would run past its limit.
       clearTimeout(this._reconnectResetTimeout)
       // A reconnect already armed has been announced.
-      const announce = this._reconnectTimeout ? undefined : 'Connection lost, reconnecting'
+      const announce = this._reconnectTimeout ? undefined : `${reason}, reconnecting`
 
       this._clientState.connectState = 'connecting'
       this._dropRequests()
@@ -681,7 +683,11 @@ export class ModbusClient {
     if (isOver()) return undefined
     if (this._line !== undefined) discardReceived(this._client)
     if (this._tcpTransactions && !this._tcpTransactions.prepare(this._client)) {
-      socketOf(this._client)?.destroy()
+      // Detach both close paths before destroying the socket. The caller
+      // must see the loss now, and the later close must not charge a retry.
+      this._stopHearingSocket()
+      this._replaceClient()
+      this._loseConnection('TCP transaction IDs exhausted')
       return undefined
     }
     this._timeout = timeout
@@ -1143,7 +1149,12 @@ export class ModbusClient {
       // A reply carries no group and no unit id, so only main knows that this
       // one answers for a configuration that is gone.
       if (isSuperseded()) return { read: false, reason: 'superseded' }
-      if (!result) break
+      if (!result) {
+        if (this._clientState.connectState !== 'connected') {
+          return { read: false, reason: 'not_connected' }
+        }
+        break
+      }
       // The read back of a write to the unit before. The groups show another one now.
       if (unitId !== this._appState.connectionConfig.unitId) continue
 

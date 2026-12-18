@@ -68,6 +68,7 @@ interface Plan {
  * Register n holds n, so a row says which request it answers.
  */
 class Device {
+  public tcpIds: number[] = []
   public asked: AskedFor[] = []
   /** How a request is answered: after 5 ms, with its values, where it says nothing else. */
   public plan: (request: AskedFor) => Plan = () => ({})
@@ -164,7 +165,9 @@ const rtuOverTcpDevice = (device: Device): Promise<number> => {
 }
 
 const tcpDevice = (device: Device): Promise<number> =>
-  listen((frame, socket) =>
+  listen((frame, socket) => {
+    device.tcpIds.push(frame.readUInt16BE(0))
+    device.drop = () => socket.destroy()
     device.receive(frame.subarray(6), (answers) => {
       for (const answer of answers) {
         const header = Buffer.from(frame.subarray(0, 6))
@@ -172,7 +175,7 @@ const tcpDevice = (device: Device): Promise<number> =>
         socket.write(Buffer.concat([header, answer]))
       }
     })
-  )
+  })
 
 const SERIAL_PATH = '/dev/late-answers'
 const OTHER_PATH = '/dev/late-answers-2'
@@ -751,3 +754,95 @@ describe.each(RTU_FRAMED)('CRC precedence over %s', (protocol) => {
     })
   }
 })
+
+describe('TCP transaction id exhaustion', () => {
+  const exhaust = (client: ModbusClient, spare = 0): void => {
+    const pool = client['_tcpTransactions']!
+    for (let id = spare; id < 65536; id++) pool['retired'].add(id)
+    client['_reconnectDelay'] = 100
+  }
+
+  it('fails the read immediately and reconnects once with a new pool', async () => {
+    const { client, device, sent } = await connectTo('ModbusTcp', [A])
+    exhaust(client)
+    expect(await client.read()).toEqual({ read: false, reason: 'not_connected' })
+    expect(client.state.connectState).toBe('connecting')
+    expect(JSON.stringify(sent)).toContain('transaction IDs exhausted')
+    await until(() => client.state.connectState === 'connected')
+    expect(client.health.reconnectAttempt).toBe(1)
+    expect(shown(await client.read())).toEqual([right(A)])
+    expect(device.asked).toHaveLength(1)
+  })
+
+  it('does not report a partial round as successful', async () => {
+    const { client, device } = await connectTo('ModbusTcp', [A, B])
+    exhaust(client, 1)
+    device.plan = () => ({ silent: true })
+    expect(await client.read()).toEqual({ read: false, reason: 'not_connected' })
+    expect(device.asked).toHaveLength(1)
+  })
+
+  it('refuses a write before sending and allows cancelling the reconnect', async () => {
+    const { client, device } = await connectTo('ModbusTcp', [])
+    exhaust(client)
+    expect(
+      await client.writeRaw({ type: 'coils', address: 2, single: true, values: [true] })
+    ).toEqual({ written: false, reason: 'not_connected' })
+    expect(client.state.connectState).toBe('connecting')
+    await client.disconnect()
+    await sleep(150)
+    expect(client.state.connectState).toBe('disconnected')
+    expect(device.asked).toHaveLength(0)
+  })
+
+  it('ends a scan and releases the client', async () => {
+    const { client } = await connectTo('ModbusTcp', [])
+    exhaust(client)
+    expect(
+      await client.scanRegisters({
+        registerType: 'holding_registers',
+        addressRange: [0, 1],
+        length: 2,
+        timeout: TIMEOUT
+      })
+    ).toMatchObject({ stopped: true, found: [] })
+    expect(client.state.connectState).toBe('connecting')
+    expect(client.state.scanningRegisters).toBe(false)
+  })
+
+  it('resumes polling on the replacement connection', async () => {
+    const { client, device } = await connectTo('ModbusTcp', [A])
+    exhaust(client)
+    client.startPolling()
+    await until(() => device.asked.length > 0)
+    await client.stopPollingAndWait()
+    expect(client.health.reconnectAttempt).toBe(1)
+  })
+})
+
+it('skips a timed-out TCP id at 16-bit wrap while its answer arrives', async () => {
+  const { client, device } = await connectTo('ModbusTcp', [A, B])
+  const pool = client['_tcpTransactions']!
+  pool['current'] = 65534
+  device.plan = onlyTheFirst(device, { after: LATE })
+  expect(shown(await client.read({ groupIds: ['A'] }))).toEqual(['A timeout'])
+  // Fast-forward the successful requests between two visits to the same id.
+  pool['current'] = 65534
+  expect(shown(await client.read({ groupIds: ['B'] }))).toEqual([right(B)])
+  expect(device.tcpIds).toEqual([65535, 0])
+  await client.disconnect()
+  await client.connect()
+  expect(shown(await client.read({ groupIds: ['A'] }))).toEqual([right(A)])
+  expect(device.tcpIds).toEqual([65535, 0, 1])
+})
+
+it.each<Protocol>(['ModbusTcp', ...RTU_FRAMED])(
+  'accepts the FC05 ON echo over %s',
+  async (protocol) => {
+    const { client, device } = await connectTo(protocol, [])
+    expect(
+      await client.writeRaw({ type: 'coils', single: true, values: [true], address: 3 })
+    ).toEqual({ written: true })
+    expect(device.asked).toMatchObject([{ code: 5, address: 3, length: 0xff00 }])
+  }
+)

@@ -2716,7 +2716,7 @@ describe('ModbusClient', () => {
         await vi.advanceTimersByTimeAsync(0)
         drop()
 
-        expect(await read).toEqual({ read: true, results: [] })
+        expect(await read).toEqual({ read: false, reason: 'not_connected' })
         expect(results()).toEqual([])
         expect(client.groupStatuses).toEqual({})
         expect(client.state.reading).toBe(false)
