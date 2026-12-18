@@ -296,7 +296,12 @@ export class ModbusClient {
   private _attachClientHandlers = (): void => {
     this._client
       .on('error', (error) => {
+        // A failed serial binding close emits only error. Do not wait for
+        // another close event or turn the in-flight request into a timeout.
+        if (this._activeScan) this._activeScan.stoppedBy ??= 'disconnect'
         this._clientState.connectState = 'disconnected'
+        this._dropRequests()
+        this._recheckLine()
         this._sendClientState()
         this._emitMessage({
           message: errorText(error) || 'Connection error',

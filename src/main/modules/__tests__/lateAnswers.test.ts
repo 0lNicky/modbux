@@ -71,6 +71,7 @@ interface Plan {
  * Register n holds n, so a row says which request it answers.
  */
 class Device {
+  public failNextClose = (): void => {}
   public tcpIds: number[] = []
   public asked: AskedFor[] = []
   /** How a request is answered: after 5 ms, with its values, where it says nothing else. */
@@ -203,6 +204,9 @@ const serialDevices = (devices: Record<string, Device>): void => {
       const device = devices[options.path]
       if (!device) throw new Error(`no device on ${options.path}`)
       lines.set(options.path, port)
+      device.failNextClose = (): void => {
+        vi.spyOn(port, 'close').mockRejectedValueOnce(new Error('binding close failed'))
+      }
       const send = (frames: Buffer): void => {
         const line = lines.get(options.path)
         if (line?.isOpen) line.emitData(frames)
@@ -1062,4 +1066,22 @@ it('ignores a stale deadline while a new unit scan waits on the same wire', asyn
     stopped: false,
     results: [{ id: 1, registerTypes: ['holding_registers'] }]
   })
+})
+
+it('ends an RTU scan on a binding error even when close fails', async () => {
+  const { client, device, sent } = await connectTo('ModbusRtu', [])
+  device.plan = (): Plan => ({ silent: true })
+  const scan = client.scanRegisters({
+    addressRange: [1, 1],
+    length: 1,
+    timeout: TIMEOUT,
+    registerType: 'holding_registers'
+  })
+  await until(() => device.asked.length === 1)
+  device.failNextClose()
+  device.drop()
+  await until(() => client.state.connectState === 'disconnected')
+  expect(JSON.stringify(sent)).toContain('binding close failed')
+  expect(await scan).toMatchObject({ stopped: true, stoppedBy: 'disconnect', found: [] })
+  expect(client.transactions().at(-1)?.timeout).toBe(false)
 })
