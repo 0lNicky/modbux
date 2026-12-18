@@ -1255,7 +1255,7 @@ export class ModbusClient {
 
   /** A stop outlasts a reconnect that would have resumed the poll. */
   public stopPolling = (): void => {
-    this._pollRequest++
+    this._pollStopGeneration++
     this._reconnectWasPolling = false
     clearTimeout(this._reconnectResumePollingTimeout)
     clearTimeout(this._pollTimeout)
@@ -1286,11 +1286,10 @@ export class ModbusClient {
   }
 
   /**
-   * Which start or stop asked last. A start waiting for the poll's last read
-   * goes ahead only if no stop has asked since, so a later stop is not undone
-   * by an earlier start that was waiting on the same read.
+   * Concurrent starts share the same stop generation. Starting a running
+   * poll is idempotent, but a later stop cancels all starts still waiting.
    */
-  private _pollRequest = 0
+  private _pollStopGeneration = 0
 
   /**
    * `stopPolling`, then the poll's last read. A caller that goes on to put its
@@ -1306,9 +1305,9 @@ export class ModbusClient {
    * stop has asked since. Answers whether it started.
    */
   public startPollingWhenSettled = async (): Promise<boolean> => {
-    const request = ++this._pollRequest
+    const generation = this._pollStopGeneration
     await this._pollReadsSettled()
-    if (request !== this._pollRequest) return false
+    if (generation !== this._pollStopGeneration) return false
     this.startPolling()
     return this._clientState.polling
   }

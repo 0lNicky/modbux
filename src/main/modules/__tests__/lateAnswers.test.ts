@@ -7,6 +7,7 @@
  * and nothing above it.
  */
 import { connectInMemory, fakeContext, textOf, jsonOf } from '../mcp/__tests__/fakeContext'
+import { McpService } from '../mcp/mcpService'
 import net from 'net'
 import type { AddressInfo } from 'net'
 import ModbusRTU from 'modbus-serial'
@@ -14,6 +15,7 @@ import { SerialPortMock } from 'serialport'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   emptyReadGroups,
+  type McpSettings,
   type Protocol,
   type ReadGroup,
   type ReadGroupResult,
@@ -1084,4 +1086,57 @@ it('ends an RTU scan on a binding error even when close fails', async () => {
   expect(JSON.stringify(sent)).toContain('binding close failed')
   expect(await scan).toMatchObject({ stopped: true, stoppedBy: 'disconnect', found: [] })
   expect(client.transactions().at(-1)?.timeout).toBe(false)
+})
+
+it('answers both concurrent HTTP MCP poll starts after a stopped read drains', async () => {
+  const { client, device, appState } = await connectTo('ModbusTcp', [A])
+  const token = 'loopback-test'
+  const service = new McpService({
+    port: 0,
+    version: 'test',
+    context: { ...fakeContext(), client, appState },
+    settings: {
+      load: (): McpSettings => ({ enabled: true, allowWrites: false, token }),
+      save: (): void => {}
+    }
+  })
+  const { url } = await service.start()
+  cleanUps.unshift(() => service.stop())
+  const start = async (id: number): Promise<{ result: { isError?: boolean } }> => {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        Authorization: 'Bearer ' + token
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: { name: 'client_start_polling', arguments: {} }
+      })
+    })
+    expect(response.ok).toBe(true)
+    return response.json()
+  }
+  const starts = vi.spyOn(client, 'startPollingWhenSettled')
+  const receive = device.receive
+  let release: (() => void) | undefined
+  device.receive = (adu, send): void => {
+    device.receive = receive
+    release = (): void => receive(adu, send)
+  }
+  appState.updateRegisterConfig({ timeout: 3000, pollRate: 1000 })
+  client.startPolling()
+  await until(() => !!release)
+  client.stopPolling()
+  const calls = Promise.all([start(1), start(2)])
+  await until(() => starts.mock.calls.length === 2)
+  release?.()
+  const answers = await calls
+  expect(client.state.polling).toBe(true)
+  await client.stopPollingAndWait()
+  expect(answers.map((answer) => answer.result.isError)).toEqual([undefined, undefined])
+  expect(device.asked).toHaveLength(2)
 })
