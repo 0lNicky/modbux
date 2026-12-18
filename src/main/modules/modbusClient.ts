@@ -328,9 +328,12 @@ export class ModbusClient {
    * or the socket under it closed while the state still read connected.
    */
   private _onConnectionLost = (): void => {
+    // A request can observe a closed port before its close event arrives.
+    if (this._clientState.connectState === 'connecting') return
+    if (this._replaceBeforeOpen && this._clientState.connectState !== 'connected') return
     if (this._portProtocol === 'ModbusRtu') {
       if (this._clientState.connectState !== 'connected') return
-      this._serialLost = true
+      this._replaceBeforeOpen = true
     }
     this._loseConnection('Connection lost')
   }
@@ -502,20 +505,27 @@ export class ModbusClient {
     this._sendClientState()
   }
 
+  /** A serial binding can release its fd before asyncClose settles. TCP
+   * clears its open flag on error, before the socket's close callback.
+   * Whoever notices first owns recovery, including a check between requests.
+   */
+  private _connectionReady = (): boolean => {
+    if (this._clientState.connectState !== 'connected') return false
+    if (this._client.isOpen) return true
+    if (socketOf(this._client)) {
+      this._stopHearingSocket()
+      this._replaceBeforeOpen = true
+    }
+    this._onConnectionLost()
+    return false
+  }
+
   /**
-   * Whether the port is open, with the message a caller that finds it shut gets.
-   *
-   * `connected` over a closed port is a state to correct rather than to report
-   * around: the view reads connected until something says otherwise, and
-   * `_setDisconnected` is what says it. Every other state is left to whoever set
-   * it. `connecting` has a reconnect armed or an open on its way, and that is
-   * what ends it.
-   *
    * `quiet` is for a caller with nobody to answer: a poll, whose connection has
    * already said that it went, and a scan that was stopped while it waited.
    */
   private _requireConnected = (verb: string, quiet = false): boolean => {
-    if (this._clientState.connectState === 'connected' && this._client.isOpen) return true
+    if (this._connectionReady()) return true
     if (!quiet) {
       this._emitMessage({
         message: `Cannot ${verb}, not connected`,
@@ -523,7 +533,6 @@ export class ModbusClient {
         error: null
       })
     }
-    if (this._clientState.connectState === 'connected') this._setDisconnected()
     return false
   }
 
@@ -821,7 +830,7 @@ export class ModbusClient {
 
   // Preserve the old transaction table until interrupted requests log their
   // results. Before opening again, isolate all relays from the lost port.
-  private _serialLost = false
+  private _replaceBeforeOpen = false
 
   /**
    * Why the last connect did not connect, as the message it sent the window.
@@ -864,9 +873,9 @@ export class ModbusClient {
       return
     }
 
-    if (this._serialLost) {
+    if (this._replaceBeforeOpen) {
       this._replaceClient()
-      this._serialLost = false
+      this._replaceBeforeOpen = false
     }
     this._client.setTimeout(3000)
     this._client.setID(unitId)
@@ -1168,7 +1177,7 @@ export class ModbusClient {
     const readGeneration = this._appState.readGeneration
     const isSuperseded = (): boolean => this._appState.readGeneration !== readGeneration
     const isOver = (): boolean =>
-      this._clientState.connectState !== 'connected' ||
+      !this._connectionReady() ||
       (pollGeneration !== undefined && pollGeneration !== this._pollGeneration)
 
     const results: ReadGroupResult[] = []
@@ -1185,12 +1194,8 @@ export class ModbusClient {
       // A reply carries no group and no unit id, so only main knows that this
       // one answers for a configuration that is gone.
       if (isSuperseded()) return { read: false, reason: 'superseded' }
-      if (!result) {
-        if (this._clientState.connectState !== 'connected') {
-          return { read: false, reason: 'not_connected' }
-        }
-        break
-      }
+      if (!this._connectionReady()) return { read: false, reason: 'not_connected' }
+      if (!result) break
       // The read back of a write to the unit before. The groups show another one now.
       if (unitId !== this._appState.connectionConfig.unitId) continue
 
@@ -1494,7 +1499,7 @@ export class ModbusClient {
     const attempt = await this._askWhenReady(
       { unitId, timeout: this._appState.registerConfig.timeout },
       // Asked again, because the connection can go while the write waits.
-      () => this._clientState.connectState !== 'connected' || !this._client.isOpen,
+      () => !this._connectionReady(),
       () => send(unitId)
     )
     if (!attempt) {
@@ -1695,8 +1700,7 @@ export class ModbusClient {
   private _isStopped = (scan: ScanRun): boolean => scan !== this._activeScan
 
   /** Whether `scan` may send another request. */
-  private _mayScan = (scan: ScanRun): boolean =>
-    !this._isStopped(scan) && this._clientState.connectState === 'connected'
+  private _mayScan = (scan: ScanRun): boolean => !this._isStopped(scan) && this._connectionReady()
 
   /** A stop of a kind that is not running leaves the other kind alone. */
   private _stopScan = (flag: ScanFlag, deadlineFor?: ScanRun['params']): void => {

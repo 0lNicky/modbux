@@ -23,6 +23,7 @@ import {
 } from '@shared'
 import type { Windows } from '../../windows'
 import { AppState } from '../../state'
+import { socketOf } from '../modbusClient/portSocket'
 import { ModbusClient, type ReadOutcome } from '../modbusClient'
 
 const TIMEOUT = 300
@@ -73,6 +74,9 @@ interface Plan {
  * Register n holds n, so a row says which request it answers.
  */
 class Device {
+  public holdClose = (): (() => void) => {
+    throw new Error('no serial port')
+  }
   public failNextClose = (): void => {}
   public tcpIds: number[] = []
   public asked: AskedFor[] = []
@@ -206,6 +210,18 @@ const serialDevices = (devices: Record<string, Device>): void => {
       const device = devices[options.path]
       if (!device) throw new Error(`no device on ${options.path}`)
       lines.set(options.path, port)
+      device.holdClose = (): (() => void) => {
+        const close = port.close.bind(port)
+        let release = (): void => {}
+        const gate = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        vi.spyOn(port, 'close').mockImplementationOnce(async () => {
+          await close()
+          await gate
+        })
+        return release
+      }
       device.failNextClose = (): void => {
         // bindings-cpp clears fd before awaiting the native close, even on failure.
         const close = port.close.bind(port)
@@ -257,7 +273,8 @@ const aGroup = (id: string, address: number, length: number): ReadGroup => ({
 
 const connectTo = async (
   protocol: Protocol,
-  groups: ReadGroup[]
+  groups: ReadGroup[],
+  onEvent?: (event: string) => void
 ): Promise<{
   device: Device
   /** Behind `OTHER_PATH`, and behind nothing yet over TCP. */
@@ -285,7 +302,10 @@ const connectTo = async (
 
   const sent: unknown[][] = []
   const windows = {
-    send: (event: string, payload: unknown) => sent.push([event, payload])
+    send: (event: string, payload: unknown) => {
+      sent.push([event, payload])
+      onEvent?.(event)
+    }
   } as unknown as Windows
   const client = new ModbusClient({ appState, windows })
   await client.connect()
@@ -1262,3 +1282,104 @@ it.each([
     }
   }
 )
+
+describe('port shut before close notification', () => {
+  it.each(['resume', 'cancel'])(
+    'detects serial loss while the binding close is pending: %s',
+    async (action) => {
+      const { client, device } = await connectTo('ModbusRtu', [B])
+      client['_reconnectDelay'] = 80
+      const old = serialStream(client)
+      const release = device.holdClose()
+      client.startPolling()
+      await until(() => client.groupStatuses.B?.outcome === 'ok')
+      device.drop()
+      await until(() => !old.isOpen)
+      await until(() => client.state.connectState !== 'connected')
+      expect(client.state.connectState).toBe('connecting')
+      expect(client.health.reconnectAttempt).toBe(1)
+      if (action === 'cancel') await client.disconnect()
+      else await until(() => client.state.connectState === 'connected')
+      release()
+      await sleep(140)
+      if (action === 'cancel') {
+        expect(client.state).toMatchObject({ connectState: 'disconnected', polling: false })
+        expect(client.health.reconnectAttempt).toBe(0)
+      } else {
+        expect(client.state.connectState).toBe('connected')
+        await until(() => client.state.polling && device.asked.length > 1)
+        await client.stopPollingAndWait()
+        expect(client.health.reconnectAttempt).toBe(1)
+        expect(shown(await client.read())).toEqual([right(B)])
+      }
+    }
+  )
+
+  it.each<Protocol>(['ModbusTcp', 'ModbusRtuOverTcp'])(
+    'reconnects once when a real socket error precedes %s close',
+    async (protocol) => {
+      const { client } = await connectTo(protocol, [B])
+      client['_reconnectDelay'] = 60
+      const socket = socketOf(client['_client'])
+      if (!socket) throw Error('no socket')
+      const read = new Promise<ReadOutcome>((resolve) =>
+        socket.once('error', () => resolve(client.read()))
+      )
+      socket.destroy(new Error('loopback error'))
+      expect(await read).toEqual({ read: false, reason: 'not_connected' })
+      expect(client.state.connectState).toBe('connecting')
+      await until(() => client.state.connectState === 'connected')
+      expect(client.health.reconnectAttempt).toBe(1)
+      expect(shown(await client.read())).toEqual([right(B)])
+    }
+  )
+
+  it.each(['read', 'registers', 'units'])(
+    'interrupts %s between requests without issuing another read',
+    async (kind) => {
+      let interrupt = (): void => {}
+      const { client, device } = await connectTo('ModbusRtu', [A, B, C], (event) => {
+        if (event === (kind === 'read' ? 'read_group_result' : 'scan_progress')) interrupt()
+      })
+      const stream = serialStream(client)
+      const release = device.holdClose()
+      const reads = vi.spyOn(client['_client'], 'readHoldingRegisters')
+      interrupt = (): void => {
+        interrupt = () => {}
+        stream.close()
+      }
+      try {
+        if (kind === 'read')
+          expect(await client.read()).toEqual({ read: false, reason: 'not_connected' })
+        else if (kind === 'registers')
+          expect(
+            await client.scanRegisters({
+              addressRange: [1, 3],
+              length: 1,
+              timeout: TIMEOUT,
+              registerType: 'holding_registers'
+            })
+          ).toMatchObject({
+            stopped: true,
+            stoppedBy: 'disconnect',
+            found: [{ id: 1 }],
+            errors: []
+          })
+        else
+          expect(
+            await client.scanUnitIds({
+              range: [1, 3],
+              address: 1,
+              length: 1,
+              timeout: TIMEOUT,
+              registerTypes: ['holding_registers']
+            })
+          ).toMatchObject({ stopped: true, stoppedBy: 'disconnect', results: [{ id: 1 }] })
+        expect(reads).toHaveBeenCalledTimes(1)
+        expect(client.health.reconnectAttempt).toBe(1)
+      } finally {
+        release()
+      }
+    }
+  )
+})

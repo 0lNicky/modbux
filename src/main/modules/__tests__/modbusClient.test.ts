@@ -1596,7 +1596,13 @@ describe('ModbusClient', () => {
 
       it('giving up leaves no reconnect armed', async () => {
         await connectClient()
-        for (let i = 0; i < 6; i++) drop()
+        // Each attempt must actually reconnect before the next distinct loss.
+        for (let i = 0; i < 5; i++) {
+          drop()
+          await vi.advanceTimersByTimeAsync(3000)
+          expect(client.state.connectState).toBe('connected')
+        }
+        drop()
         expect(messages()).toContain('Too many consecutive reconnect attempts, giving up')
         await vi.advanceTimersByTimeAsync(20000)
 
@@ -1647,6 +1653,7 @@ describe('ModbusClient', () => {
       const reconnectMessages = messages.filter((m) => m[1].message.includes('reconnecting'))
       // First close emits reconnecting, second should suppress it (reconnectTimeout already set)
       expect(reconnectMessages.length).toBe(1)
+      expect(client.health.reconnectAttempt).toBe(1)
     })
   })
 
@@ -2186,8 +2193,8 @@ describe('ModbusClient', () => {
 
       await client.write({ address: 5, type: 'coils', value: [true], single: true })
 
-      expect(client.state.connectState).toBe('disconnected')
-      expect(getLastClientState().connectState).toBe('disconnected')
+      expect(client.state.connectState).toBe('connecting')
+      expect(getLastClientState().connectState).toBe('connecting')
     })
 
     it('a refused register scan reports the disconnect', async () => {
@@ -2195,8 +2202,8 @@ describe('ModbusClient', () => {
 
       await client.scanRegisters({ addressRange: [50, 69], length: 10, timeout: 1000 })
 
-      expect(client.state.connectState).toBe('disconnected')
-      expect(getLastClientState().connectState).toBe('disconnected')
+      expect(client.state.connectState).toBe('connecting')
+      expect(getLastClientState().connectState).toBe('connecting')
     })
 
     it('a refused unit id scan reports the disconnect', async () => {
@@ -2210,8 +2217,8 @@ describe('ModbusClient', () => {
         timeout: 1000
       })
 
-      expect(client.state.connectState).toBe('disconnected')
-      expect(getLastClientState().connectState).toBe('disconnected')
+      expect(client.state.connectState).toBe('connecting')
+      expect(getLastClientState().connectState).toBe('connecting')
     })
 
     // A poll asked for one read and gets one message per read otherwise, and
@@ -2225,7 +2232,7 @@ describe('ModbusClient', () => {
       const messages = getWindowCalls('backend_message')
       expect(messages.some((m) => m[1].message === 'Cannot read, not connected')).toBe(false)
       expect(client.state.polling).toBe(false)
-      expect(getLastClientState().connectState).toBe('disconnected')
+      expect(getLastClientState().connectState).toBe('connecting')
     })
 
     it('a read the user asked for says it cannot read', async () => {
