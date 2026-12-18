@@ -1244,6 +1244,7 @@ export class ModbusClient {
 
   /** A stop outlasts a reconnect that would have resumed the poll. */
   public stopPolling = (): void => {
+    this._pollRequest++
     this._reconnectWasPolling = false
     clearTimeout(this._reconnectResumePollingTimeout)
     clearTimeout(this._pollTimeout)
@@ -1285,7 +1286,6 @@ export class ModbusClient {
    * own request on the client waits here, for the reason the scans do.
    */
   public stopPollingAndWait = async (): Promise<void> => {
-    this._pollRequest++
     this.stopPolling()
     await this._pollReadsSettled()
   }

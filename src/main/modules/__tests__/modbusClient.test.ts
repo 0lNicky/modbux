@@ -1726,6 +1726,21 @@ describe('ModbusClient', () => {
       client.stopPolling()
     })
 
+    it('a window stop cancels an MCP start waiting on an older poll', async () => {
+      await connectClient()
+      const gate = gateTheReads()
+      client.startPolling()
+      await vi.advanceTimersByTimeAsync(100)
+      client.stopPolling()
+      const started = client.startPollingWhenSettled()
+      client.startPolling()
+      client.stopPolling()
+      gate.resolveAll()
+      await vi.advanceTimersByTimeAsync(100)
+      expect(await started).toBe(false)
+      expect(client.state.polling).toBe(false)
+    })
+
     it('a stop that comes while a start waits cancels the start', async () => {
       await connectClient()
       const gate = gateTheReads()
