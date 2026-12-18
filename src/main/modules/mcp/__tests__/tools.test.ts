@@ -602,7 +602,21 @@ describe('client_read_points', () => {
     expect(rowsOf(jsonOf(result))).toMatchObject([{ address: 0, word: 5 }])
   })
 
-  // The connection can drop before a group answers, and then it has no result.
+  // Defend against incomplete result lists even if a caller reports success.
+  it('rejects a partial list even when one group succeeded', async () => {
+    const context = connected()
+    readAnswers(context, 'holding_registers', [
+      [0, 1, holdingRows(0, [5])],
+      [1, 1, holdingRows(1, [6])]
+    ])
+    const outcome = await context.read()
+    if (!outcome.read) throw new Error('expected a successful fixture')
+    context.read.mockResolvedValue({ read: true, results: outcome.results.slice(0, 1) })
+    const client = await connectInMemory(context)
+    const result = await client.callTool({ name: 'client_read_points', arguments: {} })
+    expect(result.isError).toBe(true)
+  })
+
   it('answers an error when not one group of the type came back', async () => {
     const context = connected()
     readAnswers(context, 'holding_registers', [[0, 1, holdingRows(0, [5])]])

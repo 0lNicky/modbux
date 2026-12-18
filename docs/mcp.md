@@ -62,7 +62,7 @@ claude mcp add --transport http modkit http://127.0.0.1:15502/mcp --header "Auth
 
 ## 讀寫點位
 
-- `client_read_points`：`readOnlyHint`。讀取一次，回傳一個類型的 `groups`：`id`、`name`、`address`、`length`、`byteOrder`、`status` 與 `rows`。選填參數 `registerType` 省略時是 Client 畫面上的類型。群組在某個點位的最後一個 register 之前就結束時，該列有 `word` 但沒有 `value`。讀取失敗的群組 `rows` 是空陣列；讀取途中斷線會回傳錯誤，不會將部分結果當成成功。自動重連期間請等連線恢復後再讀取。`unread` 列出該類型有點位對應但沒讀到的位址。該類型每個群組都沒有成功時，結果是錯誤（`isError`）。
+- `client_read_points`：`readOnlyHint`。讀取一次，回傳一個類型的 `groups`：`id`、`name`、`address`、`length`、`byteOrder`、`status` 與 `rows`。選填參數 `registerType` 省略時是 Client 畫面上的類型。群組在某個點位的最後一個 register 之前就結束時，該列有 `word` 但沒有 `value`。讀取失敗的群組 `rows` 是空陣列；讀取途中斷線會回傳錯誤，不會將部分結果當成成功。自動重連期間請等連線恢復後再讀取。`unread` 列出該類型有點位對應但沒讀到的位址。該類型缺少任一群組的結果，或所有群組都沒有成功時，結果是錯誤（`isError`）。
 - `client_apply_point_table`：取代點位對應，並把有點位的類型的讀取群組換成涵蓋這些點位的群組；回傳的 `readGroups` 是套用後的群組。
 - `client_write`：工程值換算出的 raw 值不是整數時，整數型別會被拒絕；ModKit 的寫入視窗則是四捨五入。未指定 `byteOrder` 時用 Client 的預設 byte order，不是涵蓋該位址的群組的 byte order。
 
