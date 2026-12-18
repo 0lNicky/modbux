@@ -273,6 +273,19 @@ const readAnswers = (
 const rowsOf = (answer: Record<string, unknown>): unknown[] =>
   (answer.groups as { rows: unknown[] }[]).flatMap((group) => group.rows)
 
+it.each(['client_start_polling', 'client_read_points'])(
+  '%s waits for disconnect to finish',
+  async (name) => {
+    const context = connected()
+    context.setClientState({ connectState: 'disconnecting' })
+    const client = await connectInMemory(context)
+    const result = await client.callTool({ name, arguments: {} })
+    expect(result.isError).toBe(true)
+    expect(textOf(result)).toContain('disconnecting')
+    expect(textOf(result)).not.toContain('client_connect')
+  }
+)
+
 describe('client_read_points', () => {
   it('answers each address with its word, and the mapped ones with their value', async () => {
     const context = connected()
@@ -732,6 +745,19 @@ describe('client_start_polling', () => {
     expect(context.startPollingWhenSettled).not.toHaveBeenCalled()
   })
 
+  it('checks the current connection after a pending start is interrupted', async () => {
+    const context = connectedWithAGroup()
+    context.startPollingWhenSettled.mockImplementation(async () => {
+      context.setClientState({ connectState: 'connecting' })
+      return false
+    })
+    const client = await connectInMemory(context)
+    const result = await start(client)
+    expect(textOf(result)).toContain('connecting')
+    expect(textOf(result)).toMatch(/wait/i)
+    expect(textOf(result)).not.toContain('client_connect')
+  })
+
   it('answers an error when the start is cancelled or refused', async () => {
     const context = connectedWithAGroup()
     context.startPollingWhenSettled.mockResolvedValue(false)
@@ -741,6 +767,7 @@ describe('client_start_polling', () => {
 
     expect(result.isError).toBe(true)
     expect(textOf(result)).toContain('The poll did not start')
+    expect(textOf(result)).not.toContain('disconnected')
   })
 })
 

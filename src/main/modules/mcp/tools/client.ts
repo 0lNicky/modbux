@@ -158,9 +158,11 @@ const noReadGroups = (verb: 'read' | 'poll'): string =>
   `The client has no read groups, so there is nothing to ${verb}. Add one with client_add_read_group or client_apply_point_table.`
 
 /** Why a read put nothing on the wire, or brought back nothing to answer. */
-const READ_REFUSALS: Record<Extract<ReadOutcome, { read: false }>['reason'], string> = {
+const READ_REFUSALS: Record<
+  Exclude<Extract<ReadOutcome, { read: false }>['reason'], 'not_connected'>,
+  string
+> = {
   busy: 'The client is busy with another request. Try again once it has finished.',
-  not_connected: 'The client is not connected. Call client_connect first.',
   no_groups: noReadGroups('read'),
   superseded:
     'The client configuration changed while the read was on the wire, so its values describe a configuration that is gone. Read again.'
@@ -306,9 +308,7 @@ const clientReadPoints = defineTool({
   annotations: { readOnlyHint: true, openWorldHint: true },
   run: async (input, context) => {
     const state = context.client.state
-    if (state.connectState === 'connecting')
-      return toolError('The client is connecting. Wait for it to connect and retry the read.')
-    if (state.connectState !== 'connected') return toolError(READ_REFUSALS.not_connected)
+    if (state.connectState !== 'connected') return toolError(connectionAdvice(context))
     const owner = clientOwner(state)
     if (owner) return toolError(`Cannot read during ${owner}. Try again once it has finished.`)
 
@@ -323,15 +323,7 @@ const clientReadPoints = defineTool({
     const outcome = await context.client.read()
     if (!outcome.read) {
       if (outcome.reason === 'not_connected') {
-        const current = connectState(context)
-        if (current === 'connecting')
-          return toolError(
-            'The read was interrupted. The client is reconnecting. Wait for it to connect and retry the read.'
-          )
-        if (current !== 'disconnected')
-          return toolError(
-            'The read was interrupted. Check client_get_config and retry once connected.'
-          )
+        return toolError('The read was interrupted. ' + connectionAdvice(context))
       }
       return toolError(READ_REFUSALS[outcome.reason])
     }
@@ -390,9 +382,11 @@ const clientStartPolling = defineTool({
   run: async (_input, context) => {
     const { client } = context
     if (client.state.connectState === 'connecting') {
-      return toolError('The client is reconnecting. Try again once it has connected.')
+      return toolError(
+        'The client is connecting or reconnecting. Wait for the connection to finish.'
+      )
     }
-    if (client.state.connectState !== 'connected') return toolError(READ_REFUSALS.not_connected)
+    if (client.state.connectState !== 'connected') return toolError(connectionAdvice(context))
     if (client.state.polling) return toolResult({ polling: true, message: 'Already polling' })
     const owner = clientOwner(client.state)
     if (owner) return toolError(`Cannot poll during ${owner}. Try again once it has finished.`)
@@ -403,8 +397,9 @@ const clientStartPolling = defineTool({
     // stop that arrives while this waits cancels the start.
     const started = await client.startPollingWhenSettled()
     if (!started) {
+      if (connectState(context) !== 'connected') return toolError(connectionAdvice(context))
       return toolError(
-        'The poll did not start. The client may have disconnected; check client_get_config.'
+        'The poll did not start. The start was cancelled or refused. Check client_get_config.'
       )
     }
     return toolResult({ polling: true })
