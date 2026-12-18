@@ -846,3 +846,34 @@ it.each<Protocol>(['ModbusTcp', ...RTU_FRAMED])(
     expect(device.asked).toMatchObject([{ code: 5, address: 3, length: 0xff00 }])
   }
 )
+
+describe.each<Protocol>(['ModbusTcp', ...RTU_FRAMED])(
+  'loss during the final scan request over %s',
+  (protocol) => {
+    it.each(['units', 'registers'])('reports interrupted %s scan', async (kind) => {
+      const { client, device } = await connectTo(protocol, [])
+      device.plan = () => ({ silent: true })
+      const scan =
+        kind === 'units'
+          ? client.scanUnitIds({
+              range: [1, 1],
+              address: 0,
+              length: 1,
+              registerTypes: ['holding_registers'],
+              timeout: TIMEOUT
+            })
+          : client.scanRegisters({
+              addressRange: [0, 0],
+              length: 1,
+              registerType: 'holding_registers',
+              timeout: TIMEOUT
+            })
+      await until(() => device.asked.length === 1)
+      device.drop()
+      expect(await scan).toMatchObject(
+        kind === 'units' ? { stopped: true, results: [] } : { stopped: true, found: [] }
+      )
+      expect(client.health.reconnectAttempt).toBe(1)
+    })
+  }
+)

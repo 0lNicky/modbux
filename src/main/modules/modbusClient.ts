@@ -324,6 +324,10 @@ export class ModbusClient {
 
       this._clientState.connectState = 'connecting'
       this._dropRequests()
+      // Invalidate even the last in-flight chunk before its rejection is
+      // handled. There may be no next iteration to notice the lost port.
+      this.stopScanningUnitIds()
+      this.stopScanningRegisters()
       // Sends the state. A round that came due before the reconnect would
       // find no connection.
       this.stopPolling()
