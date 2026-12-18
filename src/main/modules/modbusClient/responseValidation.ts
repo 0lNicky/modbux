@@ -17,6 +17,14 @@ interface ReceivingClient extends ModbusRTU {
 function mismatch(request: Uint8Array, frame: Buffer): string | undefined {
   const code = frame[1]
   if (frame[0] !== request[0] || code !== request[1]) return
+  if (code === 1 || code === 2 || code === 3 || code === 4) {
+    const quantity = Buffer.from(request).readUInt16BE(4)
+    const expected = code <= 2 ? Math.ceil(quantity / 8) : quantity * 2
+    // The decoder trusts byte count even when it extends into the CRC.
+    if (frame[2] !== expected || frame.length !== expected + 5) {
+      return `FC${code} expected ${expected} data bytes for quantity ${quantity}, got byte count ${frame[2]}`
+    }
+  }
   // The four echo bytes are address + raw value (FC05/06) or quantity
   // (FC15/16). FC05's decoder turns every non-FF00 word into false.
   if (code === 5 || code === 6 || code === 15 || code === 16) {

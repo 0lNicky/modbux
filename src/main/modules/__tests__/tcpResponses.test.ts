@@ -1,3 +1,4 @@
+import { emptyReadGroups } from '@shared'
 import net from 'node:net'
 import { expect, it, vi } from 'vitest'
 import { TcpTransactions } from '../modbusClient/tcpTransactions'
@@ -126,6 +127,60 @@ for (const fc of [5, 6, 15, 16]) {
             'main'
           )
         }
+      }
+    )
+  })
+}
+it.each([true, false])('checks FC03 byte count, valid=%s', async (valid) => {
+  await exercise(
+    (b) =>
+      Buffer.concat([b.subarray(0, 4), Buffer.from([0, 7, 1, 3, valid ? 4 : 2, 0, 17, 0, 18])]),
+    async (c, state) => {
+      state.setReadGroups({
+        ...emptyReadGroups(),
+        holding_registers: [{ id: 'a', name: 'A', address: 10, length: 2, byteOrder: 'ABCD' }]
+      })
+      const x = await c.read()
+      if (!x.read) throw Error(x.reason)
+      const group = x.results[0]
+      if (!group) throw Error('Missing group')
+      expect({ outcome: group.status.outcome, addresses: group.rows.map((r) => r.id) }).toEqual(
+        valid ? { outcome: 'ok', addresses: [10, 11] } : { outcome: 'error', addresses: [] }
+      )
+    }
+  )
+})
+
+for (const registerType of [
+  'coils',
+  'discrete_inputs',
+  'holding_registers',
+  'input_registers'
+] as const) {
+  const bits = registerType === 'coils' || registerType === 'discrete_inputs'
+  const length = bits ? 9 : 2
+  const bytes = bits ? 2 : 4
+  it.each([0, -1, 1])('checks ' + registerType + ' scan byte count offset %i', async (offset) => {
+    await exercise(
+      (request) => {
+        const reply = Buffer.concat([
+          request.subarray(0, 8),
+          Buffer.from([bytes + offset]),
+          Buffer.alloc(bytes, 1)
+        ])
+        reply.writeUInt16BE(3 + bytes, 4)
+        return reply
+      },
+      async (client) => {
+        const scan = await client.scanRegisters({
+          registerType,
+          addressRange: [0, length - 1],
+          length,
+          timeout: 500
+        })
+        if (!scan.scanned) throw Error(scan.reason)
+        expect(scan.errors).toHaveLength(offset ? 1 : 0)
+        expect(scan.found.map((row) => row.id)).toEqual(offset ? [] : bits ? [0, 8] : [0, 1])
       }
     )
   })
