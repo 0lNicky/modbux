@@ -1200,6 +1200,38 @@ it.each(['error only', 'close then error', 'error then close', 'normal close'])(
   }
 )
 
+it.each(['closed', 'timed out'])(
+  'contains late serial write errors when disconnect has %s',
+  async (result) => {
+    const { client, device, sent } = await connectTo('ModbusRtu', [B])
+    const old = serialStream(client)
+    const release = device.holdClose()
+    const closing = client['_client']
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const disconnect = client.disconnect()
+      // RTUBufferedPort still forwards errors from the stream after
+      // ModbusRTU.close has synchronously removed its own error relay.
+      expect(() => old.emit('error', new Error('Canceled'))).not.toThrow()
+      if (result === 'timed out') vi.advanceTimersByTime(5000)
+      else release()
+      await disconnect
+      expect(client.state.connectState).toBe('disconnected')
+      expect(client['_client'] === closing).toBe(result === 'closed')
+    } finally {
+      release()
+      vi.useRealTimers()
+    }
+
+    await client.connect()
+    expect(serialStream(client)).not.toBe(old)
+    expect(() => old.emit('error', new Error('late write EIO'))).not.toThrow()
+    expect(JSON.stringify(sent)).not.toContain('late write EIO')
+    expect(client.health.reconnectAttempt).toBe(0)
+    expect(shown(await client.read())).toEqual([right(B)])
+  }
+)
+
 it('keeps an open serial port usable after a recoverable error', async () => {
   const { client, sent } = await connectTo('ModbusRtu', [B])
   serialStream(client).emit('error', new Error('recoverable serial warning'))

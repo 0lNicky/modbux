@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import ModbusRTU from 'modbus-serial'
 import { AppState } from '../state'
 import {
@@ -234,6 +235,23 @@ interface ModbusRTUEmitter extends ModbusRTU {
   removeAllListeners(): void
 }
 
+const ignoreRetiredPortError = (): void => {}
+
+/**
+ * ModbusRTU.close removes its error relay synchronously. The old
+ * RTUBufferedPort still forwards binding write errors, even after the close
+ * callback or a disconnect timeout. Each new connect creates a new port.
+ */
+function closePort(client: ModbusRTU, protocol: Protocol | undefined, done: () => void): void {
+  if (protocol === 'ModbusRtu') {
+    const port = (client as ModbusRTU & { _port?: unknown })._port
+    if (port instanceof EventEmitter && !port.listeners('error').includes(ignoreRetiredPortError)) {
+      port.on('error', ignoreRetiredPortError)
+    }
+  }
+  client.close(done)
+}
+
 interface ClientParams {
   appState: AppState
   windows: Windows
@@ -417,10 +435,8 @@ export class ModbusClient {
    * calls back, keeping the port open and its close relay on it. Taking the
    * listeners off is what stops that port speaking to the client that replaces
    * it, which it would do as a connection lost on a connection that is fine.
-   * modbus-serial's `_onError` emits on the client, and `destroy` leaves that
-   * relay on a serial port too, so a client with no `error` listener left would
-   * take the main process down with an unhandled `error` event the next time
-   * that port faults.
+   * Without a prior close, destroy also leaves the error relay on a serial
+   * port. After close, closePort handles errors on the port itself.
    */
   private _replaceClient = (): void => {
     const abandoned = this._client as ModbusRTUEmitter
@@ -932,7 +948,7 @@ export class ModbusClient {
         if (this._client.isOpen) {
           await new Promise<void>((resolve) => {
             const giveUp = setTimeout(resolve, 5000)
-            this._client.close(() => {
+            closePort(this._client, protocol, () => {
               clearTimeout(giveUp)
               resolve()
             })
@@ -1070,7 +1086,7 @@ export class ModbusClient {
         }
         this._disconnectTimeout = setTimeout(dropPort, 5000)
 
-        closing.close(() => {
+        closePort(closing, this._portProtocol, () => {
           // A port a timeout already dropped, calling back late.
           if (this._client !== closing) return
           clearTimeout(this._disconnectTimeout)
