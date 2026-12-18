@@ -1028,12 +1028,16 @@ export class ModbusClient {
     if (this._reconnectResetTimeout) clearTimeout(this._reconnectResetTimeout)
     if (this._reconnectTimeout) clearTimeout(this._reconnectTimeout)
 
+    const wasConnected = this._clientState.connectState === 'connected'
     const wasConnecting = this._clientState.connectState === 'connecting'
 
     if (this._activeScan) this._activeScan.stoppedBy ??= 'disconnect'
     this._clientState.connectState = 'disconnecting'
     this._sendClientState()
     if (!this._client.isOpen) {
+      // The binding released its fd but the stream may still relay close.
+      // A manual disconnect can be the first observer of that loss.
+      if (wasConnected && this._portProtocol === 'ModbusRtu') this._replaceBeforeOpen = true
       if (!wasConnecting) {
         this._emitMessage({ message: 'Already disconnected', variant: 'warning', error: null })
       }

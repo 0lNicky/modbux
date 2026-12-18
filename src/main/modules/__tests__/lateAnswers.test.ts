@@ -1414,3 +1414,45 @@ it('attributes only the queued MCP write and its readback to failedTransactions'
   expect(client.transactions()).toMatchObject([{ code: 3, exceptionCode: 4 }, ...own])
   expect(jsonOf(result).failedTransactions).toMatchObject(own)
 })
+
+describe('manual disconnect before a serial loss is detected', () => {
+  it.each([
+    [SERIAL_PATH, 'before'],
+    [SERIAL_PATH, 'after'],
+    [OTHER_PATH, 'before'],
+    [OTHER_PATH, 'after']
+  ] as const)(
+    'keeps a new poll on %s when the old close arrives %s connect',
+    async (com, order) => {
+      const { client, device, other, appState } = await connectTo('ModbusRtu', [B])
+      const old = serialStream(client)
+      const release = device.holdClose()
+      const closed = new Promise<void>((resolve) => old.once('close', resolve))
+      device.plan = onlyTheFirst(device, { silent: true })
+      appState.updateRegisterConfig({ timeout: 500 })
+      client.startPolling()
+      await until(() => device.asked.length === 1)
+      device.drop()
+      await until(() => !old.isOpen)
+      expect(client.state.connectState).toBe('connected')
+      await client.disconnect()
+      if (order === 'before') {
+        release()
+        await closed
+      }
+      appState.updateConnectionConfig({ rtu: { com } })
+      await client.connect()
+      expect(client.state).toMatchObject({ connectState: 'connected', polling: false })
+      client.startPolling()
+      await until(() => client.groupStatuses.B?.outcome === 'ok')
+      const active = com === SERIAL_PATH ? device : other
+      const count = active.asked.length
+      release()
+      await closed
+      expect(client.state).toMatchObject({ connectState: 'connected', polling: true })
+      expect(client.health.reconnectAttempt).toBe(0)
+      await until(() => active.asked.length > count)
+      await client.stopPollingAndWait()
+    }
+  )
+})
