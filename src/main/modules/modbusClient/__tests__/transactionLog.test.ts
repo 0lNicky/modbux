@@ -7,7 +7,7 @@ import { exceptionCodeOf, TransactionLog } from '../transactionLog'
 // Captured by the e2e run (spec 40): a read of unit 99 answered with exception 11.
 // Over ModbusTcp the logged frames carry a CRC and no MBAP header.
 const TCP_CAPTURED_EXCEPTION = '63 83 0B A1 29'
-const RTU_EXCEPTION = '07 83 0B 00 00'
+const RTU_EXCEPTION = '07 83 0B E0 F6'
 const OK = '07 03 02 00 64 00 00'
 
 describe('exceptionCodeOf', () => {
@@ -17,6 +17,11 @@ describe('exceptionCodeOf', () => {
 
   it('reads the code of an RTU frame', () => {
     expect(exceptionCodeOf([RTU_EXCEPTION])).toBe(11)
+  })
+
+  it('ignores bad CRCs and exceptions for another function', () => {
+    expect(exceptionCodeOf(['07 83 0B 00 00'])).toBeUndefined()
+    expect(exceptionCodeOf([RTU_EXCEPTION], { unitId: 7, code: 4 })).toBeUndefined()
   })
 
   it('answers undefined for a normal response', () => {

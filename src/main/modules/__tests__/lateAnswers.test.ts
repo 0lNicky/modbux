@@ -915,6 +915,21 @@ it.each([{ exceptionUnit: 2 }, { extraByte: true }])(
       ]
     })
     expect(client.health.lastResponseAt).toBeUndefined()
+    const mcp = await connectInMemory({ ...fakeContext(), client })
+    const log = jsonOf(
+      await mcp.callTool({ name: 'client_get_transactions', arguments: { failedOnly: true } })
+    )
+    await mcp.close()
+    expect(log.transactions).toMatchObject([
+      {
+        unitId: 1,
+        responses: [expect.stringContaining('84 02')],
+        errorMessage: expect.stringContaining('Invalid exception')
+      }
+    ])
+    expect(log.transactions).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ exceptionCode: expect.any(Number) })])
+    )
   }
 )
 

@@ -1,6 +1,7 @@
 import { MAX_TRANSACTIONS, RawTransaction, Transaction } from '@shared'
 import { DateTime } from 'luxon'
 import ModbusRTU from 'modbus-serial'
+import crc16 from 'modbus-serial/utils/crc16'
 import { v4 } from 'uuid'
 import { Windows } from '../../windows'
 
@@ -62,11 +63,18 @@ const requestedAddress = (rawTransaction: RawTransaction): number | undefined =>
  * the MBAP header before it emits a response and adds one only on the way out
  * (`tcpport.js`), so the function code is byte 1 on TCP as on RTU.
  */
-export const exceptionCodeOf = (responses: readonly string[]): number | undefined => {
+export const exceptionCodeOf = (
+  responses: readonly string[],
+  request?: Pick<Transaction, 'unitId' | 'code'>
+): number | undefined => {
   for (const response of responses) {
     const bytes = Buffer.from(response.replace(/ /g, ''), 'hex')
-    const [, functionCode, exceptionCode] = bytes
-    if (functionCode !== undefined && functionCode >= 0x80) return exceptionCode
+    // Keep rejected frames in the raw log, but never attribute their code to this request.
+    if (bytes.length !== 5 || bytes.readUInt16LE(3) !== crc16(bytes.subarray(0, 3))) continue
+    const [unit, functionCode, exceptionCode] = bytes
+    if (functionCode === undefined || functionCode < 0x80) continue
+    if (request && (unit !== request.unitId || functionCode !== (request.code | 0x80))) continue
+    return exceptionCode
   }
   return undefined
 }
@@ -215,7 +223,7 @@ export class TransactionLog {
       durationMs: startedAt === undefined ? undefined : now - startedAt
     }
 
-    const exceptionCode = exceptionCodeOf(transaction.responses)
+    const exceptionCode = exceptionCodeOf(transaction.responses, transaction)
     this._recent.push(exceptionCode === undefined ? transaction : { ...transaction, exceptionCode })
     this._logged += 1
     if (this._recent.length > MAX_TRANSACTIONS) this._recent.shift()
