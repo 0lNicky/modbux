@@ -529,7 +529,10 @@ describe('client_write', () => {
     ['not_connected', 'The client is not connected. Call client_connect first.']
   ] as const)('answers a write that did not go out (%s) as an error', async (reason, message) => {
     const context = writable()
-    context.writeRaw.mockResolvedValueOnce({ written: false, reason })
+    context.writeRaw.mockImplementationOnce(async () => {
+      if (reason === 'not_connected') context.setClientState({ connectState: 'disconnected' })
+      return { written: false, reason }
+    })
     const client = await connectInMemory(context)
 
     const result = await client.callTool({

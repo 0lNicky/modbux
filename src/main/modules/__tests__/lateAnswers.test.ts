@@ -6,6 +6,7 @@
  * `RTUBufferedPort` on serialport's mock binding, which replaces the hardware
  * and nothing above it.
  */
+import { connectInMemory, fakeContext, textOf, jsonOf } from '../mcp/__tests__/fakeContext'
 import net from 'net'
 import type { AddressInfo } from 'net'
 import ModbusRTU from 'modbus-serial'
@@ -963,4 +964,65 @@ it('keeps a user stop when an old deadline fires during a replacement scan', asy
   client.stopScanningRegisters(params)
   expect(await first).toMatchObject({ stopped: true, stoppedBy: 'user' })
   expect(await second).toMatchObject({ stopped: false, found: [{ id: 1 }] })
+})
+
+const scanCalls = [
+  { name: 'client_scan_registers', arguments: { startAddress: 0, count: 2 } },
+  { name: 'client_scan_unit_ids', arguments: { startUnitId: 1, endUnitId: 2 } }
+]
+const writeCall = {
+  name: 'client_write',
+  arguments: { address: 1, registerType: 'holding_registers', words: [1] }
+}
+
+it('MCP waits on exhaustion and while reconnecting for writes and both scans', async () => {
+  const { client, device, appState } = await connectTo('ModbusTcp', [])
+  const mcp = await connectInMemory({ ...fakeContext(), client, appState, allowWrites: () => true })
+  const pool = client['_tcpTransactions']
+  if (!pool) throw new Error('missing TCP pool')
+  for (let id = 0; id < 65536; id++) pool['retired'].add(id)
+  for (const call of [writeCall, writeCall, ...scanCalls]) {
+    const result = await mcp.callTool(call)
+    expect(client.state.connectState).toBe('connecting')
+    expect(result.isError).toBe(true)
+    expect.soft(textOf(result)).toMatch(/wait/i)
+    expect.soft(textOf(result)).not.toContain('client_connect')
+  }
+  expect(device.asked).toHaveLength(0)
+  await mcp.close()
+})
+
+it.each(scanCalls)(
+  'MCP waits if $name loses connection while claiming a stopped poll',
+  async (call) => {
+    const { client, device, appState } = await connectTo('ModbusTcp', [A])
+    const mcp = await connectInMemory({ ...fakeContext(), client, appState })
+    device.plan = (): Plan => ({ silent: true })
+    client.startPolling()
+    await until(() => device.asked.length === 1)
+    client.stopPolling()
+    const pending = mcp.callTool(call)
+    await until(() => client.state.scanningRegisters || client.state.scanningUnitIds)
+    device.drop()
+    const result = await pending
+    expect(result.isError).toBe(true)
+    expect(textOf(result)).toMatch(/wait/i)
+    expect(textOf(result)).not.toContain('client_connect')
+    await mcp.close()
+  }
+)
+
+it('warns about uncertain delivery after a sent MCP write loses its reply', async () => {
+  const { client, device, appState } = await connectTo('ModbusTcp', [])
+  const mcp = await connectInMemory({ ...fakeContext(), client, appState, allowWrites: () => true })
+  device.plan = (): Plan => ({ silent: true })
+  const pending = mcp.callTool(writeCall)
+  await until(() => device.asked.length === 1)
+  device.drop()
+  const result = await pending
+  expect(result.isError).toBe(true)
+  expect(jsonOf(result).error).toContain('connection closed')
+  expect(textOf(result)).toMatch(/wait/i)
+  expect(textOf(result)).toMatch(/verify/i)
+  await mcp.close()
 })

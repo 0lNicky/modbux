@@ -1,4 +1,5 @@
 import z from 'zod'
+import { connectionAdvice } from './connectionAdvice'
 import {
   clientOwner,
   MAX_REGISTER_ADDRESS,
@@ -52,7 +53,7 @@ const refusal = (
 ): { error: string } | { connected: true; unitId: number } => {
   const { state } = context.client
   if (state.connectState !== 'connected') {
-    return { error: 'The client is not connected. Call client_connect first.' }
+    return { error: connectionAdvice(context) }
   }
   const owner = clientOwner(state)
   if (owner) {
@@ -91,8 +92,7 @@ const stopDetails = ({
     : {}
 
 const SCAN_REFUSALS = {
-  busy: 'The client is busy with another request. Try again once it has finished.',
-  not_connected: 'The client is not connected. Call client_connect first.'
+  busy: 'The client is busy with another request. Try again once it has finished.'
 } as const
 
 //
@@ -169,7 +169,12 @@ const clientScanRegisters = defineTool({
       () => context.client.scanRegisters(parameters.data),
       () => context.client.stopScanningRegisters(parameters.data)
     )
-    if (!outcome.scanned) return toolError(SCAN_REFUSALS[outcome.reason])
+    if (!outcome.scanned)
+      return toolError(
+        outcome.reason === 'not_connected'
+          ? connectionAdvice(context)
+          : SCAN_REFUSALS[outcome.reason]
+      )
 
     // The last chunk can reach past the range, so rows beyond it are dropped.
     const found = outcome.found
@@ -186,6 +191,7 @@ const clientScanRegisters = defineTool({
       truncated: found.length > MAX_FOUND_ROWS,
       stopped: outcome.stopped,
       ...stopDetails(outcome),
+      ...(outcome.stoppedBy === 'disconnect' && { guidance: connectionAdvice(context) }),
       failedChunks: outcome.errors.length,
       errors: outcome.errors.slice(0, ERRORS_SHOWN)
     })
@@ -255,7 +261,12 @@ const clientScanUnitIds = defineTool({
       () => context.client.scanUnitIds(parameters.data),
       () => context.client.stopScanningUnitIds(parameters.data)
     )
-    if (!outcome.scanned) return toolError(SCAN_REFUSALS[outcome.reason])
+    if (!outcome.scanned)
+      return toolError(
+        outcome.reason === 'not_connected'
+          ? connectionAdvice(context)
+          : SCAN_REFUSALS[outcome.reason]
+      )
 
     const replied = outcome.results
       .filter((result) => result.registerTypes.length > 0 || result.refusedRegisterTypes.length > 0)
@@ -281,6 +292,7 @@ const clientScanUnitIds = defineTool({
       ),
       stopped: outcome.stopped,
       ...stopDetails(outcome),
+      ...(outcome.stoppedBy === 'disconnect' && { guidance: connectionAdvice(context) }),
       configuredUnitId: ready.unitId
     })
   }

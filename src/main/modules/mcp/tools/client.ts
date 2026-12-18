@@ -1,4 +1,5 @@
 import z from 'zod'
+import { connectionAdvice } from './connectionAdvice'
 import {
   acceptedPoints,
   AddressGroup,
@@ -544,8 +545,10 @@ const clientApplyPointTable = defineTool({
 // client_write
 
 /** What `client_write` says about a write that went nowhere. */
-const WRITE_REFUSALS: Record<Extract<WriteOutcome, { written: false }>['reason'], string> = {
-  not_connected: 'The client is not connected. Call client_connect first.',
+const WRITE_REFUSALS: Record<
+  Exclude<Extract<WriteOutcome, { written: false }>['reason'], 'not_connected'>,
+  string
+> = {
   busy: 'The client is busy with another request. Try again once it has finished.',
   refused: 'ModKit refused the write before it went out; the window says why.'
 }
@@ -585,13 +588,18 @@ const clientWrite = defineTool({
     const request = clientWriteRequest(input, context)
     if (typeof request === 'string') return toolError(request)
     if (context.client.state.connectState !== 'connected') {
-      return toolError(WRITE_REFUSALS.not_connected)
+      return toolError(connectionAdvice(context))
     }
 
     const mark = context.client.transactionMark()
     const { unitId } = context.appState.connectionConfig
     const outcome = await context.client.writeRaw(request.write)
-    if (!outcome.written) return toolError(WRITE_REFUSALS[outcome.reason])
+    if (!outcome.written)
+      return toolError(
+        outcome.reason === 'not_connected'
+          ? connectionAdvice(context)
+          : WRITE_REFUSALS[outcome.reason]
+      )
     const answer = {
       registerType: request.write.type,
       address: request.write.address,
@@ -603,7 +611,16 @@ const clientWrite = defineTool({
     }
     if (outcome.error !== undefined) {
       return {
-        ...toolResult({ ...answer, error: outcome.error, ...failedSince(context, mark) }),
+        ...toolResult({
+          ...answer,
+          error: outcome.error,
+          ...failedSince(context, mark),
+          ...(connectState(context) !== 'connected' && {
+            guidance:
+              connectionAdvice(context) +
+              ' The write may have reached the device. Verify its state before considering another write.'
+          })
+        }),
         isError: true
       }
     }
