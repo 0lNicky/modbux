@@ -174,7 +174,9 @@ const rtuOverTcpDevice = (device: Device): Promise<number> => {
 const tcpDevice = (device: Device): Promise<number> =>
   listen((frame, socket) => {
     device.tcpIds.push(frame.readUInt16BE(0))
-    device.drop = () => socket.destroy()
+    device.drop = (): void => {
+      socket.destroy()
+    }
     device.receive(frame.subarray(6), (answers) => {
       for (const answer of answers) {
         const header = Buffer.from(frame.subarray(0, 6))
@@ -764,7 +766,8 @@ describe.each(RTU_FRAMED)('CRC precedence over %s', (protocol) => {
 
 describe('TCP transaction id exhaustion', () => {
   const exhaust = (client: ModbusClient, spare = 0): void => {
-    const pool = client['_tcpTransactions']!
+    const pool = client['_tcpTransactions']
+    if (!pool) throw new Error('expected a TCP transaction pool')
     for (let id = spare; id < 65536; id++) pool['retired'].add(id)
     client['_reconnectDelay'] = 100
   }
@@ -784,7 +787,7 @@ describe('TCP transaction id exhaustion', () => {
   it('does not report a partial round as successful', async () => {
     const { client, device } = await connectTo('ModbusTcp', [A, B])
     exhaust(client, 1)
-    device.plan = () => ({ silent: true })
+    device.plan = (): Plan => ({ silent: true })
     expect(await client.read()).toEqual({ read: false, reason: 'not_connected' })
     expect(device.asked).toHaveLength(1)
   })
@@ -829,7 +832,8 @@ describe('TCP transaction id exhaustion', () => {
 
 it('skips a timed-out TCP id at 16-bit wrap while its answer arrives', async () => {
   const { client, device } = await connectTo('ModbusTcp', [A, B])
-  const pool = client['_tcpTransactions']!
+  const pool = client['_tcpTransactions']
+  if (!pool) throw new Error('expected a TCP transaction pool')
   pool['current'] = 65534
   device.plan = onlyTheFirst(device, { after: LATE })
   expect(shown(await client.read({ groupIds: ['A'] }))).toEqual(['A timeout'])
@@ -859,7 +863,7 @@ describe.each<Protocol>(['ModbusTcp', ...RTU_FRAMED])(
   (protocol) => {
     it.each(['units', 'registers'])('reports interrupted %s scan', async (kind) => {
       const { client, device } = await connectTo(protocol, [])
-      device.plan = () => ({ silent: true })
+      device.plan = (): Plan => ({ silent: true })
       const scan =
         kind === 'units'
           ? client.scanUnitIds({
@@ -889,7 +893,7 @@ it.each([{ exceptionUnit: 2 }, { extraByte: true }])(
   'does not infer a responding unit from an invalid TCP exception %o',
   async (plan) => {
     const { client, device } = await connectTo('ModbusTcp', [])
-    device.plan = () => ({ exception: 2, ...plan })
+    device.plan = (): Plan => ({ exception: 2, ...plan })
     const scan = await client.scanUnitIds({
       range: [1, 1],
       address: 0,

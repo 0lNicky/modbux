@@ -324,10 +324,6 @@ export class ModbusClient {
 
       this._clientState.connectState = 'connecting'
       this._dropRequests()
-      // Invalidate even the last in-flight chunk before its rejection is
-      // handled. There may be no next iteration to notice the lost port.
-      this.stopScanningUnitIds()
-      this.stopScanningRegisters()
       // Sends the state. A round that came due before the reconnect would
       // find no connection.
       this.stopPolling()
@@ -1764,7 +1760,7 @@ export class ModbusClient {
           ask
         )
       )
-      if (!asked || this._isStopped(scan)) return undefined
+      if (!asked || !this._mayScan(scan)) return undefined
 
       this._countScanStep()
     }
@@ -1849,7 +1845,7 @@ export class ModbusClient {
 
     this._transactionLog.log(transactionIdKey, errorMessage)
 
-    if (this._isStopped(scan)) return undefined
+    if (!this._mayScan(scan)) return undefined
     if (!data) return { rows: [], error: errorMessage }
     data = data.filter((row) => (isBooleanRegister(type) ? row.bit : row.hex !== '0000'))
     this._sendData(data)

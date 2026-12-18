@@ -19,7 +19,11 @@ function mismatch(request: Uint8Array, frame: Buffer): string | undefined {
   const code = frame[1]
   // modbus-serial accepts exceptions before checking unit and length.
   // A scan counts an exception as evidence that the requested unit exists.
-  if (code === (0x80 | request[1]!) && (frame[0] !== request[0] || frame.length !== 5)) {
+  if (
+    request[1] !== undefined &&
+    code === (0x80 | request[1]) &&
+    (frame[0] !== request[0] || frame.length !== 5)
+  ) {
     return 'Invalid exception response unit or length'
   }
   if (frame[0] !== request[0] || code !== request[1]) return
