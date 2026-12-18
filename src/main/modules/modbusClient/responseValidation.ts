@@ -17,6 +17,11 @@ interface ReceivingClient extends ModbusRTU {
 
 function mismatch(request: Uint8Array, frame: Buffer): string | undefined {
   const code = frame[1]
+  // modbus-serial accepts exceptions before checking unit and length.
+  // A scan counts an exception as evidence that the requested unit exists.
+  if (code === (0x80 | request[1]!) && (frame[0] !== request[0] || frame.length !== 5)) {
+    return 'Invalid exception response unit or length'
+  }
   if (frame[0] !== request[0] || code !== request[1]) return
   if (code === 1 || code === 2 || code === 3 || code === 4) {
     const quantity = Buffer.from(request).readUInt16BE(4)
@@ -39,7 +44,7 @@ function mismatch(request: Uint8Array, frame: Buffer): string | undefined {
 /**
  * Install once before open, so close/destroy remove the same listener.
  * modbus-serial supplies RTU-shaped frames even on TCP. Its debug request
- * is a Uint8Array. Leave exceptions and frame length errors to the library.
+ * is a Uint8Array. Leave ordinary frame length errors to the library.
  */
 export function validateResponses(client: ModbusRTU): void {
   const receiver = client as ReceivingClient
@@ -49,7 +54,8 @@ export function validateResponses(client: ModbusRTU): void {
     if (
       transaction?.request &&
       !transaction._timeoutFired &&
-      frame.length === transaction.nextLength
+      (frame.length === transaction.nextLength ||
+        (frame.length >= 5 && frame[1] === (0x80 | transaction.nextCode)))
     ) {
       const error = mismatch(transaction.request, frame)
       // Only intercept a semantic mismatch on an intact frame. Otherwise

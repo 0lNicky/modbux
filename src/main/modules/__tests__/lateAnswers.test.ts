@@ -55,6 +55,8 @@ interface Plan {
   silent?: boolean
   after?: number
   exception?: number
+  exceptionUnit?: number
+  extraByte?: boolean
   /** How often the answer is in what is sent, as from a gateway that asked twice. */
   copies?: number
   /** The registers of the answer, where they are not their own addresses. */
@@ -102,7 +104,12 @@ class Device {
         const answer =
           exception === undefined
             ? this._answer(request, adu, words)
-            : Buffer.from([request.unitId, 0x80 | request.code, exception])
+            : Buffer.from([
+                plan.exceptionUnit ?? request.unitId,
+                0x80 | request.code,
+                exception,
+                ...(plan.extraByte ? [0] : [])
+              ])
         send(Array.from({ length: copies }, () => answer))
       })
   }
@@ -875,5 +882,31 @@ describe.each<Protocol>(['ModbusTcp', ...RTU_FRAMED])(
       )
       expect(client.health.reconnectAttempt).toBe(1)
     })
+  }
+)
+
+it.each([{ exceptionUnit: 2 }, { extraByte: true }])(
+  'does not infer a responding unit from an invalid TCP exception %o',
+  async (plan) => {
+    const { client, device } = await connectTo('ModbusTcp', [])
+    device.plan = () => ({ exception: 2, ...plan })
+    const scan = await client.scanUnitIds({
+      range: [1, 1],
+      address: 0,
+      length: 1,
+      registerTypes: ['input_registers'],
+      timeout: TIMEOUT
+    })
+    expect(scan).toMatchObject({
+      stopped: false,
+      results: [
+        {
+          registerTypes: [],
+          refusedRegisterTypes: [],
+          errorMessage: { input_registers: expect.stringContaining('Invalid exception') }
+        }
+      ]
+    })
+    expect(client.health.lastResponseAt).toBeUndefined()
   }
 )
