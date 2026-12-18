@@ -1026,3 +1026,25 @@ it('warns about uncertain delivery after a sent MCP write loses its reply', asyn
   expect(textOf(result)).toMatch(/verify/i)
   await mcp.close()
 })
+
+it('ignores a stale deadline while a new unit scan waits on the same wire', async () => {
+  const { client, device } = await connectTo('ModbusTcp', [])
+  device.plan = onlyTheFirst(device, { after: 100 })
+  const params = {
+    range: [1, 1] as [number, number],
+    address: 0,
+    timeout: TIMEOUT,
+    length: 1,
+    registerTypes: ['holding_registers' as const]
+  }
+  const first = client.scanUnitIds(params)
+  await until(() => device.asked.length === 1)
+  client.stopScanningUnitIds()
+  const second = client.scanUnitIds({ ...params })
+  client.stopScanningUnitIds(params)
+  expect(await first).toMatchObject({ stopped: true, stoppedBy: 'user' })
+  expect(await second).toMatchObject({
+    stopped: false,
+    results: [{ id: 1, registerTypes: ['holding_registers'] }]
+  })
+})

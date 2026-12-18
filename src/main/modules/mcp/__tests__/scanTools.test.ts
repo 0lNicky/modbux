@@ -250,8 +250,37 @@ describe('client_scan_registers', () => {
       const result = jsonOf(await pending)
 
       expect(context.stopScanningRegisters).toHaveBeenCalledTimes(1)
+      expect(context.stopScanningRegisters.mock.calls[0]?.[0]).toBe(
+        context.scanRegisters.mock.calls[0]?.[0]
+      )
       expect(result).toMatchObject({ stopped: true, foundCount: 1 })
       expect(result.stoppedBy).toContain('deadline')
+    })
+
+    it('targets the same unit scan at the deadline', async () => {
+      const context = connected()
+      context.scanUnitIds.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            context.stopScanningUnitIds.mockImplementation(() =>
+              resolve({
+                scanned: true,
+                stopped: true,
+                stoppedBy: 'deadline',
+                results: []
+              })
+            )
+          })
+      )
+      const pending = tool('client_scan_unit_ids').call({ startUnitId: 1, endUnitId: 2 }, context)
+      await vi.advanceTimersByTimeAsync(SCAN_DEADLINE_MS - 1)
+      expect(context.stopScanningUnitIds).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(jsonOf(await pending).stoppedBy).toContain('deadline')
+      expect(context.stopScanningUnitIds).toHaveBeenCalledTimes(1)
+      expect(context.stopScanningUnitIds.mock.calls[0]?.[0]).toBe(
+        context.scanUnitIds.mock.calls[0]?.[0]
+      )
     })
 
     it('does not stop a scan that finished in time', async () => {

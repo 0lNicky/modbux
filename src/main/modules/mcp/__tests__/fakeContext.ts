@@ -72,8 +72,8 @@ export interface FakeContext extends McpToolContext {
   read: ReturnType<typeof vi.fn<() => Promise<ReadOutcome>>>
   scanRegisters: ReturnType<typeof vi.fn<McpToolContext['client']['scanRegisters']>>
   scanUnitIds: ReturnType<typeof vi.fn<McpToolContext['client']['scanUnitIds']>>
-  stopScanningRegisters: ReturnType<typeof vi.fn<() => void>>
-  stopScanningUnitIds: ReturnType<typeof vi.fn<() => void>>
+  stopScanningRegisters: ReturnType<typeof vi.fn<McpToolContext['client']['stopScanningRegisters']>>
+  stopScanningUnitIds: ReturnType<typeof vi.fn<McpToolContext['client']['stopScanningUnitIds']>>
   /** Sets `polling` when the stand-in client is connected and free, as the real one does. */
   startPollingWhenSettled: ReturnType<typeof vi.fn<() => Promise<boolean>>>
   stopPollingAndWait: ReturnType<typeof vi.fn<() => Promise<void>>>
@@ -132,8 +132,8 @@ export const fakeContext = (answers: CommandAnswers = {}): FakeContext => {
   const scanUnitIds = vi.fn<McpToolContext['client']['scanUnitIds']>(
     async (): Promise<ScanUnitIdsOutcome> => ({ scanned: true, stopped: false, results: [] })
   )
-  const stopScanningRegisters = vi.fn<() => void>()
-  const stopScanningUnitIds = vi.fn<() => void>()
+  const stopScanningRegisters = vi.fn<McpToolContext['client']['stopScanningRegisters']>()
+  const stopScanningUnitIds = vi.fn<McpToolContext['client']['stopScanningUnitIds']>()
   const startPollingWhenSettled = vi.fn<() => Promise<boolean>>(async () => {
     if (clientState.connectState === 'connected' && !clientOwner(clientState)) {
       clientState = { ...clientState, polling: true }
