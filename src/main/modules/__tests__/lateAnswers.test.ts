@@ -708,3 +708,46 @@ describe('a timeout over ModbusTcp', () => {
     expect(second.at - first.at).toBeLessThan(AT_ONCE)
   })
 })
+
+describe.each(RTU_FRAMED)('CRC precedence over %s', (protocol) => {
+  for (const code of [3, 6]) {
+    it.each(['bad CRC', 'mismatch', 'valid'])('FC' + code + ' response: %s', async (mode) => {
+      const group = aGroup('A', 10, 2)
+      const { client, device } = await connectTo(protocol, code === 3 ? [group] : [])
+      const valid = mode === 'valid'
+      const answer =
+        code === 6
+          ? Buffer.from([1, 6, 0, 10, 0, valid ? 7 : 42])
+          : Buffer.from([1, 3, valid ? 4 : 2, 0, 10, 0, 11])
+      const frame = mode === 'bad CRC' ? garbled(answer) : rtuFrames([answer])
+      device.receive = (_adu, send, sendGarbled): void => {
+        if (mode === 'bad CRC') sendGarbled?.(answer)
+        else send([answer])
+      }
+      const error = valid
+        ? undefined
+        : mode === 'bad CRC'
+          ? 'CRC error'
+          : expect.stringContaining(code === 6 ? 'echo' : 'byte count')
+      if (code === 6) {
+        const result = await client.writeRaw({
+          type: 'holding_registers',
+          address: 10,
+          words: [7],
+          single: true
+        })
+        expect(result).toEqual(valid ? { written: true } : { written: true, error })
+      } else {
+        expect(shown(await client.read())).toEqual([valid ? right(group) : 'A error'])
+      }
+      expect(client.transactions()).toMatchObject([
+        {
+          code,
+          timeout: false,
+          errorMessage: error,
+          responses: [frame.toString('hex').toUpperCase().match(/../g)?.join(' ')]
+        }
+      ])
+    })
+  }
+})

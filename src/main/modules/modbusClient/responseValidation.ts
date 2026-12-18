@@ -1,5 +1,6 @@
 import type { RawTransaction } from '@shared'
 import type ModbusRTU from 'modbus-serial'
+import crc16 from 'modbus-serial/utils/crc16'
 
 interface ReceivingClient extends ModbusRTU {
   _port: { _transactionIdRead: number }
@@ -51,7 +52,9 @@ export function validateResponses(client: ModbusRTU): void {
       frame.length === transaction.nextLength
     ) {
       const error = mismatch(transaction.request, frame)
-      if (error) {
+      // Only intercept a semantic mismatch on an intact frame. Otherwise
+      // let modbus-serial report and record its original CRC error.
+      if (error && frame.readUInt16LE(frame.length - 2) === crc16(frame.subarray(0, -2))) {
         clearTimeout(transaction._timeoutHandle)
         transaction._timeoutHandle = undefined
         transaction.responses?.push(Buffer.from(frame))
