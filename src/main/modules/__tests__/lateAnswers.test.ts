@@ -1345,7 +1345,7 @@ describe('port shut before close notification', () => {
       const release = device.holdClose()
       const reads = vi.spyOn(client['_client'], 'readHoldingRegisters')
       interrupt = (): void => {
-        interrupt = () => {}
+        interrupt = (): void => {}
         stream.close()
       }
       try {
@@ -1382,4 +1382,35 @@ describe('port shut before close notification', () => {
       }
     }
   )
+})
+
+it('attributes only the queued MCP write and its readback to failedTransactions', async () => {
+  const { client, device, appState } = await connectTo('ModbusTcp', [A])
+  const mcp = await connectInMemory({ ...fakeContext(), client, appState, allowWrites: () => true })
+  const receive = device.receive
+  let release: (() => void) | undefined
+  device.receive = (adu, send): void => {
+    device.receive = receive
+    receive(adu, (answers) => {
+      release = (): void => send(answers)
+    })
+  }
+  device.plan = ({ code }): Plan => ({
+    exception: code === 16 ? 2 : device.asked.length === 1 ? 4 : 3
+  })
+  client.startPolling()
+  await until(() => !!release)
+  const pending = mcp.callTool(writeCall)
+  await until(() => client.state.writing)
+  client.stopPolling()
+  release?.()
+  const result = await pending
+  await mcp.close()
+  expect(result.isError).toBe(true)
+  const own = [
+    { code: 16, exceptionCode: 2 },
+    { code: 3, exceptionCode: 3 }
+  ]
+  expect(client.transactions()).toMatchObject([{ code: 3, exceptionCode: 4 }, ...own])
+  expect(jsonOf(result).failedTransactions).toMatchObject(own)
 })

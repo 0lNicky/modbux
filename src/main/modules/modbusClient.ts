@@ -1449,13 +1449,19 @@ export class ModbusClient {
    * and a data type. Everything after the encoding is `write`'s: the guards,
    * the timeout, the transaction log and the read back.
    */
-  public writeRaw = (request: RawWriteRequest): Promise<WriteOutcome> => {
+  public writeRaw = (
+    request: RawWriteRequest,
+    onFailure?: (transactions: LoggedTransaction[]) => void
+  ): Promise<WriteOutcome> => {
     const { type, address, single } = request
     const length = request.type === 'coils' ? request.values.length : request.words.length
-    return this._writeOwningTheClient({ type, address, length }, (unitId) =>
-      request.type === 'coils'
-        ? this._writeCoil(unitId, address, request.values, single)
-        : this._writeWords(unitId, address, request.words, single)
+    return this._writeOwningTheClient(
+      { type, address, length },
+      (unitId) =>
+        request.type === 'coils'
+          ? this._writeCoil(unitId, address, request.values, single)
+          : this._writeWords(unitId, address, request.words, single),
+      onFailure
     )
   }
 
@@ -1471,7 +1477,8 @@ export class ModbusClient {
    */
   private _writeOwningTheClient = async (
     written: WrittenRange,
-    send: (unitId: number) => Promise<WriteAttempt>
+    send: (unitId: number) => Promise<WriteAttempt>,
+    onFailure?: (transactions: LoggedTransaction[]) => void
   ): Promise<WriteOutcome> => {
     // `writeFC5`, `writeFC6`, `writeFC15` and `writeFC16` answer a closed port
     // with a `PortNotOpenError` before they file a transaction, so a write down
@@ -1484,7 +1491,16 @@ export class ModbusClient {
     this._clientState.writing = true
     this._sendClientState()
     try {
-      return await this._holdingTheWire(() => this._writeAndReadBack(unitId, written, send))
+      return await this._holdingTheWire(async () => {
+        // A poll may finish while this write waits. Both boundaries must
+        // sit inside the wire lock, including the write's own readback.
+        const afterMark = this.transactionMark()
+        const outcome = await this._writeAndReadBack(unitId, written, send)
+        if (outcome.written && outcome.error !== undefined) {
+          onFailure?.(this.transactions({ afterMark, failedOnly: true }))
+        }
+        return outcome
+      })
     } finally {
       this._clientState.writing = false
       this._sendClientState()

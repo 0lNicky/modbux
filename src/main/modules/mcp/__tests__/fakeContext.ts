@@ -16,15 +16,9 @@ import {
   NumberRegisters,
   ReadGroups,
   ReadGroupStatus,
-  RegisterMapping,
-  WriteOutcome
+  RegisterMapping
 } from '@shared'
-import type {
-  RawWriteRequest,
-  ReadOutcome,
-  ScanRegistersOutcome,
-  ScanUnitIdsOutcome
-} from '../../modbusClient'
+import type { ReadOutcome, ScanRegistersOutcome, ScanUnitIdsOutcome } from '../../modbusClient'
 import { ServerFaults } from '../../modbusServer/faults'
 import { ServerRequestLog } from '../../modbusServer/requestLog'
 import type { DropConnectionsOutcome } from '../../modbusServer'
@@ -77,7 +71,7 @@ export interface FakeContext extends McpToolContext {
   /** Sets `polling` when the stand-in client is connected and free, as the real one does. */
   startPollingWhenSettled: ReturnType<typeof vi.fn<() => Promise<boolean>>>
   stopPollingAndWait: ReturnType<typeof vi.fn<() => Promise<void>>>
-  writeRaw: ReturnType<typeof vi.fn<(request: RawWriteRequest) => Promise<WriteOutcome>>>
+  writeRaw: ReturnType<typeof vi.fn<McpToolContext['client']['writeRaw']>>
   send: ReturnType<typeof vi.fn>
   /** What the stand-in client has logged, oldest first. `mark` counts them. */
   logTransaction: (transaction: LoggedTransaction) => void
@@ -143,7 +137,7 @@ export const fakeContext = (answers: CommandAnswers = {}): FakeContext => {
   const stopPollingAndWait = vi.fn<() => Promise<void>>(async () => {
     clientState = { ...clientState, polling: false }
   })
-  const writeRaw = vi.fn<(request: RawWriteRequest) => Promise<WriteOutcome>>(async () => ({
+  const writeRaw = vi.fn<McpToolContext['client']['writeRaw']>(async () => ({
     written: true
   }))
   const logged: LoggedTransaction[] = []

@@ -586,9 +586,11 @@ const clientWrite = defineTool({
       return toolError(connectionAdvice(context))
     }
 
-    const mark = context.client.transactionMark()
     const { unitId } = context.appState.connectionConfig
-    const outcome = await context.client.writeRaw(request.write)
+    let failedTransactions: object[] = []
+    const outcome = await context.client.writeRaw(request.write, (failures) => {
+      failedTransactions = failures
+    })
     if (!outcome.written)
       return toolError(
         outcome.reason === 'not_connected'
@@ -615,7 +617,7 @@ const clientWrite = defineTool({
         ...toolResult({
           ...answer,
           error: outcome.error,
-          ...failedSince(context, mark),
+          failedTransactions,
           ...(!refused && {
             guidance:
               advice +

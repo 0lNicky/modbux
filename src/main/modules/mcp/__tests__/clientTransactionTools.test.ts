@@ -167,8 +167,10 @@ describe('the failure of client_write', () => {
   it('carries the failed transactions logged during the call, with exceptionCode', async () => {
     const context = writable()
     context.logTransaction(transaction({ timestamp: 10, ...exception, unitId: 99 }))
-    context.writeRaw.mockImplementation(async () => {
-      context.logTransaction(transaction({ timestamp: 5000, code: 6, ...exception }))
+    context.writeRaw.mockImplementation(async (_request, onFailure) => {
+      const failed = transaction({ timestamp: 5000, code: 6, ...exception })
+      context.logTransaction(failed)
+      onFailure?.([failed])
       return { written: true, error: exception.errorMessage } as never
     })
     const client = await connectInMemory(context)
