@@ -1,5 +1,5 @@
 import { test as base, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { launchElectron, evaluateMain } from './launch'
+import { evaluateMain, launchElectron, mainWindow } from './launch'
 import { cleanServerState, navigateToHome } from './helpers'
 
 export type ElectronFixtures = {
@@ -97,6 +97,9 @@ export const test = base.extend<ElectronTestFixtures, ElectronFixtures>({
     // eslint-disable-next-line no-empty-pattern
     async ({}, use): Promise<void> => {
       const app = await launchElectron()
+      // Tracing reaches into every page, and the splash screen closing under it
+      // fails the start.
+      await mainWindow(app)
       if (tracing) await app.context().tracing.start({ snapshots: true })
 
       await evaluateMain(() =>
@@ -113,29 +116,7 @@ export const test = base.extend<ElectronTestFixtures, ElectronFixtures>({
 
   mainPage: [
     async ({ electronApp }, use): Promise<void> => {
-      let page: Page | undefined
-      let searchCount = 0
-
-      while (searchCount < 10) {
-        searchCount++
-
-        // Check BrowserWindow title (HTML <title> was removed to not override it)
-        const found = await evaluateMain(() =>
-          electronApp.evaluate(({ BrowserWindow }) =>
-            BrowserWindow.getAllWindows().some((w) => w.getTitle() === 'ModKit')
-          )
-        )
-
-        if (found && electronApp.windows().length === 1) {
-          page = electronApp.windows()[0]
-          break
-        }
-
-        await new Promise((r) => setTimeout(r, 1000))
-      }
-
-      if (!page) throw new Error('ModKit main window not found!')
-
+      const page = await mainWindow(electronApp)
       await page.waitForLoadState('domcontentloaded')
       await page.waitForTimeout(500)
 

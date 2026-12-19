@@ -1,7 +1,7 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { resolve } from 'path'
 import { loadServerConfig, selectUnitId } from '../../fixtures/helpers'
-import { launchElectron, evaluateMain } from '../../fixtures/launch'
+import { evaluateMain, launchElectron, mainWindow } from '../../fixtures/launch'
 
 const CONFIG_DIR = resolve(__dirname, '../../fixtures/config-files')
 const SERVER_CONFIG = resolve(CONFIG_DIR, 'server-integration.json')
@@ -19,23 +19,7 @@ async function launchApp(clearStorage = true): Promise<void> {
       )
     )
   }
-  // Wait for main window (check BrowserWindow title, not HTML title)
-  let searchCount = 0
-  while (searchCount < 10) {
-    searchCount++
-    const found = await evaluateMain(() =>
-      app.evaluate(({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows().some((w) => w.getTitle() === 'ModKit')
-      )
-    )
-    const [firstWindow] = app.windows()
-    if (found && firstWindow && app.windows().length === 1) {
-      page = firstWindow
-      break
-    }
-    await new Promise((r) => setTimeout(r, 1000))
-  }
-  if (!page) throw new Error('ModKit main window not found!')
+  page = await mainWindow(app)
   await page.waitForLoadState('domcontentloaded')
   await page.waitForTimeout(500)
 }

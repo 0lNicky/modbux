@@ -174,11 +174,10 @@ export function keepOutput(app: ElectronApplication): void {
 export async function launchElectron(userDataDir?: string): Promise<ElectronApplication> {
   const app = await electron.launch(launchOptions(userDataDir))
   keepOutput(app)
-  const reduceMotion = (page: Page): Promise<void> => page.emulateMedia({ reducedMotion: 'reduce' })
-  app.on('window', (page) => {
-    // A window closed before the emulation reached it has no motion left.
-    reduceMotion(page).catch(() => undefined)
-  })
+  // A window closed before the emulation reached it has no motion left.
+  const reduceMotion = (page: Page): Promise<void> =>
+    page.emulateMedia({ reducedMotion: 'reduce' }).catch(() => undefined)
+  app.on('window', reduceMotion)
   await Promise.all(app.windows().map(reduceMotion))
   return app
 }
