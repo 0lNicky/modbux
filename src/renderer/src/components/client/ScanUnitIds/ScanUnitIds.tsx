@@ -298,9 +298,7 @@ const ScanResultGrid = meme(() => {
       // them is not.
       disableColumnSorting
       sx={(theme) => ({
-        // The answer is the cell, not a badge inside it: green for a reply
-        // with data, amber for a unit that answered by refusing, red for one
-        // that said nothing at all.
+        '& .scan-gateway': { backgroundColor: alpha(theme.palette.info.main, 0.22) },
         '& .scan-answered': { backgroundColor: alpha(theme.palette.success.main, 0.22) },
         '& .scan-refused': { backgroundColor: alpha(theme.palette.warning.main, 0.22) },
         '& .scan-silent': { backgroundColor: alpha(theme.palette.error.main, 0.22) },

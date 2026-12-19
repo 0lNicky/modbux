@@ -1,4 +1,6 @@
 import z from 'zod'
+import { isFailedTransaction } from '../../modbusClient/transactionLog'
+import { connectionAdvice } from './connectionAdvice'
 import {
   acceptedPoints,
   AddressGroup,
@@ -157,9 +159,11 @@ const noReadGroups = (verb: 'read' | 'poll'): string =>
   `The client has no read groups, so there is nothing to ${verb}. Add one with client_add_read_group or client_apply_point_table.`
 
 /** Why a read put nothing on the wire, or brought back nothing to answer. */
-const READ_REFUSALS: Record<Extract<ReadOutcome, { read: false }>['reason'], string> = {
+const READ_REFUSALS: Record<
+  Exclude<Extract<ReadOutcome, { read: false }>['reason'], 'not_connected'>,
+  string
+> = {
   busy: 'The client is busy with another request. Try again once it has finished.',
-  not_connected: 'The client is not connected. Call client_connect first.',
   no_groups: noReadGroups('read'),
   superseded:
     'The client configuration changed while the read was on the wire, so its values describe a configuration that is gone. Read again.'
@@ -274,15 +278,6 @@ const clientGetTransactions = defineTool({
   }
 })
 
-/**
- * The failed transactions logged since `mark`, for a result that says a call
- * failed. Only the call that owns the client files transactions, so these are
- * its own.
- */
-const failedSince = (context: McpToolContext, mark: number): { failedTransactions: object[] } => ({
-  failedTransactions: context.client.transactions({ afterMark: mark, failedOnly: true })
-})
-
 /** One read group as `client_read_points` answers it. */
 interface GroupAnswer {
   id: string
@@ -290,7 +285,7 @@ interface GroupAnswer {
   address: number
   length: number
   byteOrder?: string
-  /** Null where the connection dropped before the group was asked for. */
+  /** Defensive fallback for a missing group in an otherwise completed round. */
   status: ReadGroupStatus | null
   /** Empty for every status but `ok`. */
   rows: PointRow[]
@@ -300,12 +295,12 @@ const clientReadPoints = defineTool({
   name: 'client_read_points',
   title: 'Read the client points',
   description:
-    'Read once from the connected device and answer the read groups of one register type (`registerType`, default the one the client shows), each with its id, name, start address, length, byte order, status (`ok`, `exception` with `exceptionCode`, `timeout` or `error`) and rows. A row has the raw 16-bit word (or the bit), and for an address the mapping gives a data type: its comment, scaling factor and the engineering value as the ModKit grid shows it. An unscaled int64 or uint64 value is a decimal string, so it keeps every digit. A row has no `value` where its group ends before the last register of the data type: make the group longer. A group that failed has no rows. Every read group of every register type is read. `unread` names the mapped addresses of the register type that got no row. The result is an error where the register type has read groups and none of them is `ok`. Compare the words with the expected value to check the byte order and scaling.',
+    'Read once from the connected device and answer the read groups of one register type (`registerType`, default the one the client shows), each with its id, name, start address, length, byte order, status (`ok`, `exception` with `exceptionCode`, `timeout` or `error`) and rows. A row has the raw 16-bit word (or the bit), and for an address the mapping gives a data type: its comment, scaling factor and the engineering value as the ModKit grid shows it. An unscaled int64 or uint64 value is a decimal string, so it keeps every digit. A row has no `value` where its group ends before the last register of the data type: make the group longer. A group that failed has no rows. A connection loss interrupts the read and returns an error without partial results. Every read group of every register type is read. `unread` names the mapped addresses of the register type that got no row. The result is an error if a group is missing from the response or the selected type has groups and none of them is `ok`. Compare the words with the expected value to check the byte order and scaling.',
   inputSchema: { registerType: RegisterTypeSchema.optional() },
   annotations: { readOnlyHint: true, openWorldHint: true },
   run: async (input, context) => {
     const state = context.client.state
-    if (state.connectState !== 'connected') return toolError(READ_REFUSALS.not_connected)
+    if (state.connectState !== 'connected') return toolError(connectionAdvice(context))
     const owner = clientOwner(state)
     if (owner) return toolError(`Cannot read during ${owner}. Try again once it has finished.`)
 
@@ -316,9 +311,17 @@ const clientReadPoints = defineTool({
     const groups = context.appState.readGroups[type]
     const { unitId } = context.appState.connectionConfig
 
-    const mark = context.client.transactionMark()
-    const outcome = await context.client.read()
-    if (!outcome.read) return toolError(READ_REFUSALS[outcome.reason])
+    // A stopped poll can still log its reply while this read waits for the wire.
+    const failedTransactions: object[] = []
+    const outcome = await context.client.read(undefined, (transaction) => {
+      if (isFailedTransaction(transaction)) failedTransactions.push(transaction)
+    })
+    if (!outcome.read) {
+      if (outcome.reason === 'not_connected') {
+        return toolError('The read was interrupted. ' + connectionAdvice(context))
+      }
+      return toolError(READ_REFUSALS[outcome.reason])
+    }
 
     const base = Number(addressBase)
     const results = new Map(outcome.results.map((result) => [result.groupId, result]))
@@ -345,8 +348,11 @@ const clientReadPoints = defineTool({
       groups: answered,
       unread: unreadAddresses(context, type, rows)
     }
-    if (answered.length > 0 && !answered.some(({ status }) => status?.outcome === 'ok')) {
-      return { ...toolResult({ ...answer, ...failedSince(context, mark) }), isError: true }
+    if (
+      answered.some(({ status }) => status === null) ||
+      (answered.length > 0 && !answered.some(({ status }) => status?.outcome === 'ok'))
+    ) {
+      return { ...toolResult({ ...answer, failedTransactions }), isError: true }
     }
     return toolResult(answer)
   }
@@ -371,9 +377,11 @@ const clientStartPolling = defineTool({
   run: async (_input, context) => {
     const { client } = context
     if (client.state.connectState === 'connecting') {
-      return toolError('The client is reconnecting. Try again once it has connected.')
+      return toolError(
+        'The client is connecting or reconnecting. Wait for the connection to finish.'
+      )
     }
-    if (client.state.connectState !== 'connected') return toolError(READ_REFUSALS.not_connected)
+    if (client.state.connectState !== 'connected') return toolError(connectionAdvice(context))
     if (client.state.polling) return toolResult({ polling: true, message: 'Already polling' })
     const owner = clientOwner(client.state)
     if (owner) return toolError(`Cannot poll during ${owner}. Try again once it has finished.`)
@@ -384,8 +392,9 @@ const clientStartPolling = defineTool({
     // stop that arrives while this waits cancels the start.
     const started = await client.startPollingWhenSettled()
     if (!started) {
+      if (connectState(context) !== 'connected') return toolError(connectionAdvice(context))
       return toolError(
-        'The poll did not start. The client may have disconnected; check client_get_config.'
+        'The poll did not start. The start was cancelled or refused. Check client_get_config.'
       )
     }
     return toolResult({ polling: true })
@@ -526,8 +535,10 @@ const clientApplyPointTable = defineTool({
 // client_write
 
 /** What `client_write` says about a write that went nowhere. */
-const WRITE_REFUSALS: Record<Extract<WriteOutcome, { written: false }>['reason'], string> = {
-  not_connected: 'The client is not connected. Call client_connect first.',
+const WRITE_REFUSALS: Record<
+  Exclude<Extract<WriteOutcome, { written: false }>['reason'], 'not_connected'>,
+  string
+> = {
   busy: 'The client is busy with another request. Try again once it has finished.',
   refused: 'ModKit refused the write before it went out; the window says why.'
 }
@@ -567,13 +578,20 @@ const clientWrite = defineTool({
     const request = clientWriteRequest(input, context)
     if (typeof request === 'string') return toolError(request)
     if (context.client.state.connectState !== 'connected') {
-      return toolError(WRITE_REFUSALS.not_connected)
+      return toolError(connectionAdvice(context))
     }
 
-    const mark = context.client.transactionMark()
     const { unitId } = context.appState.connectionConfig
-    const outcome = await context.client.writeRaw(request.write)
-    if (!outcome.written) return toolError(WRITE_REFUSALS[outcome.reason])
+    let failedTransactions: object[] = []
+    const outcome = await context.client.writeRaw(request.write, (failures) => {
+      failedTransactions = failures
+    })
+    if (!outcome.written)
+      return toolError(
+        outcome.reason === 'not_connected'
+          ? connectionAdvice(context)
+          : WRITE_REFUSALS[outcome.reason]
+      )
     const answer = {
       registerType: request.write.type,
       address: request.write.address,
@@ -584,8 +602,23 @@ const clientWrite = defineTool({
       ...request.encoded
     }
     if (outcome.error !== undefined) {
+      // Only the write's own exception can establish refusal. Readback
+      // transactions may also be in the log. An ACK or a gateway timeout
+      // leaves execution uncertain even if the connection is still open.
+      const refused =
+        outcome.exceptionCode !== undefined && [1, 2, 3, 6, 10].includes(outcome.exceptionCode)
+      const advice = connectState(context) === 'connected' ? '' : connectionAdvice(context) + ' '
       return {
-        ...toolResult({ ...answer, error: outcome.error, ...failedSince(context, mark) }),
+        ...toolResult({
+          ...answer,
+          error: outcome.error,
+          failedTransactions,
+          ...(!refused && {
+            guidance:
+              advice +
+              'The write may have reached the device. Do not automatically resend it. Verify device state before considering another write.'
+          })
+        }),
         isError: true
       }
     }

@@ -212,7 +212,7 @@ export type WriteParameters = z.infer<typeof WriteParametersSchema>
  */
 export type WriteOutcome =
   | { written: false; reason: 'not_connected' | 'busy' | 'refused' }
-  | { written: true; error?: string }
+  | { written: true; error?: string; exceptionCode?: number }
 
 //
 //

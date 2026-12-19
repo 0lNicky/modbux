@@ -82,6 +82,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A connect that timed out no longer sends your writes to that device.** Over
+  Modbus TCP and RTU over TCP, a connect that timed out could still open
+  afterwards. The next Connect, to any host or port, then said "Already
+  connected" and sent every read and write to the device that timed out. A
+  connect that times out is now closed for good, and the next Connect opens a
+  connection of its own.
+- **Cancelling a connect an agent started no longer blocks the agent.** When an
+  MCP `client_connect` was still opening over Modbus TCP or RTU over TCP and you
+  pressed Cancel, that connect never answered. Every MCP command the window
+  carries out after it then failed after 10 seconds, adding a read group
+  included. The connect now answers that it was cancelled, and the next command
+  runs.
+- **A disconnect the device does not finish no longer holds on to it.** Over
+  Modbus TCP and RTU over TCP, a device that kept its end of the connection
+  open after you pressed Disconnect left the client holding that connection.
+  The next Connect, to any host or port, said "Already connected" and went on
+  talking to that device. The client now drops such a connection after the
+  disconnect times out, and the next Connect opens a connection of its own.
+- **A Modbus TCP device that resets the connection is shown as lost.** When the
+  device reset the connection rather than closing it, the client went on
+  showing Connected and never reconnected. A poll running at the time stopped
+  and showed Disconnected. A reset now reconnects the way a close does, and a
+  poll that was running resumes.
+- **Cancelling an automatic reconnect cancels it for good.** When you pressed
+  Cancel while the client waited between two reconnect attempts, the next
+  Connect you pressed that failed started reconnecting by itself. It now fails
+  once and shows Disconnected.
+- **The client makes every reconnect attempt it counts.** After a connection
+  was lost, the window counted up to "Reconnecting (5/5)" while the client made
+  four attempts and gave up without the fifth. It now makes all five, each
+  number shown is the attempt that goes out. It waits 3 seconds after each
+  failed attempt, so it gives up about 15 seconds after the connection was lost
+  where every attempt is refused at once, and about 30 seconds where every
+  attempt times out after its 3 seconds.
+- **A point table that makes too many read groups leaves the client as it was.**
+  When an agent's `client_apply_point_table` named another unit id and its
+  table made more than 256 read groups of one type, the table was refused but
+  every group's status was gone, in the window and in `client_list_read_groups`,
+  and so were the values and scan results in the window. The table is now
+  refused before anything changes.
+- **A read group no longer shows another device's last success.** After you
+  switched the host, the TCP port, the COM port or the protocol and kept the
+  unit id, every group kept the time it last read OK and its failures in a row
+  from the device before, in the window and in MCP `client_list_read_groups`.
+  Changing any of them now clears every group's status, values and scan
+  results, the way changing the unit id does.
 - **Over RTU, a late answer no longer shows up as another group's values.** An
   RTU frame does not say which request it answers, so an answer that came after
   its timeout was taken by the next group, and every group after it could show

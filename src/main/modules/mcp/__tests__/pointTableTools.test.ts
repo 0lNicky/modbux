@@ -379,12 +379,15 @@ describe('client_write', () => {
     })
 
     const words = createRegisters('float', 2305, byteOrderFlags('CDAB'))
-    expect(context.writeRaw).toHaveBeenCalledWith({
-      type: 'holding_registers',
-      address: 10,
-      words,
-      single: false
-    })
+    expect(context.writeRaw).toHaveBeenCalledWith(
+      {
+        type: 'holding_registers',
+        address: 10,
+        words,
+        single: false
+      },
+      expect.any(Function)
+    )
     expect(jsonOf(result)).toEqual({
       registerType: 'holding_registers',
       address: 10,
@@ -424,12 +427,15 @@ describe('client_write', () => {
       arguments: { address: 1, registerType: 'holding_registers', words: [0xffff], single: true }
     })
 
-    expect(context.writeRaw).toHaveBeenCalledWith({
-      type: 'holding_registers',
-      address: 1,
-      words: [0xffff],
-      single: true
-    })
+    expect(context.writeRaw).toHaveBeenCalledWith(
+      {
+        type: 'holding_registers',
+        address: 1,
+        words: [0xffff],
+        single: true
+      },
+      expect.any(Function)
+    )
   })
 
   it('writes coils, by a modicon address', async () => {
@@ -441,12 +447,15 @@ describe('client_write', () => {
       arguments: { address: '00003', notation: 'modicon', coils: [true, false] }
     })
 
-    expect(context.writeRaw).toHaveBeenCalledWith({
-      type: 'coils',
-      address: 2,
-      values: [true, false],
-      single: false
-    })
+    expect(context.writeRaw).toHaveBeenCalledWith(
+      {
+        type: 'coils',
+        address: 2,
+        values: [true, false],
+        single: false
+      },
+      expect.any(Function)
+    )
     expect(jsonOf(result)).toMatchObject({ registerType: 'coils', coils: [true, false] })
   })
 
@@ -529,7 +538,10 @@ describe('client_write', () => {
     ['not_connected', 'The client is not connected. Call client_connect first.']
   ] as const)('answers a write that did not go out (%s) as an error', async (reason, message) => {
     const context = writable()
-    context.writeRaw.mockResolvedValueOnce({ written: false, reason })
+    context.writeRaw.mockImplementationOnce(async () => {
+      if (reason === 'not_connected') context.setClientState({ connectState: 'disconnected' })
+      return { written: false, reason }
+    })
     const client = await connectInMemory(context)
 
     const result = await client.callTool({

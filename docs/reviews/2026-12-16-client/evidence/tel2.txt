@@ -1,0 +1,90 @@
+[ [ 'ModKit', false, 0 ] ] SERVER
+CLIENT
+SAVE PROJECT
+OPEN PROJECT
+
+ModKit
+
+43.3.0
+start 1797435001789
+1797435005188 CONNECT ADD GROUP
+GROUP FROM MAPPING
+POLL
+READ
+VIEW
+​
+CLEAR
+SHOW LOG
+Address (0-based)
+Data Type
+Value
+Scale
+HEX
+BIN
+Comment
+No read group to show
+Last transaction time: n/a
+
+Rows per page:
+
+100
+
+0–0 of 0
+
+TelnetPort Connection Timed Out.
+A connected 1797435006085
+1797435006594 CONNECT ADD GROUP
+GROUP FROM MAPPING
+POLL
+READ
+VIEW
+​
+CLEAR
+SHOW LOG
+Address (0-based)
+Data Type
+Value
+Scale
+HEX
+BIN
+Comment
+No read group to show
+Last transaction time: n/a
+
+Rows per page:
+
+100
+
+0–0 of 0
+
+TelnetPort Connection Timed Out.
+dresses that have a data type.
+
+ADD GROUP
+GROUP FROM MAPPING
+POLL
+READ
+VIEW
+​
+CLEAR
+SHOW LOG
+Address (0-based)
+Data Type
+Value
+Scale
+HEX
+BIN
+Comment
+No read group to show
+Last transaction time: n/a
+
+Rows per page:
+
+100
+
+0–0 of 0
+
+TelnetPort Connection Timed Out.
+Already connected
+[ 'getReadGroupState', 'setReadGroups', 'read' ]
+A received 01050007ff003dfb

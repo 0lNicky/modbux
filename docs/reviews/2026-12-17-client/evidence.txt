@@ -1,0 +1,136 @@
+43784bce | Electron + MCP | 55-retry | 節錄
+cancel [
+  { isError: false, text: '{\n  "connectState": "connected"\n}' },
+  { isError: false, text: '{\n  "connectState": "disconnected"\n}' }
+] 1321
+{ isError: false, text: '{\n  "connectState": "connected"\n}' }
+request 0 0 2
+request 0 2 2
+{
+  isError: false,
+  text: '{\n' +
+    '  "unitId": 0,\n' +
+    '  "registerType": "holding_registers",\n' +
+    '  "range": [\n' +
+    '    0,\n' +
+    '    2\n' +
+    '  ],\n' +
+    '  "foundCount": 2,\n' +
+    '  "found": [\n' +
+    '    {\n' +
+    '      "address": 0,\n' +
+    '      "word": 42,\n' +
+    '      "hex": "002a"\n' +
+    '    },\n' +
+    '    {\n' +
+    '      "address": 1,\n' +
+    '      "word": 42,\n' +
+    '      "hex": "002a"\n' +
+    '    }\n' +
+    '  ],\n' +
+    '  "truncated": false,\n' +
+    '  "stopped": false,\n' +
+    '  "failedChunks": 1,\n' +
+    '  "errors": [\n' +
+    '    "Modbus exception 2: Illegal data address (register not supported by device)"\n' +
+    '  ]\n' +
+    '}'
+}
+request 0 0 1
+request 0 1 1
+request 0 2 1
+{
+  isError: false,
+  text: '{\n' +
+    '  "unitId": 0,\n' +
+    '  "registerType": "holding_registers",\n' +
+    '  "range": [\n' +
+    '    0,\n' +
+    '    2\n' +
+    '  ],\n' +
+    '  "foundCount": 3,\n' +
+    '  "found": [\n' +
+    '    {\n' +
+    '      "address": 0,\n' +
+    '      "word": 42,\n' +
+    '      "hex": "002a"\n' +
+    '    },\n' +
+    '    {\n' +
+    '      "address": 1,\n' +
+    '      "word": 42,\n' +
+    '      "hex": "002a"\n' +
+    '    },\n' +
+    '    {\n' +
+    '      "address": 2,\n' +
+    '      "word": 42,\n' +
+    '      "hex": "002a"\n' +
+    '    }\n' +
+    '  ],\n' +
+    '  "truncated": false,\n' +
+    '  "stopped": false,\n' +
+    '  "failedChunks": 0,\n' +
+    '  "errors": []\n' +
+    '}'
+}
+{
+  isError: false,
+  text: '{\n' +
+    '  "registerType": "holding_registers",\n' +
+    '  "group": {\n' +
+    '    "id": "62f8b028-1bdf-447d-b19c-4023edb61b95",\n' +
+    '    "name": "Meter",\n' +
+    '    "address": 0,\n' +
+    '    "length": 1,\n' +
+    '    "byteOrder": "ABCD"\n' +
+    '  }\n' +
+    '}'
+}
+request 0 0 1
+{ isError: false, text: '{\n  "polling": true\n}' }
+before {
+  connectState: 'connected',
+  polling: false,
+  scanningUnitIds: false,
+  scanningRegisters: false,
+  reading: false,
+  writing: false
+}
+request 0 0 1
+during {
+  connectState: 'connected',
+  polling: false,
+  scanningUnitIds: false,
+  scanningRegisters: false,
+  reading: true,
+  writing: false
+}
+final {
+  connectState: 'connected',
+  polling: false,
+  scanningUnitIds: false,
+  scanningRegisters: false,
+  reading: false,
+  writing: false
+}
+
+53-probe | DNS 持續等待 | 節錄
+answers [
+  {
+    isError: true,
+    text: 'Not connected (disconnected): TCP Connection Timed Out'
+  },
+  { isError: false, text: '{\n  "connectState": "disconnected"\n}' },
+  {
+    isError: false,
+    text: '{\n' +
+      '  "registerType": "holding_registers",\n' +
+      '  "group": {\n' +
+      '    "id": "123a8632-4cd5-452e-b8f3-0a027bf69a57",\n' +
+      '    "name": "Late",\n' +
+      '    "address": 0,\n' +
+      '    "length": 8,\n' +
+      '    "byteOrder": "ABCD"\n' +
+      '  }\n' +
+      '}'
+  }
+] 3014

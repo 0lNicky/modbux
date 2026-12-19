@@ -6,6 +6,8 @@
  * `RTUBufferedPort` on serialport's mock binding, which replaces the hardware
  * and nothing above it.
  */
+import { connectInMemory, fakeContext, textOf, jsonOf } from '../mcp/__tests__/fakeContext'
+import { McpService } from '../mcp/mcpService'
 import net from 'net'
 import type { AddressInfo } from 'net'
 import ModbusRTU from 'modbus-serial'
@@ -13,6 +15,7 @@ import { SerialPortMock } from 'serialport'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   emptyReadGroups,
+  type McpSettings,
   type Protocol,
   type ReadGroup,
   type ReadGroupResult,
@@ -20,6 +23,7 @@ import {
 } from '@shared'
 import type { Windows } from '../../windows'
 import { AppState } from '../../state'
+import { socketOf } from '../modbusClient/portSocket'
 import { ModbusClient, type ReadOutcome } from '../modbusClient'
 
 const TIMEOUT = 300
@@ -55,6 +59,8 @@ interface Plan {
   silent?: boolean
   after?: number
   exception?: number
+  exceptionUnit?: number
+  extraByte?: boolean
   /** How often the answer is in what is sent, as from a gateway that asked twice. */
   copies?: number
   /** The registers of the answer, where they are not their own addresses. */
@@ -68,6 +74,11 @@ interface Plan {
  * Register n holds n, so a row says which request it answers.
  */
 class Device {
+  public holdClose = (): (() => void) => {
+    throw new Error('no serial port')
+  }
+  public failNextClose = (): void => {}
+  public tcpIds: number[] = []
   public asked: AskedFor[] = []
   /** How a request is answered: after 5 ms, with its values, where it says nothing else. */
   public plan: (request: AskedFor) => Plan = () => ({})
@@ -101,7 +112,12 @@ class Device {
         const answer =
           exception === undefined
             ? this._answer(request, adu, words)
-            : Buffer.from([request.unitId, 0x80 | request.code, exception])
+            : Buffer.from([
+                plan.exceptionUnit ?? request.unitId,
+                0x80 | request.code,
+                exception,
+                ...(plan.extraByte ? [0] : [])
+              ])
         send(Array.from({ length: copies }, () => answer))
       })
   }
@@ -164,7 +180,11 @@ const rtuOverTcpDevice = (device: Device): Promise<number> => {
 }
 
 const tcpDevice = (device: Device): Promise<number> =>
-  listen((frame, socket) =>
+  listen((frame, socket) => {
+    device.tcpIds.push(frame.readUInt16BE(0))
+    device.drop = (): void => {
+      socket.destroy()
+    }
     device.receive(frame.subarray(6), (answers) => {
       for (const answer of answers) {
         const header = Buffer.from(frame.subarray(0, 6))
@@ -172,7 +192,7 @@ const tcpDevice = (device: Device): Promise<number> =>
         socket.write(Buffer.concat([header, answer]))
       }
     })
-  )
+  })
 
 const SERIAL_PATH = '/dev/late-answers'
 const OTHER_PATH = '/dev/late-answers-2'
@@ -190,6 +210,26 @@ const serialDevices = (devices: Record<string, Device>): void => {
       const device = devices[options.path]
       if (!device) throw new Error(`no device on ${options.path}`)
       lines.set(options.path, port)
+      device.holdClose = (): (() => void) => {
+        const close = port.close.bind(port)
+        let release = (): void => {}
+        const gate = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        vi.spyOn(port, 'close').mockImplementationOnce(async () => {
+          await close()
+          await gate
+        })
+        return release
+      }
+      device.failNextClose = (): void => {
+        // bindings-cpp clears fd before awaiting the native close, even on failure.
+        const close = port.close.bind(port)
+        vi.spyOn(port, 'close').mockImplementationOnce(async () => {
+          await close()
+          throw new Error('binding close failed')
+        })
+      }
       const send = (frames: Buffer): void => {
         const line = lines.get(options.path)
         if (line?.isOpen) line.emitData(frames)
@@ -233,7 +273,8 @@ const aGroup = (id: string, address: number, length: number): ReadGroup => ({
 
 const connectTo = async (
   protocol: Protocol,
-  groups: ReadGroup[]
+  groups: ReadGroup[],
+  onEvent?: (event: string) => void
 ): Promise<{
   device: Device
   /** Behind `OTHER_PATH`, and behind nothing yet over TCP. */
@@ -261,7 +302,10 @@ const connectTo = async (
 
   const sent: unknown[][] = []
   const windows = {
-    send: (event: string, payload: unknown) => sent.push([event, payload])
+    send: (event: string, payload: unknown) => {
+      sent.push([event, payload])
+      onEvent?.(event)
+    }
   } as unknown as Windows
   const client = new ModbusClient({ appState, windows })
   await client.connect()
@@ -707,4 +751,804 @@ describe('a timeout over ModbusTcp', () => {
     if (!first || !second) throw new Error('both reads should have gone out')
     expect(second.at - first.at).toBeLessThan(AT_ONCE)
   })
+})
+
+describe.each(RTU_FRAMED)('CRC precedence over %s', (protocol) => {
+  for (const code of [3, 6]) {
+    it.each(['bad CRC', 'mismatch', 'valid'])('FC' + code + ' response: %s', async (mode) => {
+      const group = aGroup('A', 10, 2)
+      const { client, device } = await connectTo(protocol, code === 3 ? [group] : [])
+      const valid = mode === 'valid'
+      const answer =
+        code === 6
+          ? Buffer.from([1, 6, 0, 10, 0, valid ? 7 : 42])
+          : Buffer.from([1, 3, valid ? 4 : 2, 0, 10, 0, 11])
+      const frame = mode === 'bad CRC' ? garbled(answer) : rtuFrames([answer])
+      device.receive = (_adu, send, sendGarbled): void => {
+        if (mode === 'bad CRC') sendGarbled?.(answer)
+        else send([answer])
+      }
+      const error = valid
+        ? undefined
+        : mode === 'bad CRC'
+          ? 'CRC error'
+          : expect.stringContaining(code === 6 ? 'echo' : 'byte count')
+      if (code === 6) {
+        const result = await client.writeRaw({
+          type: 'holding_registers',
+          address: 10,
+          words: [7],
+          single: true
+        })
+        expect(result).toEqual(valid ? { written: true } : { written: true, error })
+      } else {
+        expect(shown(await client.read())).toEqual([valid ? right(group) : 'A error'])
+      }
+      expect(client.transactions()).toMatchObject([
+        {
+          code,
+          timeout: false,
+          errorMessage: error,
+          responses: [frame.toString('hex').toUpperCase().match(/../g)?.join(' ')]
+        }
+      ])
+    })
+  }
+})
+
+describe('TCP transaction id exhaustion', () => {
+  const exhaust = (client: ModbusClient, spare = 0): void => {
+    const pool = client['_tcpTransactions']
+    if (!pool) throw new Error('expected a TCP transaction pool')
+    for (let id = spare; id < 65536; id++) pool['retired'].add(id)
+    client['_reconnectDelay'] = 100
+  }
+
+  it('fails the read immediately and reconnects once with a new pool', async () => {
+    const { client, device, sent } = await connectTo('ModbusTcp', [A])
+    exhaust(client)
+    expect(await client.read()).toEqual({ read: false, reason: 'not_connected' })
+    expect(client.state.connectState).toBe('connecting')
+    expect(JSON.stringify(sent)).toContain('transaction IDs exhausted')
+    await until(() => client.state.connectState === 'connected')
+    expect(client.health.reconnectAttempt).toBe(1)
+    expect(shown(await client.read())).toEqual([right(A)])
+    expect(device.asked).toHaveLength(1)
+  })
+
+  it('does not report a partial round as successful', async () => {
+    const { client, device } = await connectTo('ModbusTcp', [A, B])
+    exhaust(client, 1)
+    device.plan = (): Plan => ({ silent: true })
+    expect(await client.read()).toEqual({ read: false, reason: 'not_connected' })
+    expect(device.asked).toHaveLength(1)
+  })
+
+  it('refuses a write before sending and allows cancelling the reconnect', async () => {
+    const { client, device } = await connectTo('ModbusTcp', [])
+    exhaust(client)
+    expect(
+      await client.writeRaw({ type: 'coils', address: 2, single: true, values: [true] })
+    ).toEqual({ written: false, reason: 'not_connected' })
+    expect(client.state.connectState).toBe('connecting')
+    await client.disconnect()
+    await sleep(150)
+    expect(client.state.connectState).toBe('disconnected')
+    expect(device.asked).toHaveLength(0)
+  })
+
+  it('ends a scan and releases the client', async () => {
+    const { client } = await connectTo('ModbusTcp', [])
+    exhaust(client)
+    expect(
+      await client.scanRegisters({
+        registerType: 'holding_registers',
+        addressRange: [0, 1],
+        length: 2,
+        timeout: TIMEOUT
+      })
+    ).toMatchObject({ stopped: true, found: [] })
+    expect(client.state.connectState).toBe('connecting')
+    expect(client.state.scanningRegisters).toBe(false)
+  })
+
+  it('resumes polling on the replacement connection', async () => {
+    const { client, device } = await connectTo('ModbusTcp', [A])
+    exhaust(client)
+    client.startPolling()
+    await until(() => device.asked.length > 0)
+    await client.stopPollingAndWait()
+    expect(client.health.reconnectAttempt).toBe(1)
+  })
+})
+
+it('skips a timed-out TCP id at 16-bit wrap while its answer arrives', async () => {
+  const { client, device } = await connectTo('ModbusTcp', [A, B])
+  const pool = client['_tcpTransactions']
+  if (!pool) throw new Error('expected a TCP transaction pool')
+  pool['current'] = 65534
+  device.plan = onlyTheFirst(device, { after: LATE })
+  expect(shown(await client.read({ groupIds: ['A'] }))).toEqual(['A timeout'])
+  // Fast-forward the successful requests between two visits to the same id.
+  pool['current'] = 65534
+  expect(shown(await client.read({ groupIds: ['B'] }))).toEqual([right(B)])
+  expect(device.tcpIds).toEqual([65535, 0])
+  await client.disconnect()
+  await client.connect()
+  expect(shown(await client.read({ groupIds: ['A'] }))).toEqual([right(A)])
+  expect(device.tcpIds).toEqual([65535, 0, 1])
+})
+
+it.each<Protocol>(['ModbusTcp', ...RTU_FRAMED])(
+  'accepts the FC05 ON echo over %s',
+  async (protocol) => {
+    const { client, device } = await connectTo(protocol, [])
+    expect(
+      await client.writeRaw({ type: 'coils', single: true, values: [true], address: 3 })
+    ).toEqual({ written: true })
+    expect(device.asked).toMatchObject([{ code: 5, address: 3, length: 0xff00 }])
+  }
+)
+
+describe.each<Protocol>(['ModbusTcp', ...RTU_FRAMED])(
+  'loss during the final scan request over %s',
+  (protocol) => {
+    it.each(['units', 'registers'])('reports interrupted %s scan', async (kind) => {
+      const { client, device } = await connectTo(protocol, [])
+      device.plan = (): Plan => ({ silent: true })
+      const scan =
+        kind === 'units'
+          ? client.scanUnitIds({
+              range: [1, 1],
+              address: 0,
+              length: 1,
+              registerTypes: ['holding_registers'],
+              timeout: TIMEOUT
+            })
+          : client.scanRegisters({
+              addressRange: [0, 0],
+              length: 1,
+              registerType: 'holding_registers',
+              timeout: TIMEOUT
+            })
+      await until(() => device.asked.length === 1)
+      device.drop()
+      expect(await scan).toMatchObject(
+        kind === 'units'
+          ? { stopped: true, stoppedBy: 'disconnect', results: [] }
+          : { stopped: true, stoppedBy: 'disconnect', found: [] }
+      )
+      expect(client.health.reconnectAttempt).toBe(1)
+    })
+  }
+)
+
+it.each([{ exceptionUnit: 2 }, { extraByte: true }])(
+  'does not infer a responding unit from an invalid TCP exception %o',
+  async (plan) => {
+    const { client, device } = await connectTo('ModbusTcp', [])
+    device.plan = (): Plan => ({ exception: 2, ...plan })
+    const scan = await client.scanUnitIds({
+      range: [1, 1],
+      address: 0,
+      length: 1,
+      registerTypes: ['input_registers'],
+      timeout: TIMEOUT
+    })
+    expect(scan).toMatchObject({
+      stopped: false,
+      results: [
+        {
+          registerTypes: [],
+          refusedRegisterTypes: [],
+          errorMessage: { input_registers: expect.stringContaining('Invalid exception') }
+        }
+      ]
+    })
+    expect(client.health.lastResponseAt).toBeUndefined()
+    const mcp = await connectInMemory({ ...fakeContext(), client })
+    const log = jsonOf(
+      await mcp.callTool({ name: 'client_get_transactions', arguments: { failedOnly: true } })
+    )
+    await mcp.close()
+    expect(log.transactions).toMatchObject([
+      {
+        unitId: 1,
+        responses: [expect.stringContaining('84 02')],
+        errorMessage: expect.stringContaining('Invalid exception')
+      }
+    ])
+    expect(log.transactions).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ exceptionCode: expect.any(Number) })])
+    )
+  }
+)
+
+it('keeps gateway exceptions separate from target replies and mixed successes', async () => {
+  const { client, device } = await connectTo('ModbusTcp', [])
+  device.plan = ({ unitId, code }): Plan =>
+    unitId === 3 && code === 3 ? {} : { exception: unitId === 1 ? 10 : unitId === 2 ? 2 : 11 }
+  const scan = await client.scanUnitIds({
+    range: [1, 3],
+    address: 0,
+    length: 1,
+    registerTypes: ['holding_registers', 'input_registers'],
+    timeout: TIMEOUT
+  })
+  expect(scan).toMatchObject({
+    results: [
+      {
+        registerTypes: [],
+        refusedRegisterTypes: [],
+        gatewayErrors: [{ exceptionCode: 10 }, { exceptionCode: 10 }],
+        errorMessage: { holding_registers: expect.stringContaining('exception 10') }
+      },
+      { registerTypes: [], refusedRegisterTypes: ['holding_registers', 'input_registers'] },
+      {
+        registerTypes: ['holding_registers'],
+        refusedRegisterTypes: [],
+        gatewayErrors: [{ registerType: 'input_registers', exceptionCode: 11 }],
+        errorMessage: { input_registers: expect.stringContaining('exception 11') }
+      }
+    ]
+  })
+})
+
+it('keeps a user stop when an old deadline fires during a replacement scan', async () => {
+  const { client, device } = await connectTo('ModbusTcp', [])
+  device.plan = onlyTheFirst(device, { after: 100 })
+  const params = {
+    addressRange: [1, 1] as [number, number],
+    timeout: TIMEOUT,
+    length: 1,
+    registerType: 'holding_registers' as const
+  }
+  const first = client.scanRegisters(params)
+  await until(() => device.asked.length === 1)
+  client.stopScanningRegisters()
+  const second = client.scanRegisters({ ...params })
+  client.stopScanningRegisters(params)
+  expect(await first).toMatchObject({ stopped: true, stoppedBy: 'user' })
+  expect(await second).toMatchObject({ stopped: false, found: [{ id: 1 }] })
+})
+
+const scanCalls = [
+  { name: 'client_scan_registers', arguments: { startAddress: 0, count: 2 } },
+  { name: 'client_scan_unit_ids', arguments: { startUnitId: 1, endUnitId: 2 } }
+]
+const writeCall = {
+  name: 'client_write',
+  arguments: { address: 1, registerType: 'holding_registers', words: [1] }
+}
+
+it('MCP waits on exhaustion and while reconnecting for writes and both scans', async () => {
+  const { client, device, appState } = await connectTo('ModbusTcp', [])
+  const mcp = await connectInMemory({ ...fakeContext(), client, appState, allowWrites: () => true })
+  const pool = client['_tcpTransactions']
+  if (!pool) throw new Error('missing TCP pool')
+  for (let id = 0; id < 65536; id++) pool['retired'].add(id)
+  for (const call of [writeCall, writeCall, ...scanCalls]) {
+    const result = await mcp.callTool(call)
+    expect(client.state.connectState).toBe('connecting')
+    expect(result.isError).toBe(true)
+    expect.soft(textOf(result)).toMatch(/wait/i)
+    expect.soft(textOf(result)).not.toContain('client_connect')
+  }
+  expect(device.asked).toHaveLength(0)
+  await mcp.close()
+})
+
+it.each(scanCalls)(
+  'MCP waits if $name loses connection while claiming a stopped poll',
+  async (call) => {
+    const { client, device, appState } = await connectTo('ModbusTcp', [A])
+    const mcp = await connectInMemory({ ...fakeContext(), client, appState })
+    device.plan = (): Plan => ({ silent: true })
+    client.startPolling()
+    await until(() => device.asked.length === 1)
+    client.stopPolling()
+    const pending = mcp.callTool(call)
+    await until(() => client.state.scanningRegisters || client.state.scanningUnitIds)
+    device.drop()
+    const result = await pending
+    expect(result.isError).toBe(true)
+    expect(textOf(result)).toMatch(/wait/i)
+    expect(textOf(result)).not.toContain('client_connect')
+    await mcp.close()
+  }
+)
+
+it('warns about uncertain delivery after a sent MCP write loses its reply', async () => {
+  const { client, device, appState } = await connectTo('ModbusTcp', [])
+  const mcp = await connectInMemory({ ...fakeContext(), client, appState, allowWrites: () => true })
+  device.plan = (): Plan => ({ silent: true })
+  const pending = mcp.callTool(writeCall)
+  await until(() => device.asked.length === 1)
+  device.drop()
+  const result = await pending
+  expect(result.isError).toBe(true)
+  expect(jsonOf(result).error).toContain('connection closed')
+  expect(textOf(result)).toMatch(/wait/i)
+  expect(textOf(result)).toMatch(/verify/i)
+  await mcp.close()
+})
+
+it('ignores a stale deadline while a new unit scan waits on the same wire', async () => {
+  const { client, device } = await connectTo('ModbusTcp', [])
+  device.plan = onlyTheFirst(device, { after: 100 })
+  const params = {
+    range: [1, 1] as [number, number],
+    address: 0,
+    timeout: TIMEOUT,
+    length: 1,
+    registerTypes: ['holding_registers' as const]
+  }
+  const first = client.scanUnitIds(params)
+  await until(() => device.asked.length === 1)
+  client.stopScanningUnitIds()
+  const second = client.scanUnitIds({ ...params })
+  client.stopScanningUnitIds(params)
+  expect(await first).toMatchObject({ stopped: true, stoppedBy: 'user' })
+  expect(await second).toMatchObject({
+    stopped: false,
+    results: [{ id: 1, registerTypes: ['holding_registers'] }]
+  })
+})
+
+it('ends an RTU scan on a binding error even when close fails', async () => {
+  const { client, device, sent } = await connectTo('ModbusRtu', [])
+  device.plan = (): Plan => ({ silent: true })
+  const scan = client.scanRegisters({
+    addressRange: [1, 1],
+    length: 1,
+    timeout: TIMEOUT,
+    registerType: 'holding_registers'
+  })
+  await until(() => device.asked.length === 1)
+  device.failNextClose()
+  device.drop()
+  await until(() => JSON.stringify(sent).includes('binding close failed'))
+  expect(client.state.connectState).toBe('connecting')
+  expect(client.health.reconnectAttempt).toBe(1)
+  expect(await scan).toMatchObject({ stopped: true, stoppedBy: 'disconnect', found: [] })
+  expect(client.transactions().at(-1)?.timeout).toBe(false)
+})
+
+it('answers both concurrent HTTP MCP poll starts after a stopped read drains', async () => {
+  const { client, device, appState } = await connectTo('ModbusTcp', [A])
+  const token = 'loopback-test'
+  const service = new McpService({
+    port: 0,
+    version: 'test',
+    context: { ...fakeContext(), client, appState },
+    settings: {
+      load: (): McpSettings => ({ enabled: true, allowWrites: false, token }),
+      save: (): void => {}
+    }
+  })
+  const { url } = await service.start()
+  cleanUps.unshift(() => service.stop())
+  const start = async (id: number): Promise<{ result: { isError?: boolean } }> => {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        Authorization: 'Bearer ' + token
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: { name: 'client_start_polling', arguments: {} }
+      })
+    })
+    expect(response.ok).toBe(true)
+    return response.json()
+  }
+  const starts = vi.spyOn(client, 'startPollingWhenSettled')
+  const receive = device.receive
+  let release: (() => void) | undefined
+  device.receive = (adu, send): void => {
+    device.receive = receive
+    release = (): void => receive(adu, send)
+  }
+  appState.updateRegisterConfig({ timeout: 3000, pollRate: 1000 })
+  client.startPolling()
+  await until(() => !!release)
+  client.stopPolling()
+  const calls = Promise.all([start(1), start(2)])
+  await until(() => starts.mock.calls.length === 2)
+  release?.()
+  const answers = await calls
+  expect(client.state.polling).toBe(true)
+  await client.stopPollingAndWait()
+  expect(answers.map((answer) => answer.result.isError)).toEqual([undefined, undefined])
+  expect(device.asked).toHaveLength(2)
+})
+
+const serialStream = (client: ModbusClient): SerialPortMock =>
+  (client['_client'] as unknown as { _port: { _client: SerialPortMock } })._port._client
+
+it.each(['error only', 'close then error', 'error then close', 'normal close'])(
+  'restores serial polling once after %s',
+  async (order) => {
+    const { client, device } = await connectTo('ModbusRtu', [B])
+    client['_reconnectDelay'] = 80
+    const stream = serialStream(client)
+    device.plan = onlyTheFirst(device, { silent: true })
+    client.startPolling()
+    await until(() => device.asked.length === 1)
+    if (order === 'error only' || order === 'error then close') device.failNextClose()
+    device.drop()
+    await until(() => !stream.isOpen && client.state.connectState !== 'connected')
+    if (order === 'close then error') stream.emit('error', new Error('write EIO'))
+    if (order === 'error then close') stream.emit('close')
+    expect(client.state.connectState).toBe('connecting')
+    expect(client.health.reconnectAttempt).toBe(1)
+    await until(() => client.state.connectState === 'connected')
+    if (order !== 'normal close') {
+      stream.emit('error', new Error('late old error'))
+      stream.emit('close')
+    }
+    expect(client.state.connectState).toBe('connected')
+    await until(() => client.groupStatuses.B?.outcome === 'ok')
+    expect(client.state.polling).toBe(true)
+    expect(client.health.reconnectAttempt).toBe(1)
+    await client.stopPollingAndWait()
+    expect(shown(await client.read())).toEqual([right(B)])
+  }
+)
+
+it.each(['closed', 'timed out'])(
+  'contains late serial write errors when disconnect has %s',
+  async (result) => {
+    const { client, device, sent } = await connectTo('ModbusRtu', [B])
+    const old = serialStream(client)
+    const release = device.holdClose()
+    const closing = client['_client']
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const disconnect = client.disconnect()
+      // RTUBufferedPort still forwards errors from the stream after
+      // ModbusRTU.close has synchronously removed its own error relay.
+      expect(() => old.emit('error', new Error('Canceled'))).not.toThrow()
+      if (result === 'timed out') vi.advanceTimersByTime(5000)
+      else release()
+      await disconnect
+      expect(client.state.connectState).toBe('disconnected')
+      expect(client['_client'] === closing).toBe(result === 'closed')
+    } finally {
+      release()
+      vi.useRealTimers()
+    }
+
+    await client.connect()
+    expect(serialStream(client)).not.toBe(old)
+    expect(() => old.emit('error', new Error('late write EIO'))).not.toThrow()
+    expect(JSON.stringify(sent)).not.toContain('late write EIO')
+    expect(client.health.reconnectAttempt).toBe(0)
+    expect(shown(await client.read())).toEqual([right(B)])
+  }
+)
+
+it('keeps an open serial port usable after a recoverable error', async () => {
+  const { client, sent } = await connectTo('ModbusRtu', [B])
+  serialStream(client).emit('error', new Error('recoverable serial warning'))
+  expect(JSON.stringify(sent)).toContain('recoverable serial warning')
+  expect(client.state.connectState).toBe('connected')
+  expect(shown(await client.read())).toEqual([right(B)])
+  expect(client.health.reconnectAttempt).toBe(0)
+})
+
+it('cancels serial recovery after a failed close without reviving the poll', async () => {
+  const { client, device } = await connectTo('ModbusRtu', [A])
+  client['_reconnectDelay'] = 60
+  const stream = serialStream(client)
+  client.startPolling()
+  await until(() => device.asked.length === 1)
+  device.failNextClose()
+  device.drop()
+  await until(() => client.state.connectState !== 'connected')
+  expect(client.state.connectState).toBe('connecting')
+  await client.disconnect()
+  stream.emit('error', new Error('old error'))
+  stream.emit('close')
+  await sleep(120)
+  expect(client.state).toMatchObject({ connectState: 'disconnected', polling: false })
+  expect(client.health.reconnectAttempt).toBe(0)
+  await client.connect()
+  expect(shown(await client.read())).toEqual([right(A)])
+  expect(client.state.polling).toBe(false)
+})
+
+it.each([
+  ['ModbusTcp', 'timeout', 'Timed out'],
+  ['ModbusRtu', 'crc', 'CRC error'],
+  ['ModbusRtuOverTcp', 'echo', 'echo'],
+  ['ModbusTcp', 'refusal', 'exception 2'],
+  ['ModbusTcp', 'gateway', 'exception 11']
+] as const)(
+  'reports MCP write certainty on an open %s connection after %s',
+  async (protocol, fault, message) => {
+    const { client, device, appState } = await connectTo(protocol, [])
+    const mcp = await connectInMemory({
+      ...fakeContext(),
+      client,
+      appState,
+      allowWrites: () => true
+    })
+    const receive = device.receive
+    device.receive = (adu, send, garbled): void => {
+      receive(adu, (answers) => {
+        const answer = answers[0]
+        if (!answer) throw Error('missing reply')
+        if (fault === 'crc') return garbled?.(answer)
+        if (fault === 'echo') answer.writeUInt16BE(99, 2)
+        send(answers)
+      })
+    }
+    device.plan = (): Plan => ({
+      silent: fault === 'timeout',
+      exception: fault === 'refusal' ? 2 : fault === 'gateway' ? 11 : undefined
+    })
+    const result = await mcp.callTool(writeCall)
+    await mcp.close()
+    expect(result.isError).toBe(true)
+    expect(client.state.connectState).toBe('connected')
+    expect(device.asked).toHaveLength(1)
+    const data = jsonOf(result)
+    expect(data.error).toContain(message)
+    expect(data.failedTransactions).toMatchObject([
+      {
+        errorMessage: expect.stringContaining(message),
+        request: expect.stringContaining('01 10'),
+        responses: fault === 'timeout' ? [] : [expect.any(String)]
+      }
+    ])
+    if (fault === 'refusal') expect(data).not.toHaveProperty('guidance')
+    else {
+      expect(data.guidance).toMatch(/verify/i)
+      expect(data.guidance).toMatch(/do not automatically/i)
+      expect(data.guidance).not.toContain('client_connect')
+    }
+  }
+)
+
+describe('port shut before close notification', () => {
+  it.each(['resume', 'cancel'])(
+    'detects serial loss while the binding close is pending: %s',
+    async (action) => {
+      const { client, device } = await connectTo('ModbusRtu', [B])
+      client['_reconnectDelay'] = 80
+      const old = serialStream(client)
+      const release = device.holdClose()
+      client.startPolling()
+      await until(() => client.groupStatuses.B?.outcome === 'ok')
+      device.drop()
+      await until(() => !old.isOpen)
+      await until(() => client.state.connectState !== 'connected')
+      expect(client.state.connectState).toBe('connecting')
+      expect(client.health.reconnectAttempt).toBe(1)
+      if (action === 'cancel') await client.disconnect()
+      else await until(() => client.state.connectState === 'connected')
+      release()
+      await sleep(140)
+      if (action === 'cancel') {
+        expect(client.state).toMatchObject({ connectState: 'disconnected', polling: false })
+        expect(client.health.reconnectAttempt).toBe(0)
+      } else {
+        expect(client.state.connectState).toBe('connected')
+        await until(() => client.state.polling && device.asked.length > 1)
+        await client.stopPollingAndWait()
+        expect(client.health.reconnectAttempt).toBe(1)
+        expect(shown(await client.read())).toEqual([right(B)])
+      }
+    }
+  )
+
+  it.each<Protocol>(['ModbusTcp', 'ModbusRtuOverTcp'])(
+    'reconnects once when a real socket error precedes %s close',
+    async (protocol) => {
+      const { client } = await connectTo(protocol, [B])
+      client['_reconnectDelay'] = 60
+      const socket = socketOf(client['_client'])
+      if (!socket) throw Error('no socket')
+      const read = new Promise<ReadOutcome>((resolve) =>
+        socket.once('error', () => resolve(client.read()))
+      )
+      socket.destroy(new Error('loopback error'))
+      expect(await read).toEqual({ read: false, reason: 'not_connected' })
+      expect(client.state.connectState).toBe('connecting')
+      await until(() => client.state.connectState === 'connected')
+      expect(client.health.reconnectAttempt).toBe(1)
+      expect(shown(await client.read())).toEqual([right(B)])
+    }
+  )
+
+  it.each(['read', 'registers', 'units'])(
+    'interrupts %s between requests without issuing another read',
+    async (kind) => {
+      let interrupt = (): void => {}
+      const { client, device } = await connectTo('ModbusRtu', [A, B, C], (event) => {
+        if (event === (kind === 'read' ? 'read_group_result' : 'scan_progress')) interrupt()
+      })
+      const stream = serialStream(client)
+      const release = device.holdClose()
+      const reads = vi.spyOn(client['_client'], 'readHoldingRegisters')
+      interrupt = (): void => {
+        interrupt = (): void => {}
+        stream.close()
+      }
+      try {
+        if (kind === 'read')
+          expect(await client.read()).toEqual({ read: false, reason: 'not_connected' })
+        else if (kind === 'registers')
+          expect(
+            await client.scanRegisters({
+              addressRange: [1, 3],
+              length: 1,
+              timeout: TIMEOUT,
+              registerType: 'holding_registers'
+            })
+          ).toMatchObject({
+            stopped: true,
+            stoppedBy: 'disconnect',
+            found: [{ id: 1 }],
+            errors: []
+          })
+        else
+          expect(
+            await client.scanUnitIds({
+              range: [1, 3],
+              address: 1,
+              length: 1,
+              timeout: TIMEOUT,
+              registerTypes: ['holding_registers']
+            })
+          ).toMatchObject({ stopped: true, stoppedBy: 'disconnect', results: [{ id: 1 }] })
+        expect(reads).toHaveBeenCalledTimes(1)
+        expect(client.health.reconnectAttempt).toBe(1)
+      } finally {
+        release()
+      }
+    }
+  )
+})
+
+it('attributes only the queued MCP write and its readback to failedTransactions', async () => {
+  const { client, device, appState } = await connectTo('ModbusTcp', [A])
+  const mcp = await connectInMemory({ ...fakeContext(), client, appState, allowWrites: () => true })
+  const receive = device.receive
+  let release: (() => void) | undefined
+  device.receive = (adu, send): void => {
+    device.receive = receive
+    receive(adu, (answers) => {
+      release = (): void => send(answers)
+    })
+  }
+  device.plan = ({ code }): Plan => ({
+    exception: code === 16 ? 2 : device.asked.length === 1 ? 4 : 3
+  })
+  client.startPolling()
+  await until(() => !!release)
+  const pending = mcp.callTool(writeCall)
+  await until(() => client.state.writing)
+  client.stopPolling()
+  release?.()
+  const result = await pending
+  await mcp.close()
+  expect(result.isError).toBe(true)
+  const own = [
+    { code: 16, exceptionCode: 2 },
+    { code: 3, exceptionCode: 3 }
+  ]
+  expect(client.transactions()).toMatchObject([{ code: 3, exceptionCode: 4 }, ...own])
+  expect(jsonOf(result).failedTransactions).toMatchObject(own)
+})
+
+describe('manual disconnect before a serial loss is detected', () => {
+  it.each([
+    [SERIAL_PATH, 'before'],
+    [SERIAL_PATH, 'after'],
+    [OTHER_PATH, 'before'],
+    [OTHER_PATH, 'after']
+  ] as const)(
+    'keeps a new poll on %s when the old close arrives %s connect',
+    async (com, order) => {
+      const { client, device, other, appState } = await connectTo('ModbusRtu', [B])
+      const old = serialStream(client)
+      const release = device.holdClose()
+      const closed = new Promise<void>((resolve) => old.once('close', resolve))
+      device.plan = onlyTheFirst(device, { silent: true })
+      appState.updateRegisterConfig({ timeout: 500 })
+      client.startPolling()
+      await until(() => device.asked.length === 1)
+      device.drop()
+      await until(() => !old.isOpen)
+      expect(client.state.connectState).toBe('connected')
+      await client.disconnect()
+      if (order === 'before') {
+        release()
+        await closed
+      }
+      appState.updateConnectionConfig({ rtu: { com } })
+      await client.connect()
+      expect(client.state).toMatchObject({ connectState: 'connected', polling: false })
+      client.startPolling()
+      await until(() => client.groupStatuses.B?.outcome === 'ok')
+      const active = com === SERIAL_PATH ? device : other
+      const count = active.asked.length
+      release()
+      await closed
+      expect(client.state).toMatchObject({ connectState: 'connected', polling: true })
+      expect(client.health.reconnectAttempt).toBe(0)
+      await until(() => active.asked.length > count)
+      await client.stopPollingAndWait()
+    }
+  )
+})
+
+it.each(['close first', 'resume first', 'stop during recovery'])(
+  'handles a second serial loss before polling resumes: %s',
+  async (order) => {
+    const { client, device } = await connectTo('ModbusRtu', [B])
+    client['_reconnectDelay'] = 100
+    const first = serialStream(client)
+    client.startPolling()
+    await until(() => client.groupStatuses.B?.outcome === 'ok')
+    device.drop()
+    await until(() => client.state.connectState === 'connected' && serialStream(client) !== first)
+    expect(client.state.polling).toBe(false)
+    const second = serialStream(client)
+    const release = device.holdClose()
+    const closed = new Promise<void>((resolve) => second.once('close', resolve))
+    second.close()
+    if (order === 'close first') release()
+    await until(() => client.health.reconnectAttempt === 2)
+    if (order === 'stop during recovery') client.stopPolling()
+    release()
+    await closed
+    await until(() => client.state.connectState === 'connected' && serialStream(client) !== second)
+    const before = device.asked.length
+    if (order === 'stop during recovery') {
+      await sleep(1150)
+      expect(client.state.polling).toBe(false)
+      expect(device.asked).toHaveLength(before)
+    } else {
+      await until(() => client.state.polling && device.asked.length > before)
+      await client.stopPollingAndWait()
+      expect(client.groupStatuses.B?.outcome).toBe('ok')
+    }
+    expect(client.health.reconnectAttempt).toBe(2)
+  },
+  8000
+)
+
+it('excludes a stopped window poll from MCP read diagnostics', async () => {
+  const { client, device, appState } = await connectTo('ModbusTcp', [A])
+  const mcp = await connectInMemory({ ...fakeContext(), client, appState })
+  const receive = device.receive
+  let release: (() => void) | undefined
+  device.receive = (adu, send): void => {
+    device.receive = receive
+    receive(adu, (answers) => {
+      release = (): void => send(answers)
+    })
+  }
+  device.plan = (): Plan => ({
+    exception: device.asked.length === 1 ? 4 : 2
+  })
+  client.startPolling()
+  await until(() => !!release)
+  client.stopPolling()
+  const pending = mcp.callTool({ name: 'client_read_points', arguments: {} })
+  await until(() => client.state.reading)
+  release?.()
+  const result = await pending
+  await mcp.close()
+  expect(result.isError).toBe(true)
+  const own = [{ code: 3, exceptionCode: 2 }]
+  expect(client.transactions()).toMatchObject([{ code: 3, exceptionCode: 4 }, ...own])
+  expect(jsonOf(result).failedTransactions).toMatchObject(own)
 })

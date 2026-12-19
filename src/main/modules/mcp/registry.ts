@@ -27,7 +27,6 @@ export interface McpToolContext {
     | 'stopPollingAndWait'
     | 'writeRaw'
     | 'transactions'
-    | 'transactionMark'
   >
   appState: Pick<AppState, 'connectionConfig' | 'registerConfig' | 'registerMapping' | 'readGroups'>
   /** The Modbus servers' registers, the requests masters sent them, and their fault rules. */

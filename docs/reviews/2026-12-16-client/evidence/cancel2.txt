@@ -1,0 +1,89 @@
+[ [ 'ModKit', false, 0 ] ] SERVER
+CLIENT
+SAVE PROJECT
+OPEN PROJECT
+
+ModKit
+
+43.3.0
+start 1797434878800
+1797434879656 CONNECT addresses that have a data type.
+
+ADD GROUP
+GROUP FROM MAPPING
+POLL
+READ
+VIEW
+​
+CLEAR
+SHOW LOG
+Address (0-based)
+Data Type
+Value
+Scale
+HEX
+BIN
+Comment
+No read group to show
+Last transaction time: n/a
+
+Rows per page:
+
+100
+
+0–0 of 0
+1797434883860 CONNECT addresses that have a data type.
+
+ADD GROUP
+GROUP FROM MAPPING
+POLL
+READ
+VIEW
+​
+CLEAR
+SHOW LOG
+Address (0-based)
+Data Type
+Value
+Scale
+HEX
+BIN
+Comment
+No read group to show
+Last transaction time: n/a
+
+Rows per page:
+
+100
+
+0–0 of 0
+B connected
+ or make them from the addresses that have a data type.
+
+ADD GROUP
+GROUP FROM MAPPING
+POLL
+READ
+VIEW
+​
+CLEAR
+SHOW LOG
+Address (0-based)
+Data Type
+Value
+Scale
+HEX
+BIN
+Comment
+No read group to show
+Last transaction time: n/a
+
+Rows per page:
+
+100
+
+0–0 of 0
+
+Connected over Modbus TCP
+[ 'getReadGroupState', 'setReadGroups', 'read' ]
+B received 00010000000601050007ff00

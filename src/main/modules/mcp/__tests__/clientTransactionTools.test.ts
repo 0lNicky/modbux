@@ -109,8 +109,10 @@ describe('the failure of client_read_points', () => {
   }
 
   const failingRead = (context: ReturnType<typeof connected>) => {
-    context.read.mockImplementation(async () => {
-      context.logTransaction(transaction({ timestamp: 5000, ...exception }))
+    context.read.mockImplementation(async (_scope, onTransaction) => {
+      const failure = transaction({ timestamp: 5000, ...exception })
+      context.logTransaction(failure)
+      onTransaction?.(failure)
       return { read: true, results: [] }
     })
   }
@@ -132,9 +134,13 @@ describe('the failure of client_read_points', () => {
 
   it('leaves out a transaction that succeeded during the call', async () => {
     const context = connectedWithAGroup()
-    context.read.mockImplementation(async () => {
-      context.logTransaction(transaction({ timestamp: 5000 }))
-      context.logTransaction(transaction({ timestamp: 5001, ...exception }))
+    context.read.mockImplementation(async (_scope, onTransaction) => {
+      const success = transaction({ timestamp: 5000 })
+      context.logTransaction(success)
+      onTransaction?.(success)
+      const failure = transaction({ timestamp: 5001, ...exception })
+      context.logTransaction(failure)
+      onTransaction?.(failure)
       return { read: true, results: [] }
     })
     const client = await connectInMemory(context)
@@ -167,8 +173,10 @@ describe('the failure of client_write', () => {
   it('carries the failed transactions logged during the call, with exceptionCode', async () => {
     const context = writable()
     context.logTransaction(transaction({ timestamp: 10, ...exception, unitId: 99 }))
-    context.writeRaw.mockImplementation(async () => {
-      context.logTransaction(transaction({ timestamp: 5000, code: 6, ...exception }))
+    context.writeRaw.mockImplementation(async (_request, onFailure) => {
+      const failed = transaction({ timestamp: 5000, code: 6, ...exception })
+      context.logTransaction(failed)
+      onFailure?.([failed])
       return { written: true, error: exception.errorMessage } as never
     })
     const client = await connectInMemory(context)

@@ -80,12 +80,23 @@ export const flushRegisterMappingToMain = async (
   return (await window.api.setRegisterMapping(registerMapping)) ?? false
 }
 
-/** Drops what another unit id answered: every group status, every row and every scan. */
-const forgetFormerUnit = (): void => {
+/**
+ * Drops what another device answered: every group status, every row and every
+ * scan. The unit id, the protocol, the host, the TCP port and the COM port each
+ * name the device, and main forgets its statuses on the same five.
+ */
+const forgetFormerDevice = (): void => {
   const { clearGroupStatuses, clearRegisterData } = useDataZustand.getState()
   clearGroupStatuses()
   clearRegisterData()
 }
+
+/**
+ * The host and the COM port main holds, kept while the field shows a value it
+ * was never sent. The value before a valid one is then not main's, and
+ * clearing the host and typing the one there was reaches the same device.
+ */
+const heldByMain: { host?: string; com?: string } = {}
 
 /**
  * Whether a connection field may change, which is while no connection stands.
@@ -437,6 +448,7 @@ export const useClientZustand = create<
           state.connectionConfig.protocol = protocol
         })
         recordField('protocol', before, protocol)
+        if (protocol !== before) forgetFormerDevice()
         return true
       },
       //
@@ -455,6 +467,7 @@ export const useClientZustand = create<
           state.connectionConfig.tcp.options.port = newPort
         })
         recordField('port', before, newPort)
+        if (newPort !== before) forgetFormerDevice()
         return true
       },
       setHost: async (host, valid) => {
@@ -466,6 +479,7 @@ export const useClientZustand = create<
         // The field reads its text from the store, so an invalid host is kept
         // here and never sent. What the boundary never sees needs no answer.
         if (!valid) {
+          if (get().valid.host) heldByMain.host = before
           set((state) => {
             state.valid.host = false
             state.connectionConfig.tcp.host = host
@@ -476,11 +490,13 @@ export const useClientZustand = create<
 
         if (!(await window.api.updateConnectionConfig({ tcp: { host } }))) return false
 
+        const previous = get().valid.host ? before : heldByMain.host
         set((state) => {
           state.valid.host = true
           state.connectionConfig.tcp.host = host
         })
         recordField('host', before, host)
+        if (host !== previous) forgetFormerDevice()
         return true
       },
       //
@@ -496,6 +512,7 @@ export const useClientZustand = create<
         // and main held a connection config naming no port.
         const before = get().connectionConfig.rtu.com
         if (!valid) {
+          if (get().valid.com) heldByMain.com = before
           set((state) => {
             state.valid.com = false
             state.connectionConfig.rtu.com = com
@@ -506,11 +523,13 @@ export const useClientZustand = create<
 
         if (!(await window.api.updateConnectionConfig({ rtu: { com } }))) return false
 
+        const previous = get().valid.com ? before : heldByMain.com
         set((state) => {
           state.valid.com = true
           state.connectionConfig.rtu.com = com
         })
         recordField('com', before, com)
+        if (com !== previous) forgetFormerDevice()
         return true
       },
       setBaudRate: (baudRate) => setSerialOption(set, get, 'baudRate', baudRate),
@@ -543,7 +562,7 @@ export const useClientZustand = create<
           state.connectionConfig.unitId = newUnitId
         })
         recordField('unitId', currentState.connectionConfig.unitId, newUnitId)
-        forgetFormerUnit()
+        forgetFormerDevice()
         return true
       },
       setType: async (type) => {

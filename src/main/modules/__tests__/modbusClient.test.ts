@@ -7,6 +7,7 @@ import {
   emptyReadGroups,
   groupsFromToolbarRange,
   isNumberRegister,
+  PROTOCOL_LABELS,
   type ByteOrder,
   type Protocol,
   type RawTransaction,
@@ -101,7 +102,11 @@ const createMockModbusRTU = () => ({
   connectTelnet: vi.fn(async (host: string, options: Record<string, unknown>) => {
     recordConnect('connectTelnet', host, options, { timeout: 3000 })
   }),
-  close: vi.fn((cb: () => void) => cb()),
+  // A port that closes reads shut by the time it calls back, on every transport.
+  close: vi.fn(function (this: { isOpen: boolean }, cb: () => void) {
+    this.isOpen = false
+    cb()
+  }),
   destroy: vi.fn((cb: () => void) => cb()),
   readCoils: vi.fn().mockResolvedValue(undefined),
   readDiscreteInputs: vi.fn().mockResolvedValue(undefined),
@@ -602,6 +607,82 @@ describe('ModbusClient', () => {
       }
     )
 
+    /**
+     * The window runs the commands main sends it one at a time, and a
+     * `client_connect` waits on this promise, so one that never settles holds
+     * every command after it.
+     */
+    it.each([
+      ['ModbusTcp', 'connectTCP'],
+      ['ModbusRtuOverTcp', 'connectTelnet']
+    ] as const)(
+      'settles a %s connect the cancel cut off, saying it was cancelled',
+      async (protocol, method) => {
+        appState.updateConnectionConfig({ protocol })
+        mockModbusRTU[method].mockImplementationOnce(() => new Promise<void>(() => {}))
+
+        let settled = false
+        void client.connect().then(() => {
+          settled = true
+        })
+        await client.disconnect()
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(settled).toBe(true)
+        expect(client.lastConnectError).toBe('The connect was cancelled')
+        expect(getLastClientState().connectState).toBe('disconnected')
+        expect(getWindowCalls('backend_message').map((m) => m[1].message)).not.toContain(
+          'The connect was cancelled'
+        )
+      }
+    )
+
+    /**
+     * The protocol field can change while the client is disconnected, which a
+     * cancel leaves it in with the cancelled open still on its way. What a
+     * disconnect does with that open is the attempt's to say, not the field's.
+     */
+    it('lets a disconnect after a cancelled serial open return once the field says TCP', async () => {
+      appState.updateConnectionConfig({ protocol: 'ModbusRtu' })
+      mockModbusRTU.connectRTUBuffered.mockImplementation(() => new Promise<void>(() => {}))
+
+      void client.connect()
+      await client.disconnect()
+      appState.updateConnectionConfig({ protocol: 'ModbusTcp' })
+      let returned = false
+      void client.disconnect().then(() => {
+        returned = true
+      })
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(returned).toBe(true)
+      expect(getLastClientState().connectState).toBe('disconnected')
+    })
+
+    it('settles a cancelled TCP open once the field says RTU, and takes the next connect', async () => {
+      appState.updateConnectionConfig({ protocol: 'ModbusTcp' })
+      mockModbusRTU.connectTCP.mockImplementationOnce(() => new Promise<void>(() => {}))
+
+      let settled = false
+      void client.connect().then(() => {
+        settled = true
+      })
+      appState.updateConnectionConfig({ protocol: 'ModbusRtu' })
+      await client.disconnect()
+      await vi.advanceTimersByTimeAsync(0)
+      await client.connect()
+
+      expect(settled).toBe(true)
+      expect(mockModbusRTU.connectRTUBuffered).toHaveBeenCalledTimes(1)
+    })
+
+    it('says a serial connect the cancel cut off was cancelled once its port is let go', async () => {
+      await cancelDuringOpen()
+
+      expect(client.lastConnectError).toBe('The connect was cancelled')
+      expect(mockModbusRTU.close).toHaveBeenCalled()
+    })
+
     it('emits "Already connected" warning if client is open', async () => {
       mockModbusRTU.isOpen = true
 
@@ -743,6 +824,39 @@ describe('ModbusClient', () => {
       expect(client.state.polling).toBe(false)
     })
 
+    it('leaves a later disconnect alone when the port it dropped calls back late', async () => {
+      appState.updateConnectionConfig({ protocol: 'ModbusRtu' })
+      const openOnConnect = async () => {
+        mockModbusRTU.isOpen = true
+      }
+      mockModbusRTU.connectRTUBuffered.mockImplementation(openOnConnect)
+      await client.connect()
+      let lateClose = (): void => {}
+      mockModbusRTU.close.mockImplementation((callback: () => void) => {
+        lateClose = callback
+      })
+      const first = client.disconnect()
+      await vi.advanceTimersByTimeAsync(5500)
+      await first
+
+      // The client the timeout put in place, connected and then disconnected
+      // with a close that hangs as well.
+      mockModbusRTU.connectRTUBuffered.mockImplementation(openOnConnect)
+      await client.connect()
+      expect(getLastClientState().connectState).toBe('connected')
+      mockModbusRTU.close.mockImplementation(() => {})
+      let secondReturned = false
+      void client.disconnect().then(() => {
+        secondReturned = true
+      })
+      await vi.advanceTimersByTimeAsync(1000)
+      lateClose()
+      await vi.advanceTimersByTimeAsync(4500)
+
+      expect(secondReturned).toBe(true)
+      expect(getLastClientState().connectState).toBe('disconnected')
+    })
+
     it('destroys client on timeout when close hangs', async () => {
       await connectClient()
       // Make close never call its callback
@@ -759,6 +873,19 @@ describe('ModbusClient', () => {
       expect(
         messages.some((m) => m[1].message === 'Disconnect timeout, the connection was dropped')
       ).toBe(true)
+    })
+
+    it('names the port it dropped, not the protocol field, when the disconnect times out', async () => {
+      await connectClient()
+      mockModbusRTU.close.mockImplementation(() => {})
+      appState.updateConnectionConfig({ protocol: 'ModbusRtu' })
+
+      const disconnecting = client.disconnect()
+      await vi.advanceTimersByTimeAsync(5500)
+      await disconnecting
+
+      const messages = getWindowCalls('backend_message').map((m) => m[1].message)
+      expect(messages).toContain('Disconnect timeout, the connection was dropped')
     })
 
     it('says a serial port may stay open when the disconnect times out', async () => {
@@ -953,35 +1080,54 @@ describe('ModbusClient', () => {
         client.stopPolling()
       })
 
-      it('says nothing and stays owed while a read holds the client', async () => {
+      it('does not start an idle client after reconnect', async () => {
         await connectClient()
-        setupHoldingRegisterReadMock([100])
-        client.startPolling()
-        await vi.advanceTimersByTimeAsync(100)
-
-        // The reconnect lands at 3000 ms and schedules the resume 1000 after
-        // it, so this stops 900 ms short of the resume with the poll already
-        // ended by the drop.
-        mockModbusRTU.isOpen = false
-        fireClientEvent('close')
-        await vi.advanceTimersByTimeAsync(3100)
+        await dropAndReconnect()
+        await vi.advanceTimersByTimeAsync(3000)
         expect(client.state.polling).toBe(false)
-
-        const gated = gateTheReads()
-        void client.read()
-        await vi.advanceTimersByTimeAsync(0)
-        expect(client.state.reading).toBe(true)
-
-        await vi.advanceTimersByTimeAsync(1000)
-
-        expect(client.state.polling).toBe(false)
-        expect(getWindowCalls('backend_message').map((m) => m[1].message)).not.toContain(
-          'Cannot poll during another read'
-        )
-
-        gated.resolveAll()
-        await vi.advanceTimersByTimeAsync(0)
       })
+
+      it.each(['resume', 'stop', 'disconnect'])(
+        'waits for the read before resuming unless cancelled: %s',
+        async (action) => {
+          await connectClient()
+          setupHoldingRegisterReadMock([100])
+          client.startPolling()
+          await vi.advanceTimersByTimeAsync(100)
+
+          // The reconnect lands at 3000 ms and schedules the resume 1000 after
+          // it, so this stops 900 ms short of the resume with the poll already
+          // ended by the drop.
+          mockModbusRTU.isOpen = false
+          fireClientEvent('close')
+          await vi.advanceTimersByTimeAsync(3100)
+          expect(client.state.polling).toBe(false)
+
+          const gated = gateTheReads()
+          void client.read()
+          await vi.advanceTimersByTimeAsync(0)
+          expect(client.state.reading).toBe(true)
+
+          await vi.advanceTimersByTimeAsync(1000)
+
+          expect(client.state.polling).toBe(false)
+          expect(getWindowCalls('backend_message').map((m) => m[1].message)).not.toContain(
+            'Cannot poll during another read'
+          )
+
+          if (action === 'stop') client.stopPolling()
+          if (action === 'disconnect') await client.disconnect()
+          setupHoldingRegisterReadMock()
+          mockModbusRTU.readHoldingRegisters.mockClear()
+          gated.resolveAll()
+          await vi.advanceTimersByTimeAsync(2000)
+          expect(client.state.polling).toBe(action === 'resume')
+          expect(mockModbusRTU.readHoldingRegisters).toHaveBeenCalledTimes(
+            action === 'resume' ? 2 : 0
+          )
+          client.stopPolling()
+        }
+      )
     })
 
     it('gives up after max consecutive reconnects', async () => {
@@ -990,8 +1136,8 @@ describe('ModbusClient', () => {
       // Let the initial 10s reconnect-reset timer expire so it doesn't interfere
       await vi.advanceTimersByTimeAsync(11000)
 
-      // Simulate 5 consecutive close events (max)
-      for (let i = 0; i < 5; i++) {
+      // Five drops arm the five attempts, and the sixth finds none left.
+      for (let i = 0; i < 6; i++) {
         fireClientEvent('close')
         await vi.advanceTimersByTimeAsync(3500)
       }
@@ -1091,6 +1237,114 @@ describe('ModbusClient', () => {
         expect(mockModbusRTU.connectTCP.mock.calls.length).toBe(1)
         expect(getLastClientState().connectState).toBe('disconnected')
         expect(messageTexts()).toContain(GONE)
+      })
+
+      it('leaves a connect the user pressed failing once after a cancel between two attempts', async () => {
+        await dropWithDeviceGone()
+        expect(messageTexts()).toContain('Reconnecting (2/5)...')
+        await client.disconnect()
+        expect(getLastClientState().connectState).toBe('disconnected')
+        const attempts = mockModbusRTU.connectTCP.mock.calls.length
+        const retries = messageTexts().filter((text) => text.startsWith('Reconnecting ('))
+
+        await client.connect()
+        await vi.advanceTimersByTimeAsync(3000 * 2 + 500)
+
+        expect(mockModbusRTU.connectTCP.mock.calls.length).toBe(attempts + 1)
+        expect(getLastClientState().connectState).toBe('disconnected')
+        expect(messageTexts().filter((text) => text.startsWith('Reconnecting ('))).toEqual(retries)
+        expect(client.health.reconnectAttempt).toBe(0)
+      })
+    })
+
+    /**
+     * The number a reconnect message shows, against the opens that go out.
+     *
+     * Each open records the number the window showed last when it went out, so
+     * a number shown with no open behind it, or an open nobody was shown, makes
+     * the two lists differ.
+     */
+    describe.each([
+      ['a TCP device that stays gone', 'ModbusTcp', 'connectTCP'],
+      ['a serial port that stays unplugged', 'ModbusRtu', 'connectRTUBuffered']
+    ] as const)('the attempts against %s', (_name, protocol, connectName) => {
+      const GONE = 'No such file or directory, cannot open /dev/tty.usbmodem144301'
+      const messageTexts = (): string[] =>
+        getWindowCalls('backend_message').map((m) => String(m[1].message))
+      const shownNumber = (): number | undefined => {
+        const shown = messageTexts()
+          .map((text) => /\((\d+)\/5\)\.\.\.$/.exec(text)?.[1])
+          .filter((number) => number !== undefined)
+        return shown.length === 0 ? undefined : Number(shown.at(-1))
+      }
+
+      /** Connect, let the 10 s stability timer run out, and fail every open from here. */
+      const connectThenFailEveryOpen = async (): Promise<Array<number | undefined>> => {
+        appState.updateConnectionConfig({ protocol })
+        mockModbusRTU[connectName].mockImplementation(async () => {
+          mockModbusRTU.isOpen = true
+        })
+        await client.connect()
+        expect(getLastClientState().connectState).toBe('connected')
+        await vi.advanceTimersByTimeAsync(11000)
+        mockModbusRTU.isOpen = false
+        // The replacement client opens the same unplugged device. Share its
+        // open behavior while keeping the abandoned instance's events separate.
+        if (protocol === 'ModbusRtu') {
+          const open = mockModbusRTU.connectRTUBuffered
+          vi.mocked(ModbusRTU).mockImplementationOnce(function () {
+            mockModbusRTU = createMockModbusRTU()
+            mockModbusRTU.connectRTUBuffered = open
+            modbusInstances.push(mockModbusRTU)
+            return mockModbusRTU as unknown as ModbusRTU
+          })
+        }
+        const shownAtEachOpen: Array<number | undefined> = []
+        mockModbusRTU[connectName].mockImplementation(async () => {
+          shownAtEachOpen.push(shownNumber())
+          throw new Error(GONE)
+        })
+        return shownAtEachOpen
+      }
+
+      it('makes one open for every number shown, five in all, and then gives up', async () => {
+        const shownAtEachOpen = await connectThenFailEveryOpen()
+
+        fireClientEvent('close')
+        await vi.advanceTimersByTimeAsync(3000 * 5 + 500)
+
+        expect(shownAtEachOpen).toEqual([1, 2, 3, 4, 5])
+        expect(messageTexts().filter((text) => /\(\d+\/5\)/.test(text))).toEqual([
+          'Connection lost, reconnecting (1/5)...',
+          'Reconnecting (2/5)...',
+          'Reconnecting (3/5)...',
+          'Reconnecting (4/5)...',
+          'Reconnecting (5/5)...'
+        ])
+        expect(messageTexts().at(-1)).toBe('Too many consecutive reconnect attempts, giving up')
+        expect(getLastClientState().connectState).toBe('disconnected')
+        expect(client.health.reconnectAttempt).toBe(0)
+
+        await vi.advanceTimersByTimeAsync(3000 * 3)
+        expect(shownAtEachOpen).toHaveLength(5)
+        expect(vi.getTimerCount()).toBe(0)
+      })
+
+      it('connects on the fifth attempt where that one opens', async () => {
+        const shownAtEachOpen = await connectThenFailEveryOpen()
+        mockModbusRTU[connectName].mockImplementation(async () => {
+          shownAtEachOpen.push(shownNumber())
+          if (shownAtEachOpen.length < 5) throw new Error(GONE)
+          mockModbusRTU.isOpen = true
+        })
+
+        fireClientEvent('close')
+        await vi.advanceTimersByTimeAsync(3000 * 5 + 500)
+
+        expect(shownAtEachOpen).toEqual([1, 2, 3, 4, 5])
+        expect(getLastClientState().connectState).toBe('connected')
+        expect(messageTexts()).toContain(`Reconnected over ${PROTOCOL_LABELS[protocol]}`)
+        expect(messageTexts()).not.toContain('Too many consecutive reconnect attempts, giving up')
       })
     })
 
@@ -1312,13 +1566,11 @@ describe('ModbusClient', () => {
         expect(client.state).toMatchObject({ connectState: 'disconnected', polling: false })
       })
 
+      /** The reconnect's open never settles, as a socket `destroy` ended does not. */
       it('a Disconnect while the reconnect is opening ends it', async () => {
         await pollWithAReadOut()
         drop()
-        mockModbusRTU.connectTCP.mockImplementation(async () => {
-          await new Promise((resolve) => setTimeout(resolve, 1000))
-          mockModbusRTU.isOpen = true
-        })
+        mockModbusRTU.connectTCP.mockImplementation(() => new Promise<void>(() => {}))
         await vi.advanceTimersByTimeAsync(3500)
         expect(reconnects()).toBe(1)
 
@@ -1326,7 +1578,8 @@ describe('ModbusClient', () => {
         await vi.advanceTimersByTimeAsync(20000)
 
         expect(reconnects()).toBe(1)
-        expect(mockModbusRTU.close).toHaveBeenCalledTimes(1)
+        expect(mockModbusRTU.destroy).toHaveBeenCalledTimes(1)
+        expect(client.lastConnectError).toBe('The connect was cancelled')
         expect(client.state).toMatchObject({ connectState: 'disconnected', polling: false })
       })
 
@@ -1343,7 +1596,13 @@ describe('ModbusClient', () => {
 
       it('giving up leaves no reconnect armed', async () => {
         await connectClient()
-        for (let i = 0; i < 5; i++) drop()
+        // Each attempt must actually reconnect before the next distinct loss.
+        for (let i = 0; i < 5; i++) {
+          drop()
+          await vi.advanceTimersByTimeAsync(3000)
+          expect(client.state.connectState).toBe('connected')
+        }
+        drop()
         expect(messages()).toContain('Too many consecutive reconnect attempts, giving up')
         await vi.advanceTimersByTimeAsync(20000)
 
@@ -1394,6 +1653,7 @@ describe('ModbusClient', () => {
       const reconnectMessages = messages.filter((m) => m[1].message.includes('reconnecting'))
       // First close emits reconnecting, second should suppress it (reconnectTimeout already set)
       expect(reconnectMessages.length).toBe(1)
+      expect(client.health.reconnectAttempt).toBe(1)
     })
   })
 
@@ -1401,9 +1661,9 @@ describe('ModbusClient', () => {
     // ! Coverage-only: exercises close handler when auto-reconnect is exhausted
     it('emits "Connection closed unexpectedly" when auto-reconnect is disabled', async () => {
       await connectClient()
-      // Disable auto-reconnect by exhausting reconnects
+      // Disable auto-reconnect by exhausting reconnects: five attempts, and a sixth drop
       await vi.advanceTimersByTimeAsync(11000)
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 6; i++) {
         fireClientEvent('close')
         await vi.advanceTimersByTimeAsync(3500)
       }
@@ -1482,6 +1742,21 @@ describe('ModbusClient', () => {
       expect(await started).toBe(true)
       expect(client.state.polling).toBe(true)
       client.stopPolling()
+    })
+
+    it('a window stop cancels an MCP start waiting on an older poll', async () => {
+      await connectClient()
+      const gate = gateTheReads()
+      client.startPolling()
+      await vi.advanceTimersByTimeAsync(100)
+      client.stopPolling()
+      const started = client.startPollingWhenSettled()
+      client.startPolling()
+      client.stopPolling()
+      gate.resolveAll()
+      await vi.advanceTimersByTimeAsync(100)
+      expect(await started).toBe(false)
+      expect(client.state.polling).toBe(false)
     })
 
     it('a stop that comes while a start waits cancels the start', async () => {
@@ -1918,8 +2193,8 @@ describe('ModbusClient', () => {
 
       await client.write({ address: 5, type: 'coils', value: [true], single: true })
 
-      expect(client.state.connectState).toBe('disconnected')
-      expect(getLastClientState().connectState).toBe('disconnected')
+      expect(client.state.connectState).toBe('connecting')
+      expect(getLastClientState().connectState).toBe('connecting')
     })
 
     it('a refused register scan reports the disconnect', async () => {
@@ -1927,8 +2202,8 @@ describe('ModbusClient', () => {
 
       await client.scanRegisters({ addressRange: [50, 69], length: 10, timeout: 1000 })
 
-      expect(client.state.connectState).toBe('disconnected')
-      expect(getLastClientState().connectState).toBe('disconnected')
+      expect(client.state.connectState).toBe('connecting')
+      expect(getLastClientState().connectState).toBe('connecting')
     })
 
     it('a refused unit id scan reports the disconnect', async () => {
@@ -1942,8 +2217,8 @@ describe('ModbusClient', () => {
         timeout: 1000
       })
 
-      expect(client.state.connectState).toBe('disconnected')
-      expect(getLastClientState().connectState).toBe('disconnected')
+      expect(client.state.connectState).toBe('connecting')
+      expect(getLastClientState().connectState).toBe('connecting')
     })
 
     // A poll asked for one read and gets one message per read otherwise, and
@@ -1957,7 +2232,7 @@ describe('ModbusClient', () => {
       const messages = getWindowCalls('backend_message')
       expect(messages.some((m) => m[1].message === 'Cannot read, not connected')).toBe(false)
       expect(client.state.polling).toBe(false)
-      expect(getLastClientState().connectState).toBe('disconnected')
+      expect(getLastClientState().connectState).toBe('connecting')
     })
 
     it('a read the user asked for says it cannot read', async () => {
@@ -2237,6 +2512,118 @@ describe('ModbusClient', () => {
       })
     })
 
+    /**
+     * An endpoint that changes under the same unit id. A status describes the
+     * device it was read from, and unit 1 behind another host is another one.
+     */
+    describe('an endpoint that changes', () => {
+      /** Read the one group once, answered, and disconnect, which is when the fields may change. */
+      const readThenDisconnect = async () => {
+        await connectClient()
+        setupHoldingRegisterReadMock([100])
+        await client.read()
+        expect(client.groupStatuses.default).toMatchObject({
+          outcome: 'ok',
+          consecutiveFailures: 0
+        })
+        expect(client.groupStatuses.default?.lastSuccessAt).toBeDefined()
+        await client.disconnect()
+        mockModbusRTU.isOpen = false
+      }
+
+      /** Connect over whichever protocol the config holds, and fail the next read. */
+      const connectAndTimeOut = async () => {
+        const open = async () => {
+          mockModbusRTU.isOpen = true
+        }
+        mockModbusRTU.connectTCP.mockImplementation(open)
+        mockModbusRTU.connectTelnet.mockImplementation(open)
+        mockModbusRTU.connectRTUBuffered.mockImplementation(open)
+        await client.connect()
+        expect(client.state.connectState).toBe('connected')
+        mockModbusRTU.readHoldingRegisters.mockRejectedValue(timedOut())
+        await client.read()
+      }
+
+      const CHANGES = [
+        ['the protocol', { protocol: 'ModbusRtuOverTcp' }],
+        ['the host', { tcp: { host: '10.0.0.9' } }],
+        ['the TCP port', { tcp: { options: { port: 1502 } } }],
+        ['the COM port', { rtu: { com: '/dev/ttyUSB9' } }]
+      ] as const
+
+      it.each(CHANGES)('takes every status with it when %s changes', async (_field, change) => {
+        await readThenDisconnect()
+
+        appState.updateConnectionConfig(change)
+
+        expect(client.groupStatuses).toEqual({})
+      })
+
+      it.each(CHANGES)(
+        'counts the first failure after %s changed as the first, with no success',
+        async (_field, change) => {
+          await readThenDisconnect()
+          appState.updateConnectionConfig(change)
+
+          await connectAndTimeOut()
+
+          expect(client.groupStatuses.default).toMatchObject({
+            outcome: 'timeout',
+            consecutiveFailures: 1,
+            lastSuccessAt: undefined
+          })
+        }
+      )
+
+      it('keeps them when each field is sent the value it has', async () => {
+        await readThenDisconnect()
+        const { protocol, tcp, rtu } = appState.connectionConfig
+
+        appState.updateConnectionConfig({ protocol, tcp: { ...tcp }, rtu: { ...rtu } })
+
+        expect(Object.keys(client.groupStatuses)).toEqual(['default'])
+      })
+
+      it('keeps them through a reconnect to the same endpoint, and counts on from them', async () => {
+        await readThenDisconnect()
+        const lastSuccessAt = client.groupStatuses.default?.lastSuccessAt
+
+        await connectAndTimeOut()
+
+        expect(client.groupStatuses.default).toMatchObject({
+          outcome: 'timeout',
+          consecutiveFailures: 1,
+          lastSuccessAt
+        })
+      })
+
+      it('keeps them through a serial option, which reaches the same device', async () => {
+        await readThenDisconnect()
+
+        appState.updateConnectionConfig({ rtu: { options: { baudRate: '19200' } } })
+
+        expect(Object.keys(client.groupStatuses)).toEqual(['default'])
+      })
+
+      it.each(CHANGES)(
+        'drops an answer that was on its way when %s changed',
+        async (_field, change) => {
+          await connectClient()
+          const gate = gateTheReads()
+
+          const read = client.read()
+          await vi.advanceTimersByTimeAsync(0)
+          appState.updateConnectionConfig(change)
+          gate.resolveAll()
+
+          expect(await read).toEqual({ read: false, reason: 'superseded' })
+          expect(client.groupStatuses).toEqual({})
+          expect(getWindowCalls('read_group_result')).toEqual([])
+        }
+      )
+    })
+
     // Review focus 1
     it('drops the answer of a group that was edited while its request was out', async () => {
       await connectClient()
@@ -2362,7 +2749,7 @@ describe('ModbusClient', () => {
         await vi.advanceTimersByTimeAsync(0)
         drop()
 
-        expect(await read).toEqual({ read: true, results: [] })
+        expect(await read).toEqual({ read: false, reason: 'not_connected' })
         expect(results()).toEqual([])
         expect(client.groupStatuses).toEqual({})
         expect(client.state.reading).toBe(false)
@@ -4043,7 +4430,13 @@ describe('ModbusClient', () => {
           start: () => client.scanRegisters({ addressRange: [50, 51], length: 1, timeout: 1000 }),
           stop: () => client.stopScanningRegisters(),
           stopOther: () => client.stopScanningUnitIds(),
-          stoppedOutcome: { scanned: true, stopped: true, found: [], errors: [] },
+          stoppedOutcome: {
+            scanned: true,
+            stopped: true,
+            stoppedBy: 'user',
+            found: [],
+            errors: []
+          },
           firstRequest: 'read 50',
           startNext: () =>
             client.scanRegisters({ addressRange: [70, 71], length: 1, timeout: 1000 }),
@@ -4068,7 +4461,7 @@ describe('ModbusClient', () => {
             }),
           stop: () => client.stopScanningUnitIds(),
           stopOther: () => client.stopScanningRegisters(),
-          stoppedOutcome: { scanned: true, stopped: true, results: [] },
+          stoppedOutcome: { scanned: true, stopped: true, stoppedBy: 'user', results: [] },
           firstRequest: 'read 60',
           startNext: () =>
             client.scanUnitIds({

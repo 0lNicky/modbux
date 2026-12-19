@@ -273,6 +273,19 @@ const readAnswers = (
 const rowsOf = (answer: Record<string, unknown>): unknown[] =>
   (answer.groups as { rows: unknown[] }[]).flatMap((group) => group.rows)
 
+it.each(['client_start_polling', 'client_read_points'])(
+  '%s waits for disconnect to finish',
+  async (name) => {
+    const context = connected()
+    context.setClientState({ connectState: 'disconnecting' })
+    const client = await connectInMemory(context)
+    const result = await client.callTool({ name, arguments: {} })
+    expect(result.isError).toBe(true)
+    expect(textOf(result)).toContain('disconnecting')
+    expect(textOf(result)).not.toContain('client_connect')
+  }
+)
+
 describe('client_read_points', () => {
   it('answers each address with its word, and the mapped ones with their value', async () => {
     const context = connected()
@@ -478,6 +491,22 @@ describe('client_read_points', () => {
     ])
   })
 
+  it('waits for reconnection when a read loses its connection', async () => {
+    const context = connected()
+    context.read.mockImplementation(async () => {
+      context.setClientState({ connectState: 'connecting' })
+      return { read: false, reason: 'not_connected' }
+    })
+    const client = await connectInMemory(context)
+    for (let i = 0; i < 2; i++) {
+      const result = await client.callTool({ name: 'client_read_points', arguments: {} })
+      expect(result.isError).toBe(true)
+      expect(textOf(result)).toContain('connecting')
+      expect(textOf(result)).not.toContain('client_connect')
+    }
+    expect(context.read).toHaveBeenCalledTimes(1)
+  })
+
   it('reads nothing while disconnected', async () => {
     const context = fakeContext()
     const client = await connectInMemory(context)
@@ -502,7 +531,7 @@ describe('client_read_points', () => {
 
   it.each([
     ['busy', 'The client is busy with another request.'],
-    ['not_connected', 'The client is not connected.'],
+    ['not_connected', 'The read was interrupted.'],
     ['no_groups', 'The client has no read groups'],
     ['superseded', 'The client configuration changed while the read was on the wire']
   ] as const)('answers a read refused as %s with an error', async (reason, message) => {
@@ -586,7 +615,21 @@ describe('client_read_points', () => {
     expect(rowsOf(jsonOf(result))).toMatchObject([{ address: 0, word: 5 }])
   })
 
-  // The connection can drop before a group answers, and then it has no result.
+  // Defend against incomplete result lists even if a caller reports success.
+  it('rejects a partial list even when one group succeeded', async () => {
+    const context = connected()
+    readAnswers(context, 'holding_registers', [
+      [0, 1, holdingRows(0, [5])],
+      [1, 1, holdingRows(1, [6])]
+    ])
+    const outcome = await context.read()
+    if (!outcome.read) throw new Error('expected a successful fixture')
+    context.read.mockResolvedValue({ read: true, results: outcome.results.slice(0, 1) })
+    const client = await connectInMemory(context)
+    const result = await client.callTool({ name: 'client_read_points', arguments: {} })
+    expect(result.isError).toBe(true)
+  })
+
   it('answers an error when not one group of the type came back', async () => {
     const context = connected()
     readAnswers(context, 'holding_registers', [[0, 1, holdingRows(0, [5])]])
@@ -702,6 +745,19 @@ describe('client_start_polling', () => {
     expect(context.startPollingWhenSettled).not.toHaveBeenCalled()
   })
 
+  it('checks the current connection after a pending start is interrupted', async () => {
+    const context = connectedWithAGroup()
+    context.startPollingWhenSettled.mockImplementation(async () => {
+      context.setClientState({ connectState: 'connecting' })
+      return false
+    })
+    const client = await connectInMemory(context)
+    const result = await start(client)
+    expect(textOf(result)).toContain('connecting')
+    expect(textOf(result)).toMatch(/wait/i)
+    expect(textOf(result)).not.toContain('client_connect')
+  })
+
   it('answers an error when the start is cancelled or refused', async () => {
     const context = connectedWithAGroup()
     context.startPollingWhenSettled.mockResolvedValue(false)
@@ -711,6 +767,7 @@ describe('client_start_polling', () => {
 
     expect(result.isError).toBe(true)
     expect(textOf(result)).toContain('The poll did not start')
+    expect(textOf(result)).not.toContain('disconnected')
   })
 })
 

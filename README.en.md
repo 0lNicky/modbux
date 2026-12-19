@@ -74,8 +74,8 @@ and an `.AppImage`, x64 and arm64.
 - Read groups: define each request yourself (register type, start address, length), read and poll all of them, and see each one succeed, answer an exception or time out
 - `Group from mapping`: make the read groups from the mapped registers
 - Scan Unit IDs and register ranges, watching the grid fill as the scan walks
-- A unit that answers with an exception is told apart from one that says nothing: the first
-  is a device that is there and refusing, the second is nothing on the bus at all
+- Unit scans distinguish data, ordinary exceptions, gateway errors and silence. Neither
+  gateway exceptions 10 and 11 nor silence establish whether the target exists.
 - Four byte/word orders (`ABCD`, `CDAB`, `BADC`, `DCBA`: swap registers and swap bytes within registers), set per read group
 - Scaling factors and linear interpolation
 - Modbus TCP (with hostname/IP) and RTU support with automatic COM port discovery

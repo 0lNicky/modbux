@@ -62,7 +62,7 @@ claude mcp add --transport http modkit http://127.0.0.1:15502/mcp --header "Auth
 
 ## 讀寫點位
 
-- `client_read_points`：`readOnlyHint`。讀取一次，回傳一個類型的 `groups`：`id`、`name`、`address`、`length`、`byteOrder`、`status` 與 `rows`。選填參數 `registerType` 省略時是 Client 畫面上的類型。群組在某個點位的最後一個 register 之前就結束時，該列有 `word` 但沒有 `value`。讀取失敗的群組 `rows` 是空陣列；`status` 為 `null` 表示連線在讀到該群組前中斷。`unread` 列出該類型有點位對應但沒讀到的位址。該類型每個群組都沒有成功時，結果是錯誤（`isError`）。
+- `client_read_points`：`readOnlyHint`。讀取一次，回傳一個類型的 `groups`：`id`、`name`、`address`、`length`、`byteOrder`、`status` 與 `rows`。選填參數 `registerType` 省略時是 Client 畫面上的類型。群組在某個點位的最後一個 register 之前就結束時，該列有 `word` 但沒有 `value`。讀取失敗的群組 `rows` 是空陣列；讀取途中斷線會回傳錯誤，不會將部分結果當成成功。自動重連期間請等連線恢復後再讀取。`unread` 列出該類型有點位對應但沒讀到的位址。該類型缺少任一群組的結果，或所有群組都沒有成功時，結果是錯誤（`isError`）。
 - `client_apply_point_table`：取代點位對應，並把有點位的類型的讀取群組換成涵蓋這些點位的群組；回傳的 `readGroups` 是套用後的群組。
 - `client_write`：工程值換算出的 raw 值不是整數時，整數型別會被拒絕；ModKit 的寫入視窗則是四捨五入。未指定 `byteOrder` 時用 Client 的預設 byte order，不是涵蓋該位址的群組的 byte order。
 
@@ -75,10 +75,10 @@ claude mcp add --transport http modkit http://127.0.0.1:15502/mcp --header "Auth
 
 ## 掃描工具
 
-兩個掃描工具皆標記為 `readOnlyHint`，掃描期間 ModKit 視窗會即時顯示進度與結果。輪詢、讀取、寫入或另一個掃描進行中時皆會拒絕執行。若執行超過 120 秒會自動停止並回傳目前已找到的結果（`stopped: true`）。
+兩個掃描工具皆標記為 `readOnlyHint`，掃描期間 ModKit 視窗會即時顯示進度與結果。輪詢、讀取、寫入或另一個掃描進行中時皆會拒絕執行。中斷時保留已完成的結果並回傳 `stopped: true`。`stoppedBy` 會標示使用者停止（`user`）、連線中斷（`disconnect`）或超過 120 秒上限（`the 120 second deadline`）。無法確認原因時省略此欄。
 
 - `client_scan_registers`：參數包含 `startAddress`（PDU 位址）、`count`（`1`–`10000`）、`registerType`（省略時用 Client 畫面上的類型）、`chunkSize`（預設 `100`）、`timeoutMs`（`100`–`5000`，預設 `500`）。回傳非零的 word（或為 `1` / `TRUE` 的 bit）。RTU 與 RTU over TCP 下，逾時的請求最多佔用兩倍的 `timeoutMs`，並計入 120 秒上限。
-- `client_scan_unit_ids`：參數包含 `startUnitId`、`endUnitId`、`registerTypes`（預設 `holding_registers`）、`address`（預設 `0`）、`length`（預設 `1`）、`timeoutMs`。掃描的 Unit ID 數量乘以暫存器類型數量最多為 `1000`。回傳所有有回應的 Unit ID（包含回傳 Modbus 例外碼者）。RTU 與 RTU over TCP 下，沒有回應的請求同樣最多佔用兩倍的 `timeoutMs`，並計入 120 秒上限。
+- `client_scan_unit_ids`：參數包含 `startUnitId`、`endUnitId`、`registerTypes`（預設 `holding_registers`）、`address`（預設 `0`）、`length`（預設 `1`）、`timeoutMs`。掃描的 Unit ID 數量乘以暫存器類型數量最多為 `1000`。`replied` 列出回傳資料或一般例外的站號。`gatewayErrors` 按站號及暫存器類型保留閘道例外 10、11 與原始訊息。同一站可同時列入兩者。單憑閘道錯誤或無回覆無法判斷站號是否存在。RTU 與 RTU over TCP 下，沒有回應的請求同樣最多佔用兩倍的 `timeoutMs`，並計入 120 秒上限。
 
 ## Client 除錯工具
 

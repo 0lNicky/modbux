@@ -72,11 +72,16 @@ export const ScanUnitIDResultSchema = z.object({
   id: z.number(),
   /** Answered with data. */
   registerTypes: z.array(RegisterTypeSchema),
-  /**
-   * Answered with a Modbus exception. A refusal is still an answer: the unit
-   * is there and talking, which is the opposite of the silence a unit ID that
-   * is not on the bus gives back.
-   */
+  /** Gateway exceptions describe the route, leaving the target unconfirmed. */
+  gatewayErrors: z
+    .array(
+      z.object({
+        registerType: RegisterTypeSchema,
+        exceptionCode: z.union([z.literal(10), z.literal(11)])
+      })
+    )
+    .optional(),
+  /** Non-gateway exception replies. */
   refusedRegisterTypes: z.array(RegisterTypeSchema),
   requestedRegisterTypes: z.array(RegisterTypeSchema),
   errorMessage: ScanUnitIdErrorMessageSchema

@@ -1,0 +1,46 @@
+1797435835899 A DISCONNECT
+1797435835902 READ 0 1
+1797435835904 A RX 010300000001840a
+1797435835906 A TX 010302006ff868
+1797435835975 [{"groupId":"g0","type":"holding_registers","rows":[{"id":0,"buffer":{"0":0,"1":111},"hex":"006f","words":{"int16":111,"uint16":111,"utf8":{"0":32,"1":111}},"bit":false,"isScanned":false}],"status":{"outcome":"ok","attemptedAt":1797435835903,"durationMs":4,"lastSuccessAt":1797435835907,"consecutiveFailures":0}}]
+1797435835975 same
+1797435835975 READ 0 1
+1797435835984 A RX 010300000001840a
+1797435837031 [{"groupId":"g0","type":"holding_registers","rows":[],"status":{"outcome":"timeout","message":"Timed out","attemptedAt":1797435835978,"durationMs":1002,"lastSuccessAt":1797435835907,"consecutiveFailures":1}}]
+1797435837031 READ 1 1
+1797435837334 A TX 010302006ff868
+1797435837979 A RX 010300010001d5ca
+1797435838379 A TX 01030200de381c
+1797435838433 [{"groupId":"g1","type":"holding_registers","rows":[{"id":1,"buffer":{"0":0,"1":222},"hex":"00de","words":{"int16":222,"uint16":222,"utf8":{"0":32,"1":222}},"bit":false,"isScanned":false}],"status":{"outcome":"ok","attemptedAt":1797435837979,"durationMs":401,"lastSuccessAt":1797435838380,"consecutiveFailures":0}}]
+1797435839135 unit
+1797435839135 READ 0 1
+1797435839138 A RX 010300000001840a
+1797435840189 [{"groupId":"g0","type":"holding_registers","rows":[],"status":{"outcome":"timeout","message":"Timed out","attemptedAt":1797435839137,"durationMs":1001,"consecutiveFailures":1}}]
+1797435840189 READ 1 2
+1797435840488 A TX 010302006ff868
+1797435841138 A RX 020300010001d5f9
+1797435841540 A TX 02030200de7c1c
+1797435841593 [{"groupId":"g1","type":"holding_registers","rows":[{"id":1,"buffer":{"0":0,"1":222},"hex":"00de","words":{"int16":222,"uint16":222,"utf8":{"0":32,"1":222}},"bit":false,"isScanned":false}],"status":{"outcome":"ok","attemptedAt":1797435841138,"durationMs":402,"lastSuccessAt":1797435841540,"consecutiveFailures":0}}]
+1797435842294 reconnect
+1797435842294 READ 0 1
+1797435842303 A RX 010300000001840a
+1797435843356 [{"groupId":"g0","type":"holding_registers","rows":[],"status":{"outcome":"timeout","message":"Timed out","attemptedAt":1797435842302,"durationMs":1000,"consecutiveFailures":1}}]
+1797435843655 A TX 010302006ff868
+1797435844230 A DISCONNECT
+1797435844230 READ 1 1
+1797435844303 A RX 010300010001d5ca
+1797435844704 A TX 01030200de381c
+1797435844756 [{"groupId":"g1","type":"holding_registers","rows":[{"id":1,"buffer":{"0":0,"1":222},"hex":"00de","words":{"int16":222,"uint16":222,"utf8":{"0":32,"1":222}},"bit":false,"isScanned":false}],"status":{"outcome":"ok","attemptedAt":1797435844302,"durationMs":402,"lastSuccessAt":1797435844704,"consecutiveFailures":0}}]
+1797435845457 late
+1797435845457 READ 0 1
+1797435845459 A RX 010300000001840a
+1797435846513 [{"groupId":"g0","type":"holding_registers","rows":[],"status":{"outcome":"timeout","message":"Timed out","attemptedAt":1797435845459,"durationMs":1001,"consecutiveFailures":1}}]
+1797435846513 READ 1 1
+1797435847460 A RX 010300010001d5ca
+1797435847661 A TX 010302006ff868
+1797435847713 [{"groupId":"g1","type":"holding_registers","rows":[{"id":1,"buffer":{"0":0,"1":111},"hex":"006f","words":{"int16":111,"uint16":111,"utf8":{"0":32,"1":111}},"bit":false,"isScanned":false}],"status":{"outcome":"ok","attemptedAt":1797435847460,"durationMs":201,"lastSuccessAt":1797435847661,"consecutiveFailures":0}}]
+1797435847862 A TX 01030200de381c
+1797435849293 B DISCONNECT
+1797435849294 B RX 01050007ff003dfb
+1797435849695 B TX 01050007ff003dfb
+1797435849696 { written: true }

@@ -7,6 +7,9 @@ import {
   ClientSetConnectionResult,
   ClientWriteOutcome,
   ConnectionConfig,
+  groupsFromMapping,
+  MAX_READ_GROUPS_PER_TYPE,
+  RegisterMapping,
   RegisterTypeSchema,
   ServerApplyPointTablePayload,
   ServerSetValuesPayload,
@@ -77,12 +80,33 @@ const clientSetConnection = async (
 }
 
 /**
+ * Whether the groups `registerMapping` makes fit, type by type, in the groups one
+ * type holds, which `editReadGroups` refuses past.
+ *
+ * Asked before anything is written. The unit id goes in first, and a unit id
+ * that changes forgets every group status and row, in the window and in main,
+ * so a table refused after it could put the unit id back and not what it cost.
+ */
+const groupsFit = (registerMapping: RegisterMapping): boolean => {
+  const { registerConfig } = useClientZustand.getState()
+  return RegisterTypeSchema.options.every(
+    (type) =>
+      groupsFromMapping(type, registerMapping[type], {
+        byteOrder: byteOrderOf(registerConfig),
+        addressBase: registerConfig.addressBase,
+        createId: () => ''
+      }).length <= MAX_READ_GROUPS_PER_TYPE
+  )
+}
+
+/**
  * Replaces the mapping and the read groups of each register type the table has
  * points in, and sets the register type on screen, the byte order and the unit
  * id the table names, as one step to undo.
  *
  * The groups are made once the byte order is in, because they start with it.
- * Where one type's groups are refused, everything is put back.
+ * A table whose groups do not fit is refused before anything is written, and
+ * where one type's groups are refused after that, everything is put back.
  */
 const clientApplyPointTable = async ({
   registerMapping,
@@ -93,6 +117,14 @@ const clientApplyPointTable = async ({
   const before = currentConfiguration()
   const { connectionConfig, registerConfig } = before
   let outcome = 'refused' as ClientWriteOutcome
+  if (!groupsFit(registerMapping)) {
+    return {
+      outcome,
+      registerConfig,
+      readGroups: before.readGroups,
+      unitId: connectionConfig.unitId
+    }
+  }
   await asOneClientStep(async () => {
     outcome = await writeClientConfiguration({
       ...before,

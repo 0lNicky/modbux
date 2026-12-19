@@ -47,6 +47,13 @@ const asksForAnother = (before: ReadGroups, after: ReadGroups): boolean =>
 
 type ReadGroupsWatcher = (before: ReadGroups, after: ReadGroups) => void
 
+/**
+ * Who a read reaches: the unit id, and the endpoint it is asked through. The
+ * serial options are left out, because they reach the same device or none.
+ */
+const addresseeOf = ({ protocol, unitId, tcp, rtu }: ConnectionConfig): string =>
+  JSON.stringify([protocol, unitId, tcp.host, tcp.options.port, rtu.com])
+
 export class AppState {
   // Copies, because a field initialiser that names an export makes main's state
   // that export, until the first update replaces the tree.
@@ -55,30 +62,31 @@ export class AppState {
   private _registerMapping?: RegisterMapping
   private _readGroups = emptyReadGroups()
   private _readGroupsWatcher?: ReadGroupsWatcher
-  private _unitIdWatcher?: () => void
+  private _addresseeWatcher?: () => void
   private _readGeneration = 0
 
   /**
    * How often what a read is addressed to has changed.
    *
-   * A read asks one unit id for the groups this state held when it started.
-   * Change either while a request is out and the reply describes the old one, so
-   * `_read` takes this number before its first request and drops what comes back
-   * once it has moved. A new name and hiding a group change no request, so they
-   * leave the number alone.
+   * A read asks one unit id at one endpoint for the groups this state held when
+   * it started. Change any of them while a request is out and the reply
+   * describes the old one, so `_read` takes this number before its first
+   * request and drops what comes back once it has moved. A new name and hiding a
+   * group change no request, so they leave the number alone.
    */
   get readGeneration(): number {
     return this._readGeneration
   }
 
   public updateConnectionConfig(config: DeepPartial<ConnectionConfig>): void {
-    const { unitId } = this._connectionConfig
-    if (config.unitId !== undefined) this._readGeneration++
+    const addressee = addresseeOf(this._connectionConfig)
     this._connectionConfig = merge<ConnectionConfig, DeepPartial<ConnectionConfig>>(
       this._connectionConfig,
       withoutUndefined(config)
     )
-    if (this._connectionConfig.unitId !== unitId) this._unitIdWatcher?.()
+    const moved = addresseeOf(this._connectionConfig) !== addressee
+    if (config.unitId !== undefined || moved) this._readGeneration++
+    if (moved) this._addresseeWatcher?.()
   }
 
   public updateRegisterConfig(config: DeepPartial<RegisterConfig>): void {
@@ -120,8 +128,11 @@ export class AppState {
     this._readGroupsWatcher = watcher
   }
 
-  /** Calls `watcher` when the unit id becomes another one. There is one watcher. */
-  public watchUnitId(watcher: () => void): void {
-    this._unitIdWatcher = watcher
+  /**
+   * Calls `watcher` when the unit id, the protocol, the host, the TCP port or
+   * the COM port becomes another one. There is one watcher.
+   */
+  public watchAddressee(watcher: () => void): void {
+    this._addresseeWatcher = watcher
   }
 }
