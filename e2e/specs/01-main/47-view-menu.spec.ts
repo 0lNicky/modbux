@@ -16,7 +16,7 @@ import {
   selectRegisterType,
   setViewOption
 } from '../../fixtures/helpers'
-import { evaluateMain, launchElectron, ownProfileDir } from '../../fixtures/launch'
+import { evaluateMain, launchElectron, mainWindow, ownProfileDir } from '../../fixtures/launch'
 
 test.beforeAll(async ({ electronApp, mainPage }) => {
   await resetApp(electronApp, mainPage)
@@ -174,7 +174,7 @@ test('a column that was taken away is gone after a restart, for its type alone',
   const profile = ownProfileDir()
   const first = await launchElectron(profile)
   try {
-    const page = await first.firstWindow()
+    const page = await mainWindow(first)
     await expect(page.getByTestId('home-client-btn')).toBeVisible()
     await navigateToClient(page)
     await selectRegisterType(page, 'Coils')
@@ -200,7 +200,7 @@ test('a column that was taken away is gone after a restart, for its type alone',
 
   const second = await launchElectron(profile)
   try {
-    const page = await second.firstWindow()
+    const page = await mainWindow(second)
     await expect(page.getByTestId('home-client-btn')).toBeVisible()
     await navigateToClient(page)
     await selectRegisterType(page, 'Holding Registers')

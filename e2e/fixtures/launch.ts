@@ -184,6 +184,29 @@ export async function launchElectron(userDataDir?: string): Promise<ElectronAppl
 }
 
 /**
+ * The page of the main window, once it is the only window.
+ *
+ * `firstWindow()` answers the splash screen on Windows and Linux: main opens
+ * it before the main window, and macOS has none.
+ */
+export async function mainWindow(app: ElectronApplication): Promise<Page> {
+  const deadline = Date.now() + 10000
+  for (;;) {
+    const [page, ...others] = app.windows()
+    if (page?.url().endsWith('/renderer/index.html') && others.length === 0) return page
+    if (Date.now() > deadline) {
+      throw new Error(
+        `no main window, only: ${app
+          .windows()
+          .map((w) => w.url())
+          .join(', ')}`
+      )
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+}
+
+/**
  * Runs an `app.evaluate` call again when main's inspector drops its answer.
  *
  * Node's inspector can collect the promise Playwright awaits before it settles
