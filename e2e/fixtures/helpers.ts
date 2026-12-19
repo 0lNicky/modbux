@@ -792,7 +792,11 @@ export const disableClientRawMode = (p: Page): Promise<void> => setClientRawMode
 // ─── Shared helpers extracted from specs ───────────────────────────
 
 /**
- * Scroll the DataGrid virtual scroller so a specific row is visible.
+ * Scroll the DataGrid virtual scroller so a specific row is on screen.
+ *
+ * In the DOM is not enough: the grid also renders a few rows outside the
+ * viewport, `isVisible` answers true for those, and the sideways scroll
+ * `scrollToColumn` does next drops them again.
  *
  * Scoped to the register grid: the transaction log is a second DataGrid, and an
  * unscoped scroller is a strict-mode failure whenever the log is open.
@@ -801,8 +805,9 @@ export async function scrollToRow(p: Page, address: number, groupIndex = 0): Pro
   const row = rowLocator(p, address, groupIndex)
   const scroller = p.locator('.register-grid .MuiDataGrid-virtualScroller')
 
-  // If already visible, nothing to do
-  if ((await row.count()) > 0 && (await row.isVisible())) return
+  const center = (): Promise<void> => row.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+
+  if ((await row.count()) > 0 && (await row.isVisible())) return center()
 
   // Scroll down in steps until the row appears
   const scrollHeight = await scroller.evaluate((el: HTMLElement) => el.scrollHeight)
@@ -810,7 +815,7 @@ export async function scrollToRow(p: Page, address: number, groupIndex = 0): Pro
   for (let pos = 0; pos <= scrollHeight; pos += step) {
     await scroller.evaluate((el: HTMLElement, y: number) => (el.scrollTop = y), pos)
     await p.waitForTimeout(150)
-    if ((await row.count()) > 0 && (await row.isVisible())) return
+    if ((await row.count()) > 0 && (await row.isVisible())) return center()
   }
 }
 

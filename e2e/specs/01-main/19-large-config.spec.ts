@@ -14,14 +14,37 @@ import {
   readGroups,
   rowLocator
 } from '../../fixtures/helpers'
+import type { ElectronApplication } from '@playwright/test'
 import { resolve } from 'path'
 
 const CONFIG_DIR = resolve(__dirname, '../../fixtures/config-files')
 const SERVER_CONFIG = resolve(CONFIG_DIR, 'server-large-config.json')
 const CLIENT_CONFIG = resolve(CONFIG_DIR, 'client-large-config.json')
 
+// What a Windows runner leaves the window. A row and a column further out than
+// this shows are both out of the DOM, so reading a cell scrolls both ways.
+const SMALL_WINDOW = { width: 1008, height: 761 }
+let previousSize = SMALL_WINDOW
+
+const resizeMain = (
+  app: ElectronApplication,
+  size: typeof SMALL_WINDOW
+): Promise<typeof SMALL_WINDOW> =>
+  app.evaluate(({ BrowserWindow }, { width, height }) => {
+    const main = BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'ModKit')
+    if (!main) throw new Error('no main window to resize')
+    const [oldWidth = width, oldHeight = height] = main.getContentSize()
+    main.setContentSize(width, height)
+    return { width: oldWidth, height: oldHeight }
+  }, size)
+
 test.beforeAll(async ({ electronApp, mainPage }) => {
   await resetApp(electronApp, mainPage)
+  previousSize = await resizeMain(electronApp, SMALL_WINDOW)
+})
+
+test.afterAll(async ({ electronApp }) => {
+  await resizeMain(electronApp, previousSize)
 })
 
 test.describe.serial('Large Config (>100 registers), grouped from the mapping', () => {

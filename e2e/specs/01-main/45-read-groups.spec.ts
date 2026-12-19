@@ -12,7 +12,7 @@ import {
   rowLocator,
   selectRegisterType
 } from '../../fixtures/helpers'
-import { evaluateMain, launchElectron, ownProfileDir } from '../../fixtures/launch'
+import { evaluateMain, launchElectron, mainWindow, ownProfileDir } from '../../fixtures/launch'
 import { resolve } from 'path'
 
 const SERVER_CONFIG = resolve(__dirname, '../../fixtures/config-files/server-integration.json')
@@ -164,7 +164,7 @@ test('the groups and the folded list are there after a restart', async () => {
   const profile = ownProfileDir()
   const first = await launchElectron(profile)
   try {
-    const page = await first.firstWindow()
+    const page = await mainWindow(first)
     await expect(page.getByTestId('home-client-btn')).toBeVisible()
     await navigateToClient(page)
     await selectRegisterType(page, 'Input Registers')
@@ -182,7 +182,7 @@ test('the groups and the folded list are there after a restart', async () => {
 
   const second = await launchElectron(profile)
   try {
-    const page = await second.firstWindow()
+    const page = await mainWindow(second)
     await expect(page.getByTestId('home-client-btn')).toBeVisible()
     await navigateToClient(page)
     await expect(page.getByTestId('group-list')).toHaveCount(0)

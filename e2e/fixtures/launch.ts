@@ -174,13 +174,35 @@ export function keepOutput(app: ElectronApplication): void {
 export async function launchElectron(userDataDir?: string): Promise<ElectronApplication> {
   const app = await electron.launch(launchOptions(userDataDir))
   keepOutput(app)
-  const reduceMotion = (page: Page): Promise<void> => page.emulateMedia({ reducedMotion: 'reduce' })
-  app.on('window', (page) => {
-    // A window closed before the emulation reached it has no motion left.
-    reduceMotion(page).catch(() => undefined)
-  })
+  // A window closed before the emulation reached it has no motion left.
+  const reduceMotion = (page: Page): Promise<void> =>
+    page.emulateMedia({ reducedMotion: 'reduce' }).catch(() => undefined)
+  app.on('window', reduceMotion)
   await Promise.all(app.windows().map(reduceMotion))
   return app
+}
+
+/**
+ * The page of the main window, once it is the only window.
+ *
+ * `firstWindow()` answers the splash screen on Windows and Linux: main opens
+ * it before the main window, and macOS has none.
+ */
+export async function mainWindow(app: ElectronApplication): Promise<Page> {
+  const deadline = Date.now() + 10000
+  for (;;) {
+    const [page, ...others] = app.windows()
+    if (page?.url().endsWith('/renderer/index.html') && others.length === 0) return page
+    if (Date.now() > deadline) {
+      throw new Error(
+        `no main window, only: ${app
+          .windows()
+          .map((w) => w.url())
+          .join(', ')}`
+      )
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
 }
 
 /**

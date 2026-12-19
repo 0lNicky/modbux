@@ -5,15 +5,12 @@ import {
   navigateToHome,
   splitOutServerWindow
 } from '../../fixtures/helpers'
-import { launchElectron, evaluateMain } from '../../fixtures/launch'
+import { evaluateMain, launchElectron, mainWindow } from '../../fixtures/launch'
 
 let app: ElectronApplication
 let page: Page
 
 async function launchApp(clearStorage: boolean): Promise<void> {
-  // Cleared first, so the search below has to find this launch's own window
-  // rather than passing on the one the previous launch left here.
-  page = undefined as unknown as Page
   app = await launchElectron()
   if (clearStorage) {
     await evaluateMain(() =>
@@ -22,22 +19,7 @@ async function launchApp(clearStorage: boolean): Promise<void> {
       )
     )
   }
-  let searchCount = 0
-  while (searchCount < 10) {
-    searchCount++
-    const found = await evaluateMain(() =>
-      app.evaluate(({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows().some((w) => w.getTitle() === 'ModKit')
-      )
-    )
-    const [firstWindow] = app.windows()
-    if (found && firstWindow && app.windows().length === 1) {
-      page = firstWindow
-      break
-    }
-    await new Promise((r) => setTimeout(r, 1000))
-  }
-  if (!page) throw new Error('ModKit main window not found!')
+  page = await mainWindow(app)
   await page.waitForLoadState('domcontentloaded')
   await page.waitForTimeout(500)
 }
