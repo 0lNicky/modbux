@@ -33,12 +33,12 @@ const TRANSLATIONS = {
     'feat.decode.title': '全資料型別解碼與 Bitmap 面板',
     'feat.decode.desc':
       '支援 int/uint 16/32/64、float、double、UTF-8、UNIX 與 IEC 870-5 DATETIME。Bitmap 可展開檢視 16 位元燈號、顏色、反相與行內註解，並支援縮放與線性內插。',
-    'feat.scan.title': '智慧掃描與原始封包診斷',
+    'feat.scan.title': '智慧掃描、封包驗證與診斷紀錄',
     'feat.scan.desc':
-      '即時掃描 Unit ID 與暫存器位址，清楚區分「回傳例外碼的設備」與「無回應空位址」。內建 1,000 筆通訊紀錄，檢視原始 Hex 封包與延遲並匯出 CSV。',
+      '即時掃描 Unit ID 與暫存器位址，清楚區分資料回覆（OK）、一般例外（EXCEPTION）、閘道錯誤（GATEWAY，例外碼 10／11）與無回覆（NO REPLY）。內建嚴格封包驗證、TCP／序列埠斷線自動重連，以及 1,000 筆原始 Hex 通訊紀錄與 CSV 匯出。',
     'feat.server.title': '多伺服器模擬器與故障注入引擎',
     'feat.server.desc':
-      '同時執行最多 10 台 Modbus TCP 伺服器或 RTU 伺服器（實體序列埠 / USB / socat），提供固定值、隨機值與即時系統時間產生器。每台伺服器支援多達 32 條故障注入規則，可依 everyNth 與 forSeconds 模擬 Modbus 例外碼、無回應或延遲回應。',
+      '同時執行最多 10 台 Modbus TCP 伺服器或 RTU 伺服器（實體序列埠／USB／socat），提供固定值、隨機值、斜坡（Ramp）與即時系統時間產生器。每台伺服器支援多達 32 條故障注入規則，可依 everyNth 與 forSeconds 模擬 Modbus 例外碼、無回應或延遲回應。',
     'feat.split.title': 'Split Mode 並排本機對測',
     'feat.split.desc':
       '一鍵開啟雙視窗同時執行 Client 與 Server，直接透過 127.0.0.1 驗證點位表、寫入流程與例外處理，無須實體 PLC 即可完成本機雙向實測。',
@@ -51,10 +51,11 @@ const TRANSLATIONS = {
     'showcase.eyebrow': 'Interactive Tour',
     'showcase.title': '實機介面一覽',
     'showcase.desc':
-      '切換下方分頁檢視 Client、Server、故障注入與並排模式的實際操作畫面，點擊圖片可放大檢視細節。',
+      '切換下方分頁檢視 Client、Unit ID 掃描、Server、故障注入與並排模式的實際操作畫面，點擊圖片可放大檢視細節。',
     'showcase.zoomHint': '點擊放大檢視',
     'tab.groups': '讀取群組',
     'tab.bitmap': 'Bitmap 明細',
+    'tab.scan': 'Unit ID 掃描',
     'tab.log': '通訊紀錄',
     'tab.server': 'Server 模擬器',
     'tab.fault': '故障注入規則',
@@ -122,12 +123,12 @@ const TRANSLATIONS = {
     'feat.decode.title': 'Full Datatype Decoding & Bitmap Panel',
     'feat.decode.desc':
       'Decode int/uint 16/32/64, float, double, UTF-8, UNIX and IEC 870-5 DATETIME. Expandable 16-bit Bitmap panel with per-bit LED colors, invert, inline comments, scaling, and linear interpolation.',
-    'feat.scan.title': 'Smart Scanning & Packet Diagnostics',
+    'feat.scan.title': 'Smart Scanning, Validation & Diagnostics',
     'feat.scan.desc':
-      'Scan Unit IDs and register ranges while distinguishing exception-answering devices from silent addresses. Inspect up to 1,000 raw hex transactions with latency and CSV export.',
+      'Scan Unit IDs and register ranges while distinguishing data replies (OK), ordinary exceptions (EXCEPTION), gateway errors (GATEWAY 10/11), and silence (NO REPLY). Includes strict response validation, automatic reconnect on TCP/serial loss, and a 1,000-entry raw hex log with CSV export.',
     'feat.server.title': 'Multi-Server Simulator & Fault Injection',
     'feat.server.desc':
-      'Run up to 10 Modbus TCP servers or an RTU server (serial, USB, socat) with static, random, and live-time generators. Configure up to 32 fault rules per server for exceptions, no_response, or delay with everyNth and forSeconds triggers.',
+      'Run up to 10 Modbus TCP servers or an RTU server (serial, USB, socat) with static, random, ramp, and live-time generators. Configure up to 32 fault rules per server for exceptions, no_response, or delay with everyNth and forSeconds triggers.',
     'feat.split.title': 'Split Mode Closed-Loop Testing',
     'feat.split.desc':
       'Launch Client and Server side by side in separate windows and connect over 127.0.0.1 to validate point tables, writes, and fault handling without physical hardware.',
@@ -140,10 +141,11 @@ const TRANSLATIONS = {
     'showcase.eyebrow': 'Interactive Tour',
     'showcase.title': 'Inside ModKit',
     'showcase.desc':
-      'Switch tabs below to inspect real screenshots of Client, Server, Fault Injection, and Split Mode. Click any image to zoom.',
+      'Switch tabs below to inspect real screenshots of Client, Unit ID Scan, Server, Fault Injection, and Split Mode. Click any image to zoom.',
     'showcase.zoomHint': 'Click to zoom',
     'tab.groups': 'Read Groups',
     'tab.bitmap': 'Bitmap Panel',
+    'tab.scan': 'Unit ID Scan',
     'tab.log': 'Transaction Log',
     'tab.server': 'Server Simulator',
     'tab.fault': 'Fault Rules',
@@ -227,6 +229,28 @@ const SHOWCASE_DATA = {
       ]
     }
   },
+  scan: {
+    image: './assets/client-scan-unit-ids.png',
+    badge: 'CLIENT · UNIT ID SCAN',
+    'zh-Hant': {
+      title: 'Unit ID 掃描與四態結果篩選',
+      text: '快速掃描匯流排上的站號並依暫存器類型即時呈現結果，將資料回覆、一般例外、閘道錯誤與無回覆分開標示，避免將閘道逾時誤判為設備存在。',
+      bullets: [
+        '以 OK（綠）、EXCEPTION（橘）、GATEWAY（藍）與 NO REPLY（紅）四種標籤分類，支援單選篩選',
+        '清楚區分閘道例外 10／11 與一般設備例外，並於 Error 欄完整保留原始例外訊息',
+        '內建 RTU 遲到回覆防護與 2× Timeout 保護，避免前一站逾時回覆干擾下一站判讀'
+      ]
+    },
+    en: {
+      title: 'Unit ID Scanning with Four-State Filtering',
+      text: 'Probe bus Unit IDs across selected register types and clearly separate data replies, ordinary exceptions, gateway errors, and silence—so gateway timeouts are never mistaken for live devices.',
+      bullets: [
+        'Filterable OK, EXCEPTION, GATEWAY, and NO REPLY badges per register type',
+        'Separates gateway exceptions 10 and 11 from ordinary device exceptions with full error details',
+        'RTU late-reply protection prevents a slow timeout from corrupting the next Unit ID result'
+      ]
+    }
+  },
   log: {
     image: './assets/client-transaction-log.png',
     badge: 'DIAGNOSTICS · HEX LOG',
@@ -256,7 +280,7 @@ const SHOWCASE_DATA = {
       title: '多伺服器模擬與動態數值產生器',
       text: '同時模擬最多 10 台不同連接埠的 Modbus TCP 伺服器或 RTU 伺服器，完整涵蓋 Unit ID 0–255 與所有資料型別。',
       bullets: [
-        '支援固定值、隨機區間產生器與即時 UNIX / IEC 870-5 時間產生器',
+        '支援固定值、隨機區間、斜坡（Ramp）與即時 UNIX／IEC 870-5 時間產生器',
         '新版布林點位介面：逐列圓點切換開關、行內註解與快速刪除',
         '啟動即自動監聽，支援完整專案檔儲存與載入'
       ]
@@ -265,7 +289,7 @@ const SHOWCASE_DATA = {
       title: 'Multi-Server Simulation & Value Generators',
       text: 'Simulate up to 10 Modbus TCP servers on separate ports or an RTU server across the full Unit ID 0–255 range with rich data generators.',
       bullets: [
-        'Static values, configurable random generators, and live UNIX / IEC 870-5 clocks',
+        'Static, random, ramp, and live UNIX / IEC 870-5 clock generators',
         'Redesigned boolean editor with per-address toggles and inline comments',
         'Instant auto-start with full JSON project save and restore'
       ]

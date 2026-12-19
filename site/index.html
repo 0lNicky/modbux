@@ -314,14 +314,15 @@
                   <path d="m20 20-3.5-3.5" stroke-linecap="round" />
                 </svg>
               </div>
-              <h3 data-i18n="feat.scan.title">智慧掃描與原始封包診斷</h3>
+              <h3 data-i18n="feat.scan.title">智慧掃描、封包驗證與診斷紀錄</h3>
               <p data-i18n="feat.scan.desc">
-                即時掃描 Unit ID 與暫存器位址，清楚區分「回傳例外碼的設備」與「無回應空位址」。內建 1,000 筆通訊紀錄，檢視原始 Hex 封包與延遲並匯出 CSV。
+                即時掃描 Unit ID 與暫存器位址，清楚區分資料回覆（OK）、一般例外（EXCEPTION）、閘道錯誤（GATEWAY，例外碼 10／11）與無回覆（NO REPLY）。內建嚴格封包驗證、TCP／序列埠斷線自動重連，以及 1,000 筆原始 Hex 通訊紀錄與 CSV 匯出。
               </p>
               <div class="tag-row">
-                <span class="tag">Unit ID Scan</span>
-                <span class="tag">Raw Hex</span>
-                <span class="tag">CSV Export</span>
+                <span class="tag highlight">Unit ID Scan</span>
+                <span class="tag">Gateway Status</span>
+                <span class="tag">Auto-Reconnect</span>
+                <span class="tag">Raw Hex &amp; CSV</span>
               </div>
             </article>
 
@@ -336,13 +337,13 @@
               </div>
               <h3 data-i18n="feat.server.title">多伺服器模擬器與故障注入引擎</h3>
               <p data-i18n="feat.server.desc">
-                同時執行最多 10 台 Modbus TCP 伺服器或 RTU 伺服器（實體序列埠 / USB / socat），提供固定值、隨機值與即時系統時間產生器。每台伺服器支援多達 32 條故障注入規則，可依 everyNth 與 forSeconds 模擬 Modbus 例外碼、無回應或延遲回應。
+                同時執行最多 10 台 Modbus TCP 伺服器或 RTU 伺服器（實體序列埠／USB／socat），提供固定值、隨機值、斜坡（Ramp）與即時系統時間產生器。每台伺服器支援多達 32 條故障注入規則，可依 everyNth 與 forSeconds 模擬 Modbus 例外碼、無回應或延遲回應。
               </p>
               <div class="tag-row">
                 <span class="tag highlight">TCP &amp; RTU Server</span>
                 <span class="tag warn">Fault Injection (32 Rules)</span>
+                <span class="tag">Ramp &amp; Generators</span>
                 <span class="tag">everyNth / forSeconds</span>
-                <span class="tag">Generators</span>
               </div>
             </article>
 
@@ -407,7 +408,7 @@
             <div class="section-eyebrow" data-i18n="showcase.eyebrow">Interactive Tour</div>
             <h2 class="section-title" data-i18n="showcase.title">實機介面一覽</h2>
             <p class="section-desc" data-i18n="showcase.desc">
-              切換下方分頁檢視 Client、Server、故障注入與並排模式的實際操作畫面，點擊圖片可放大檢視細節。
+              切換下方分頁檢視 Client、Unit ID 掃描、Server、故障注入與並排模式的實際操作畫面，點擊圖片可放大檢視細節。
             </p>
           </div>
 
@@ -417,6 +418,9 @@
             </button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="bitmap" data-i18n="tab.bitmap">
               Bitmap 明細
+            </button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="scan" data-i18n="tab.scan">
+              Unit ID 掃描
             </button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="log" data-i18n="tab.log">
               通訊紀錄
