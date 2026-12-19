@@ -126,6 +126,10 @@ Saved configs are JSON. Show Claude or ChatGPT a few example registers, paste yo
 
 ## Installation
 
+**Coming from Modbux:** ModKit starts without the setup Modbux saved, and it does not open
+configuration files saved by Modbux 2.0.0 or later. Modbux's update notice does not announce
+ModKit either, so download it from the releases page.
+
 ### Windows
 
 Download the `.exe` file from [releases](https://github.com/0lNicky/modkit/releases).

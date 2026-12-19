@@ -752,6 +752,8 @@ ModKit 的設定檔與專案檔皆為 UTF-8 JSON 格式（通訊紀錄的匯出�
 | **Server 設定檔** | `4` | `version`, `modkitVersion`, `name`, `port`, `littleEndian`, `byteSwap`, `serverRegistersPerUnit`（依 Unit ID `'0'`–`'255'` 分層，只含有設定的 Unit ID） | 自動相容 v0–v3 舊檔（例如將舊版布林陣列轉為 `{ value, comment }` 對應結構、補齊 `byteSwap` 與 `port`）。 |
 | **Project 專案檔** (`modkit_project.json`) | `1` | `kind: "project"`, `version: 1`, `modkitVersion`, `client`, `servers`（陣列，1–10 台）, `selectedServer`, `serverMode`, `serialConfig` | 載入時第 1 台 Server 放入主伺服器，其餘依序建立新 Server；若某連接埠無法綁定會於結果中回報並繼續載入其餘設定。 |
 
+**Modbux 的檔案**：ModKit 無法開啟 Modbux 2.0.0 以上版本儲存的設定檔，也無法開啟 Modbux 的專案檔。這些檔案沒有 `modkitVersion` 欄位，載入時會被拒絕，錯誤訊息會指出 `modkitVersion`，畫面上的設定維持不變。
+
 ---
 
 ### 6.2 MCP 伺服器連線設定（Streamable HTTP 與 stdio）
