@@ -16,7 +16,8 @@ this file, this section wins.
 - **`main` is the trunk, and it holds what has been released.** The owner
   merges `develop` into it for a release.
 - **`upstream/main` is the only copy of upstream.** No branch here mirrors it.
-  Sync with `git fetch upstream`, then merge `upstream/main` into `main`. Do not
+  Sync with `git fetch --no-tags upstream`, then merge `upstream/main` into
+  `main`. Upstream's `v1.x` and `v2.x` tags would take the names of ours. Do not
   press GitHub's "Sync fork" button: its "Discard commits" option drops every
   commit this fork has
   ([GitHub docs](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/syncing-a-fork)).
@@ -25,12 +26,28 @@ this file, this section wins.
   through a PR. CI runs on pull requests.
 - **An issue first is optional here.** It is required only for a change that
   will go upstream.
-- **A release bumps the version.** On `main`, set `version` in `package.json` to
-  `X.Y.Z-icp.N`, commit it as `chore: release X.Y.Z-icp.N`, and push the tag
-  `vX.Y.Z-icp.N`. The tag triggers the release workflow. `N` restarts at 1 when
-  upstream's `X.Y.Z` changes. A feature PR does not bump it.
+- **A release bumps the version.** The steps are under _Releasing_ below. A
+  feature PR does not bump it.
 - **A change meant for upstream** branches from `upstream/main` instead, after
-  `git fetch upstream`, and follows the rest of this file as written.
+  `git fetch --no-tags upstream`, and follows the rest of this file as written.
+
+### Releasing
+
+ModKit follows [Semantic Versioning](https://semver.org) from 1.0.0. Its version
+says nothing about upstream's.
+
+1. Merge `develop` into `main` through a PR.
+2. On `main`, set the version in `package.json`, `docs/manual/README.md` and
+   `site/index.html`, and rename `[Unreleased]` in `CHANGELOG.md` to
+   `[X.Y.Z] - YYYY-MM-DD`. Commit the four as `chore: release X.Y.Z`. They are
+   not changed on `develop` first, because a push there that touches `site/`
+   deploys the site.
+3. Push the tag `vX.Y.Z`. The release workflow builds the installers and drafts
+   the release.
+4. Check the draft, then publish it with
+   `gh release edit vX.Y.Z --draft=false --latest`. The update notice compares
+   the running version with the release GitHub marks as latest.
+5. Merge `main` back into `develop`.
 
 ## Ground rules
 

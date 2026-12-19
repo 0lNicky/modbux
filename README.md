@@ -123,6 +123,8 @@ ModKit 在單一應用程式中支援 Modbus TCP、RTU 與 RTU over TCP，可為
 
 ## 安裝說明
 
+**從 Modbux 換過來：** ModKit 不會帶入 Modbux 保存的設定，也無法開啟 Modbux 2.0.0 以上版本儲存的設定檔。Modbux 的更新通知不會提示 ModKit，請到 releases 頁面下載。
+
 ### Windows
 
 從 [releases](https://github.com/0lNicky/modkit/releases) 下載 `.exe` 安裝檔。
