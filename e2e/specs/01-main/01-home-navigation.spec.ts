@@ -36,9 +36,9 @@ test.describe.serial('Home screen and navigation', () => {
     expect(text).toMatch(/\d+\.\d+\.\d+/)
   })
 
-  test('ModKit link points to ModKit repository', async ({ mainPage }) => {
+  test('ModKit link points to ModKit landing page', async ({ mainPage }) => {
     const modkitLink = mainPage.getByTestId('home-modkit-link')
-    await expect(modkitLink).toHaveAttribute('href', 'https://github.com/0lNicky/modkit')
+    await expect(modkitLink).toHaveAttribute('href', 'https://0lnicky.github.io/modkit/')
     await expect(modkitLink).toHaveAttribute('target', '_blank')
   })
 
