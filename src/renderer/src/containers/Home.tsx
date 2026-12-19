@@ -138,7 +138,7 @@ const ModKitLogo = meme((): JSX.Element => {
       data-testid="home-modkit-link"
       aria-label="ModKit"
       component={'a'}
-      href="https://github.com/0lNicky/modkit"
+      href="https://0lnicky.github.io/modkit/"
       target="_blank"
       rel="noreferrer"
       sx={{ left: 16, ...bottomElementsCommonSx }}
