@@ -9,7 +9,7 @@ const TRANSLATIONS = {
     'hero.title1': '真正看懂每一個暫存器的',
     'hero.titleAccent': 'Modbus 工程工作站',
     'hero.subtitle':
-      '跨平台開源 Modbus Client 與 Server 模擬工具。整合讀取群組、多資料型別解碼、多伺服器故障注入與內建 AI MCP 伺服器，從現場除錯到自動化閉環測試一次完成。',
+      '跨平台開源 Modbus Client 與 Server 模擬工具。整合讀取群組、多資料型別解碼、多伺服器故障注入與內建 AI MCP 伺服器，從現場除錯到本機模擬對測一次完成。',
     'hero.downloadBtn': '下載最新版本',
     'hero.mcpBtn': '交由 AI 代理安裝 (MCP)',
     'hero.githubBtn': '檢視原始碼',
@@ -29,7 +29,7 @@ const TRANSLATIONS = {
       '從日常設備連線除錯、模擬測試到 AI 輔助建置，一個工作站涵蓋完整的 Modbus 開發與維運流程。',
     'feat.groups.title': '讀取群組（Read Groups）與獨立位元組順序',
     'feat.groups.desc':
-      '自行定義每一筆請求的暫存器類型、起始位址與長度，一次讀取或輪詢所有群組，並逐組顯示回應延遲、Modbus 例外碼或逾時狀態。同一閘道器下不同字組順序的設備也能同時正確解碼，並支援 Group from mapping 與掃描結果一鍵轉群組。',
+      '自行定義每一筆請求的暫存器類型、起始位址與長度，一次讀取或輪詢所有群組，並逐組顯示回應延遲、Modbus 例外碼或逾時狀態。支援 Big-Endian (ABCD)、Little-Endian (DCBA) 與字組／位元組交換（CDAB / BADC），同一閘道器下不同設備也能同時正確解碼，並提供 Group from mapping 與掃描結果一鍵轉群組。',
     'feat.decode.title': '全資料型別解碼與 Bitmap 面板',
     'feat.decode.desc':
       '支援 int/uint 16/32/64、float、double、UTF-8、UNIX 與 IEC 870-5 DATETIME。Bitmap 可展開檢視 16 位元燈號、顏色、反相與行內註解，並支援縮放與線性內插。',
@@ -39,12 +39,12 @@ const TRANSLATIONS = {
     'feat.server.title': '多伺服器模擬器與故障注入引擎',
     'feat.server.desc':
       '同時執行最多 10 台 Modbus TCP 伺服器或 RTU 伺服器（實體序列埠 / USB / socat），提供固定值、隨機值與即時系統時間產生器。每台伺服器支援多達 32 條故障注入規則，可依 everyNth 與 forSeconds 模擬 Modbus 例外碼、無回應或延遲回應。',
-    'feat.split.title': 'Split Mode 並排閉環測試',
+    'feat.split.title': 'Split Mode 並排本機對測',
     'feat.split.desc':
-      '一鍵開啟雙視窗同時執行 Client 與 Server，直接透過 127.0.0.1 驗證點位表、寫入流程與例外處理，無須實體 PLC 即可完成完整閉環測試。',
+      '一鍵開啟雙視窗同時執行 Client 與 Server，直接透過 127.0.0.1 驗證點位表、寫入流程與例外處理，無須實體 PLC 即可完成本機雙向實測。',
     'feat.mcp.title': '內建 MCP 伺服器與寫入保護',
     'feat.mcp.desc':
-      '支援 Streamable HTTP（Bearer Token）與 stdio 橋接器，貼上設備點位表即可讓 AI 代理自動建立讀取群組、模擬伺服器與閉環驗證；寫入設備須由使用者手動開啟保護開關。',
+      '支援 Streamable HTTP（Bearer Token）與 stdio 橋接器，貼上設備點位表即可讓 AI 代理程式自動建立讀取群組、模擬伺服器與雙向驗證；寫入設備須由使用者手動開啟保護開關。',
     'feat.persist.title': '狀態保存與專案檔管理',
     'feat.persist.desc':
       'Client 連線、讀取群組、點位對應表與 Server 暫存器設定會在重啟間自動保留，並支援完整專案檔（Save / Open project JSON）與 100 步 Undo / Redo。',
@@ -118,7 +118,7 @@ const TRANSLATIONS = {
       'From daily field debugging and multi-server simulation to AI-assisted setup—everything you need in one Modbus workbench.',
     'feat.groups.title': 'Read Groups & Per-Group Byte Order',
     'feat.groups.desc':
-      'Define each request by register type, start address, and length. Poll all groups together while tracking per-group latency, Modbus exceptions, or timeouts. Mix ABCD, CDAB, BADC, and DCBA byte orders behind one gateway, or generate groups straight from mappings and scans.',
+      'Define each request by register type, start address, and length. Poll all groups together while tracking per-group latency, Modbus exceptions, or timeouts. Mix Big-Endian (ABCD), Little-Endian (DCBA), and Word/Byte Swap (CDAB, BADC) behind one gateway, or generate groups straight from mappings and scans.',
     'feat.decode.title': 'Full Datatype Decoding & Bitmap Panel',
     'feat.decode.desc':
       'Decode int/uint 16/32/64, float, double, UTF-8, UNIX and IEC 870-5 DATETIME. Expandable 16-bit Bitmap panel with per-bit LED colors, invert, inline comments, scaling, and linear interpolation.',
@@ -188,7 +188,7 @@ const SHOWCASE_DATA = {
     badge: 'CLIENT · READ GROUPS',
     'zh-Hant': {
       title: '讀取群組與逐組狀態監控',
-      text: '將不同區段與資料類型的暫存器分組輪詢，每一組都能獨立設定位元組順序（ABCD / CDAB / BADC / DCBA），並清楚回報回應延遲、Modbus 例外碼或逾時。',
+      text: '將不同區段與資料類型的暫存器分組輪詢，每一組都能獨立設定 Big-Endian (ABCD)、Little-Endian (DCBA) 或字組／位元組交換（CDAB / BADC），並清楚回報回應延遲、Modbus 例外碼或逾時。',
       bullets: [
         '支援 Coils、Discrete Inputs、Input Registers 與 Holding Registers 獨立分頁',
         '輪詢進行中可直接從群組寫入暫存器或線圈，並自動回讀受影響的群組',
@@ -197,7 +197,7 @@ const SHOWCASE_DATA = {
     },
     en: {
       title: 'Read Groups & Per-Group Diagnostics',
-      text: 'Organize requests into independent read groups with per-group byte order (ABCD / CDAB / BADC / DCBA) and live status badges for latency, Modbus exceptions, or timeouts.',
+      text: 'Organize requests into independent read groups with per-group byte order (Big-Endian ABCD, Little-Endian DCBA, or Word/Byte Swap CDAB/BADC) and live status badges for latency, Modbus exceptions, or timeouts.',
       bullets: [
         'Dedicated tabs for Coils, Discrete Inputs, Input Registers, and Holding Registers',
         'Write coils or holding registers directly during active polling with automatic read-back',
@@ -301,7 +301,7 @@ const SHOWCASE_DATA = {
       text: '無須額外啟動第二套工具。點擊主畫面並排按鈕即可同時開啟 Client 與 Server 視窗，在本機 127.0.0.1 即時互動。',
       bullets: [
         '主視窗自動切換為 Client，第二視窗即時啟動 Server 模擬器',
-        '適合開發通訊兩端程式、教學示範或上線前的點位表閉環驗證',
+        '適合開發通訊兩端程式、教學示範或上線前的點位表本機對測',
         '搭配 Save project 一鍵打包 Client 與 Server 完整測試環境'
       ]
     },

@@ -199,6 +199,7 @@ img {
   padding: 5px 10px;
   border-radius: 999px;
   cursor: pointer;
+  white-space: nowrap;
   transition: background-color 0.18s ease, color 0.18s ease;
 }
 
@@ -239,6 +240,7 @@ img {
   border-radius: 10px;
   border: 1px solid transparent;
   cursor: pointer;
+  white-space: nowrap;
   transition:
     transform 0.18s ease,
     background-color 0.18s ease,
@@ -300,8 +302,10 @@ img {
 
 .status-pill {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 9px;
+  justify-content: center;
+  gap: 6px 9px;
   padding: 6px 14px;
   border-radius: 999px;
   background: rgba(31, 31, 31, 0.9);
@@ -311,6 +315,15 @@ img {
   color: var(--primary-bright);
   margin-bottom: 22px;
   box-shadow: 0 0 24px rgba(91, 146, 121, 0.14);
+  max-width: 100%;
+}
+
+.pill-seg {
+  white-space: nowrap;
+}
+
+.pill-sep {
+  opacity: 0.55;
 }
 
 .pulse-dot {
@@ -336,13 +349,15 @@ img {
 
 .hero-title {
   margin: 0 0 18px;
-  font-size: clamp(2.15rem, 4.6vw, 3.55rem);
+  font-size: clamp(2rem, 4.6vw, 3.55rem);
   font-weight: 800;
-  line-height: 1.14;
+  line-height: 1.18;
   letter-spacing: -0.03em;
+  text-wrap: balance;
 }
 
 .hero-title .accent {
+  display: inline-block;
   background: linear-gradient(120deg, #9ad8bc 0%, var(--primary) 55%, #81bc57 100%);
   -webkit-background-clip: text;
   background-clip: text;
@@ -352,8 +367,9 @@ img {
 .hero-subtitle {
   margin: 0 auto 30px;
   max-width: 680px;
-  font-size: clamp(1rem, 1.5vw, 1.15rem);
+  font-size: clamp(0.96rem, 1.5vw, 1.15rem);
   color: var(--text-secondary);
+  text-wrap: pretty;
 }
 
 .hero-cta {
@@ -369,7 +385,7 @@ img {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 18px;
+  gap: 8px 14px;
   font-size: 0.82rem;
   color: var(--text-muted);
 }
@@ -378,6 +394,7 @@ img {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 
 /* Hero Window Frame */
@@ -1186,20 +1203,87 @@ img {
 }
 
 @media (max-width: 680px) {
-  .nav-links {
+  .container {
+    width: calc(100% - 28px);
+  }
+
+  .nav-inner {
+    height: 58px;
+    gap: 10px;
+  }
+
+  .nav-links,
+  .brand-version,
+  .nav-cta {
     display: none;
   }
 
-  .brand-version {
-    display: none;
+  .nav-actions {
+    gap: 8px;
   }
 
   .hero {
-    padding: 48px 0 36px;
+    padding: 36px 0 32px;
+  }
+
+  .hero-header {
+    margin-bottom: 28px;
+  }
+
+  .status-pill {
+    font-size: 0.72rem;
+    padding: 6px 12px;
+    border-radius: 14px;
+    margin-bottom: 18px;
+  }
+
+  .pill-sep-break {
+    display: none;
+  }
+
+  .hero-title {
+    font-size: clamp(1.78rem, 7.6vw, 2.3rem);
+    line-height: 1.24;
+  }
+
+  .hero-title .accent {
+    display: block;
+    margin-top: 2px;
+  }
+
+  .hero-subtitle {
+    margin-bottom: 24px;
+    line-height: 1.65;
+  }
+
+  .hero-cta {
+    flex-direction: column;
+    align-items: stretch;
+    max-width: 320px;
+    margin-inline: auto;
+    gap: 10px;
+  }
+
+  .hero-cta .btn {
+    width: 100%;
+    padding: 12px 18px;
+  }
+
+  .hero-meta {
+    gap: 6px 12px;
+    font-size: 0.78rem;
+  }
+
+  .hero-meta .meta-sep {
+    display: none;
   }
 
   .section {
-    padding: 52px 0;
+    padding: 48px 0;
+  }
+
+  .section-header {
+    margin-bottom: 26px;
   }
 
   .bento-grid,
@@ -1209,8 +1293,67 @@ img {
     grid-template-columns: 1fr;
   }
 
+  .bento-card {
+    padding: 20px;
+  }
+
   .bento-card.span-2 {
     grid-column: span 1;
+  }
+
+  .showcase-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .showcase-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tab-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-size: 0.84rem;
+    padding: 8px 14px;
+  }
+
+  .showcase-img-box {
+    min-height: 210px;
+    padding: 8px;
+  }
+
+  .showcase-info {
+    padding: 20px;
+  }
+
+  .terminal-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .terminal-code {
+    padding: 14px;
+    font-size: 0.73rem;
+  }
+
+  .docs-strip {
+    padding: 18px;
+  }
+
+  .docs-links {
+    width: 100%;
+  }
+
+  .docs-links .btn {
+    flex: 1 1 auto;
+  }
+
+  .footer-inner {
+    flex-direction: column;
+    align-items: flex-start;
   }
 
   .window-badges {

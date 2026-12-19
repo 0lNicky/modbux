@@ -106,7 +106,7 @@
             </svg>
           </a>
           <a
-            class="btn btn-primary btn-sm"
+            class="btn btn-primary btn-sm nav-cta"
             href="https://github.com/0lNicky/modkit/releases/latest"
             target="_blank"
             rel="noreferrer"
@@ -125,7 +125,11 @@
           <div class="hero-header">
             <div class="status-pill">
               <span class="pulse-dot" aria-hidden="true"></span>
-              <span>Modbus TCP · RTU · RTU over TCP · Built-in MCP Server</span>
+              <span class="pill-seg">Modbus TCP / RTU</span>
+              <span class="pill-sep" aria-hidden="true">·</span>
+              <span class="pill-seg">RTU over TCP</span>
+              <span class="pill-sep pill-sep-break" aria-hidden="true">·</span>
+              <span class="pill-seg">Built-in MCP Server</span>
             </div>
 
             <h1 class="hero-title">
@@ -134,7 +138,7 @@
             </h1>
 
             <p class="hero-subtitle" data-i18n="hero.subtitle">
-              跨平台開源 Modbus Client 與 Server 模擬工具。整合讀取群組、多資料型別解碼、多伺服器故障注入與內建 AI MCP 伺服器，從現場除錯到自動化閉環測試一次完成。
+              跨平台開源 Modbus Client 與 Server 模擬工具。整合讀取群組、多資料型別解碼、多伺服器故障注入與內建 AI MCP 伺服器，從現場除錯到本機模擬對測一次完成。
             </p>
 
             <div class="hero-cta">
@@ -168,9 +172,9 @@
 
             <div class="hero-meta">
               <span>Windows · macOS (Apple Silicon &amp; Intel) · Linux</span>
-              <span>·</span>
+              <span class="meta-sep" aria-hidden="true">·</span>
               <span data-i18n="hero.license">MIT 開源授權</span>
-              <span>·</span>
+              <span class="meta-sep" aria-hidden="true">·</span>
               <span data-i18n="hero.fork">Fork 自 ploxc/modbux</span>
             </div>
           </div>
@@ -184,7 +188,7 @@
                 </div>
                 <div class="window-title">ModKit — Client · Read Groups · 127.0.0.1:502</div>
                 <div class="window-badges">
-                  <span class="telemetry-chip primary">CDAB · Float32</span>
+                  <span class="telemetry-chip primary">Word Swap (CDAB) · Float32</span>
                   <span class="telemetry-chip ok" id="live-rtt">FC03 · 11 ms</span>
                 </div>
               </div>
@@ -208,7 +212,7 @@
                   <span class="telemetry-label" data-i18n="telemetry.byteOrder">每群組位元組順序</span>
                   <span class="telemetry-value">
                     <span class="dot-mini teal"></span>
-                    ABCD · CDAB · BADC · DCBA
+                    Big / Little-Endian · Swap
                   </span>
                 </div>
                 <div class="telemetry-cell">
@@ -275,14 +279,14 @@
               </div>
               <h3 data-i18n="feat.groups.title">讀取群組（Read Groups）與獨立位元組順序</h3>
               <p data-i18n="feat.groups.desc">
-                自行定義每一筆請求的暫存器類型、起始位址與長度，一次讀取或輪詢所有群組，並逐組顯示回應延遲、Modbus 例外碼或逾時狀態。同一閘道器下不同字組順序的設備也能同時正確解碼，並支援 Group from mapping 與掃描結果一鍵轉群組。
+                自行定義每一筆請求的暫存器類型、起始位址與長度，一次讀取或輪詢所有群組，並逐組顯示回應延遲、Modbus 例外碼或逾時狀態。支援 Big-Endian (ABCD)、Little-Endian (DCBA) 與字組／位元組交換（CDAB / BADC），同一閘道器下不同設備也能同時正確解碼，並提供 Group from mapping 與掃描結果一鍵轉群組。
               </p>
               <div class="tag-row">
                 <span class="tag highlight">Read Groups</span>
-                <span class="tag">ABCD / CDAB / BADC / DCBA</span>
+                <span class="tag">Big-Endian (ABCD)</span>
+                <span class="tag">Little-Endian (DCBA)</span>
+                <span class="tag">Swap (CDAB / BADC)</span>
                 <span class="tag">Group from mapping</span>
-                <span class="tag">Scan → Group</span>
-                <span class="tag">TCP Liveness</span>
               </div>
             </article>
 
@@ -349,9 +353,9 @@
                   <rect x="13" y="4" width="8" height="16" rx="1.5" />
                 </svg>
               </div>
-              <h3 data-i18n="feat.split.title">Split Mode 並排閉環測試</h3>
+              <h3 data-i18n="feat.split.title">Split Mode 並排本機對測</h3>
               <p data-i18n="feat.split.desc">
-                一鍵開啟雙視窗同時執行 Client 與 Server，直接透過 127.0.0.1 驗證點位表、寫入流程與例外處理，無須實體 PLC 即可完成完整閉環測試。
+                一鍵開啟雙視窗同時執行 Client 與 Server，直接透過 127.0.0.1 驗證點位表、寫入流程與例外處理，無須實體 PLC 即可完成本機雙向實測。
               </p>
               <div class="tag-row">
                 <span class="tag">Dual Window</span>
@@ -368,7 +372,7 @@
               </div>
               <h3 data-i18n="feat.mcp.title">內建 MCP 伺服器與寫入保護</h3>
               <p data-i18n="feat.mcp.desc">
-                支援 Streamable HTTP（Bearer Token）與 stdio 橋接器，貼上設備點位表即可讓 AI 代理自動建立讀取群組、模擬伺服器與閉環驗證；寫入設備須由使用者手動開啟保護開關。
+                支援 Streamable HTTP（Bearer Token）與 stdio 橋接器，貼上設備點位表即可讓 AI 代理程式自動建立讀取群組、模擬伺服器與雙向驗證；寫入設備須由使用者手動開啟保護開關。
               </p>
               <div class="tag-row">
                 <span class="tag highlight">33 MCP Tools</span>
