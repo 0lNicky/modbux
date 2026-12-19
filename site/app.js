@@ -22,11 +22,11 @@ const TRANSLATIONS = {
     'metrics.mcp': 'MCP 工具 / 資源 / 提示詞範本，讓 AI 直接操作 Client 與 Server',
     'metrics.servers': '同時模擬多達 10 台 TCP 伺服器，每台完整支援 Unit ID 0–255',
     'metrics.log': '筆即時通訊紀錄，完整保留原始 Hex 封包、延遲時間並匯出 CSV',
-    'metrics.undo': '復原與重做歷史，加上跨工作階段自動保存設定與 JSON 專案檔',
+    'metrics.undo': '復原與重做歷史，重啟自動保留設定並支援 JSON 專案檔',
     'features.eyebrow': 'Core Architecture',
-    'features.title': '從底層封包到高階語意，專為工業現場打造',
+    'features.title': '從底層封包到工程數值，專為工業現場打造',
     'features.desc':
-      '整合目前 develop 分支所有核心功能：讀取群組、完整資料型別解析、多伺服器故障注入、並排閉環測試與 AI MCP 整合。',
+      '從日常設備連線除錯、模擬測試到 AI 輔助建置，一個工作站涵蓋完整的 Modbus 開發與維運流程。',
     'feat.groups.title': '讀取群組（Read Groups）與獨立位元組順序',
     'feat.groups.desc':
       '自行定義每一筆請求的暫存器類型、起始位址與長度，一次讀取或輪詢所有群組，並逐組顯示回應延遲、Modbus 例外碼或逾時狀態。同一閘道器下不同字組順序的設備也能同時正確解碼，並支援 Group from mapping 與掃描結果一鍵轉群組。',
@@ -41,7 +41,7 @@ const TRANSLATIONS = {
       '同時執行最多 10 台 Modbus TCP 伺服器或 RTU 伺服器（實體序列埠 / USB / socat），提供固定值、隨機值與即時系統時間產生器。每台伺服器支援多達 32 條故障注入規則，可依 everyNth 與 forSeconds 模擬 Modbus 例外碼、無回應或延遲回應。',
     'feat.split.title': 'Split Mode 並排閉環測試',
     'feat.split.desc':
-      '一鍵開啟雙視窗同時執行 Client 與 Server，直接透過 127.0.0.1 驗證點位表、寫入流程與例外處理，無須實體 PLC 即可完成端到端測試。',
+      '一鍵開啟雙視窗同時執行 Client 與 Server，直接透過 127.0.0.1 驗證點位表、寫入流程與例外處理，無須實體 PLC 即可完成完整閉環測試。',
     'feat.mcp.title': '內建 MCP 伺服器與寫入保護',
     'feat.mcp.desc':
       '支援 Streamable HTTP（Bearer Token）與 stdio 橋接器，貼上設備點位表即可讓 AI 代理自動建立讀取群組、模擬伺服器與閉環驗證；寫入設備須由使用者手動開啟保護開關。',
@@ -62,19 +62,19 @@ const TRANSLATIONS = {
     'mcp.eyebrow': 'AI-Native Workflow',
     'mcp.title': '內建 MCP 伺服器，讓 AI 代理接手繁瑣設定',
     'mcp.desc':
-      '將下方提示詞直接貼給 Claude Code、Codex、Antigravity 或任何可執行終端指令的 AI 代理，即可自動下載安裝 ModKit 並完成 MCP 連線設定。',
+      '將下方提示詞直接貼給 Claude Code、Codex、Antigravity 或任何可執行終端機指令的 AI 代理程式，即可自動下載安裝 ModKit 並完成 MCP 連線設定。',
     'mcp.promptLabel': 'AI 代理一鍵安裝提示詞',
     'mcp.copy': '複製提示詞',
     'mcp.copied': '已複製！',
-    'mcp.card1.title': '點位表直接轉換為設定與測試',
+    'mcp.card1.title': '貼上點位表，自動產生設定與測試',
     'mcp.card1.desc':
       '內建 point_table_to_client、point_table_to_simulator 與 closed_loop_test 提示詞範本，貼上規格書即可自動建好讀取群組、模擬伺服器並互相驗證。',
-    'mcp.card2.title': '預設唯讀的安全寫入閘道',
+    'mcp.card2.title': '預設唯讀的安全寫入保護',
     'mcp.card2.desc':
       'MCP 伺服器預設關閉，僅能由使用者在介面啟用；寫入實體設備須額外開啟「Allow writes to devices」，保護現場設備安全。',
     'dl.eyebrow': 'Cross-Platform Releases',
     'dl.title': '立即下載 ModKit',
-    'dl.desc': '透過 GitHub Releases 提供完整原生安裝套件，免費開源且無須帳號登入。',
+    'dl.desc': '透過 GitHub Releases 提供各平台原生安裝檔，免費開源且無須帳號登入。',
     'dl.mac.desc': '提供 Apple Silicon（M 系列）與 Intel Mac 的 .dmg 安裝映像檔。',
     'dl.mac.btn': '下載 macOS (.dmg)',
     'dl.win.desc': '提供標準 Windows x64 安裝程式（setup.exe），支援自動偵測 COM 序列埠。',
@@ -82,7 +82,7 @@ const TRANSLATIONS = {
     'dl.linux.desc': '提供 Debian/Ubuntu .deb 與可攜式 .AppImage，支援實體與 socat 虛擬序列埠。',
     'dl.linux.btn': '下載 Linux (.deb / .AppImage)',
     'docs.title': '想深入了解進階功能與 MCP API？',
-    'docs.desc': '完整正體中文使用手冊、MCP 工具參考文件與版本變更紀錄皆收錄於 GitHub 儲存庫。',
+    'docs.desc': '完整正體中文使用手冊、MCP 工具參考文件與版本更新紀錄皆收錄於 GitHub 專案中。',
     'docs.manual': '使用手冊',
     'docs.mcp': 'MCP 說明文件',
     'docs.changelog': '更新紀錄',
@@ -115,7 +115,7 @@ const TRANSLATIONS = {
     'features.eyebrow': 'Core Architecture',
     'features.title': 'From raw hex frames to decoded engineering values',
     'features.desc':
-      'Everything on the current develop branch: Read Groups, rich datatype decoding, multi-server fault injection, Split Mode loopback, and AI-native MCP control.',
+      'From daily field debugging and multi-server simulation to AI-assisted setup—everything you need in one Modbus workbench.',
     'feat.groups.title': 'Read Groups & Per-Group Byte Order',
     'feat.groups.desc':
       'Define each request by register type, start address, and length. Poll all groups together while tracking per-group latency, Modbus exceptions, or timeouts. Mix ABCD, CDAB, BADC, and DCBA byte orders behind one gateway, or generate groups straight from mappings and scans.',
@@ -234,7 +234,7 @@ const SHOWCASE_DATA = {
       title: '1,000 筆通訊紀錄與原始 Hex 封包',
       text: '完整追蹤每一筆 Modbus 請求與回應，包含原始十六進位封包、回應延遲與例外碼，協助快速定位閘道器或設備通訊異常。',
       bullets: [
-        '最多保留 1,000 筆即時交易紀錄，支援快速篩選與檢視',
+        '最多保留 1,000 筆即時通訊紀錄，支援快速篩選與檢視',
         '同時呈現 Tx / Rx 原始十六進位位元組與毫秒級延遲',
         '一鍵匯出 CSV 檔案，方便附於問題回報或驗收文件'
       ]
@@ -275,8 +275,8 @@ const SHOWCASE_DATA = {
     image: './assets/server-fault-rules.png',
     badge: 'SERVER · FAULT INJECTION',
     'zh-Hant': {
-      title: '細粒度故障注入規則（Fault Rules）',
-      text: '每台伺服器最多可設定 32 條故障規則，精準重現現場最難抓的間歇性異常、回應逾時與 Modbus 例外碼。',
+      title: '彈性故障注入規則（Fault Rules）',
+      text: '每台伺服器最多可設定 32 條故障規則，精準重現現場最難釐清的間歇性異常、回應逾時與 Modbus 例外碼。',
       bullets: [
         '支援回傳指定 Modbus 例外碼、no_response（模擬斷線逾時）與 delay（回應延遲）',
         '可搭配 everyNth（每 N 次觸發）與 forSeconds（持續秒數）條件',

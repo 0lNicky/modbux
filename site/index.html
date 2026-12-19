@@ -248,7 +248,7 @@
           </div>
           <div class="metric-card">
             <div class="metric-num">100 Steps</div>
-            <div class="metric-desc" data-i18n="metrics.undo">復原與重做歷史，加上跨工作階段自動保存設定與 JSON 專案檔</div>
+            <div class="metric-desc" data-i18n="metrics.undo">復原與重做歷史，重啟自動保留設定並支援 JSON 專案檔</div>
           </div>
         </div>
       </section>
@@ -258,9 +258,9 @@
         <div class="container">
           <div class="section-header">
             <div class="section-eyebrow" data-i18n="features.eyebrow">Core Architecture</div>
-            <h2 class="section-title" data-i18n="features.title">從底層封包到高階語意，專為工業現場打造</h2>
+            <h2 class="section-title" data-i18n="features.title">從底層封包到工程數值，專為工業現場打造</h2>
             <p class="section-desc" data-i18n="features.desc">
-              整合目前 develop 分支所有核心功能：讀取群組、完整資料型別解析、多伺服器故障注入、並排閉環測試與 AI MCP 整合。
+              從日常設備連線除錯、模擬測試到 AI 輔助建置，一個工作站涵蓋完整的 Modbus 開發與維運流程。
             </p>
           </div>
 
@@ -351,7 +351,7 @@
               </div>
               <h3 data-i18n="feat.split.title">Split Mode 並排閉環測試</h3>
               <p data-i18n="feat.split.desc">
-                一鍵開啟雙視窗同時執行 Client 與 Server，直接透過 127.0.0.1 驗證點位表、寫入流程與例外處理，無須實體 PLC 即可完成端到端測試。
+                一鍵開啟雙視窗同時執行 Client 與 Server，直接透過 127.0.0.1 驗證點位表、寫入流程與例外處理，無須實體 PLC 即可完成完整閉環測試。
               </p>
               <div class="tag-row">
                 <span class="tag">Dual Window</span>
@@ -463,7 +463,7 @@
             <div class="section-eyebrow" data-i18n="mcp.eyebrow">AI-Native Workflow</div>
             <h2 class="section-title" data-i18n="mcp.title">內建 MCP 伺服器，讓 AI 代理接手繁瑣設定</h2>
             <p class="section-desc" data-i18n="mcp.desc">
-              將下方提示詞直接貼給 Claude Code、Codex、Antigravity 或任何可執行終端指令的 AI 代理，即可自動下載安裝 ModKit 並完成 MCP 連線設定。
+              將下方提示詞直接貼給 Claude Code、Codex、Antigravity 或任何可執行終端機指令的 AI 代理程式，即可自動下載安裝 ModKit 並完成 MCP 連線設定。
             </p>
           </div>
 
@@ -521,7 +521,7 @@ Do not build from source.
               <div class="mcp-card">
                 <h4>
                   <span class="dot-mini teal"></span>
-                  <span data-i18n="mcp.card1.title">點位表直接轉換為設定與測試</span>
+                  <span data-i18n="mcp.card1.title">貼上點位表，自動產生設定與測試</span>
                 </h4>
                 <p data-i18n="mcp.card1.desc">
                   內建 point_table_to_client、point_table_to_simulator 與 closed_loop_test 提示詞範本，貼上規格書即可自動建好讀取群組、模擬伺服器並互相驗證。
@@ -530,7 +530,7 @@ Do not build from source.
               <div class="mcp-card">
                 <h4>
                   <span class="dot-mini amber"></span>
-                  <span data-i18n="mcp.card2.title">預設唯讀的安全寫入閘道</span>
+                  <span data-i18n="mcp.card2.title">預設唯讀的安全寫入保護</span>
                 </h4>
                 <p data-i18n="mcp.card2.desc">
                   MCP 伺服器預設關閉，僅能由使用者在介面啟用；寫入實體設備須額外開啟「Allow writes to devices」，保護現場設備安全。
@@ -548,7 +548,7 @@ Do not build from source.
             <div class="section-eyebrow" data-i18n="dl.eyebrow">Cross-Platform Releases</div>
             <h2 class="section-title" data-i18n="dl.title">立即下載 ModKit</h2>
             <p class="section-desc" data-i18n="dl.desc">
-              透過 GitHub Releases 提供完整原生安裝套件，免費開源且無須帳號登入。
+              透過 GitHub Releases 提供各平台原生安裝檔，免費開源且無須帳號登入。
             </p>
           </div>
 
@@ -614,12 +614,12 @@ Do not build from source.
           <div class="docs-strip">
             <div>
               <h4 data-i18n="docs.title">想深入了解進階功能與 MCP API？</h4>
-              <p data-i18n="docs.desc">完整正體中文使用手冊、MCP 工具參考文件與版本變更紀錄皆收錄於 GitHub 儲存庫。</p>
+              <p data-i18n="docs.desc">完整正體中文使用手冊、MCP 工具參考文件與版本更新紀錄皆收錄於 GitHub 專案中。</p>
             </div>
             <div class="docs-links">
               <a
                 class="btn btn-primary btn-sm"
-                href="https://github.com/0lNicky/modkit/blob/develop/docs/manual/README.md"
+                href="https://github.com/0lNicky/modkit/blob/main/docs/manual/README.md"
                 target="_blank"
                 rel="noreferrer"
                 data-i18n="docs.manual"
@@ -628,7 +628,7 @@ Do not build from source.
               </a>
               <a
                 class="btn btn-secondary btn-sm"
-                href="https://github.com/0lNicky/modkit/blob/develop/docs/mcp.md"
+                href="https://github.com/0lNicky/modkit/blob/main/docs/mcp.md"
                 target="_blank"
                 rel="noreferrer"
                 data-i18n="docs.mcp"
@@ -637,7 +637,7 @@ Do not build from source.
               </a>
               <a
                 class="btn btn-ghost btn-sm"
-                href="https://github.com/0lNicky/modkit/blob/develop/CHANGELOG.md"
+                href="https://github.com/0lNicky/modkit/blob/main/CHANGELOG.md"
                 target="_blank"
                 rel="noreferrer"
                 data-i18n="docs.changelog"
@@ -663,7 +663,7 @@ Do not build from source.
           <a href="https://github.com/0lNicky/modkit" target="_blank" rel="noreferrer">GitHub</a>
           <a href="https://github.com/0lNicky/modkit/releases" target="_blank" rel="noreferrer">Releases</a>
           <a href="https://github.com/0lNicky/modkit/issues" target="_blank" rel="noreferrer">Issues</a>
-          <a href="https://github.com/0lNicky/modkit/blob/develop/docs/manual/README.md" target="_blank" rel="noreferrer" data-i18n="docs.manual">使用手冊</a>
+          <a href="https://github.com/0lNicky/modkit/blob/main/docs/manual/README.md" target="_blank" rel="noreferrer" data-i18n="docs.manual">使用手冊</a>
         </div>
       </div>
     </footer>
